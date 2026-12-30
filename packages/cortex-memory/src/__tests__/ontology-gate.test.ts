@@ -167,14 +167,15 @@ describe('ontologySupport', () => {
 
   it('lists every implemented component by its specification name', () => {
     const support = ontologySupport();
-    // Thirty-eight, and the number is asserted rather than described: a component list that shrank
+    // Thirty-nine, and the number is asserted rather than described: a component list that shrank
     // would make the validator smaller than its claim without failing anything else.
-    expect(support.components).toHaveLength(38);
+    expect(support.components).toHaveLength(39);
     expect(support.components).toContain('sh:ClassConstraintComponent');
     expect(support.components).toContain('sh:MinLengthConstraintComponent');
     expect(support.components).toContain('sh:UniqueValuesForConstraintComponent');
+    expect(support.components).toContain('sh:SPARQLConstraintComponent');
     // The three disjunctions count as one component each, not as three.
-    expect(new Set(support.components).size).toBe(38);
+    expect(new Set(support.components).size).toBe(39);
   });
 
   it('declares the datatypes it declines to check lexically', () => {
@@ -332,12 +333,9 @@ describe('the families this build does not read, published before the file arriv
     // The published list is what a caller deciding whether a shapes graph is in scope reads. It is
     // the same table `createShapesGate` formats its `ignored` lines from, so the two cannot drift.
     expect(families.map((family) => family.predicate)).toEqual([
-      'sh:sparql',
       'sh:js',
-      'sh:rule',
       'sh:expression',
       'sh:target',
-      'sh:entailment',
     ]);
     for (const family of families) {
       expect(family.requirement.length).toBeGreaterThan(10);

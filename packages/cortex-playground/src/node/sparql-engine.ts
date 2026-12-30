@@ -21,9 +21,19 @@
  * ## Limits and refusals
  *
  * A malformed query is a `syntax` refusal; an unknown query form (DESCRIBE) or an unprojectable
- * term is `unsupported`; a result larger than the caller's cap is `limit`; pre-bound variables are
- * `bindings` because this binding does not inject an initial solution mapping yet. Refusals carry
- * a sentence, not an engine stack, and never throw into the HTTP layer.
+ * term is `unsupported`; a result larger than the caller's cap is `limit`; `bindings` refuses a
+ * pre-binding this binding cannot inject. Refusals carry a sentence, not an engine stack, and never
+ * throw into the HTTP layer.
+ *
+ * ## Pre-binding without an engine-side initial mapping
+ *
+ * Oxigraph's JavaScript API executes a query text with no initial solution mapping. Pre-bindings
+ * are therefore injected as one marker triple per bound variable (`<urn:cortex:prebound:token>
+ * <urn:cortex:prebound:this> <focus>`), joined into the query's WHERE group with a pattern that
+ * names the bound variable. Because the triple is loaded in the same N-Triples document as the data
+ * graph, a blank-node focus keeps its identity, and the join works for IRIs, blank nodes and
+ * literals alike -- a `VALUES` clause cannot bind a blank node in Oxigraph (`expected UNDEF`), so
+ * the marker is not a shortcut but the form that covers every node kind.
  */
 
 import { Store } from 'oxigraph';
@@ -45,6 +55,9 @@ import {
 } from '@agentix-e/cortex-core/ontology';
 
 const RDF_LANG_STRING = `${RDF}langString`;
+const PREBOUND_NS = 'urn:cortex:prebound:';
+const PREBOUND_SUBJECT = `${PREBOUND_NS}token`;
+const PREBOUND_VAR = '__cortex_prebound';
 const RDF_DIR_LANG_STRING = `${RDF}dirLangString`;
 const DEFAULT_MAX_ROWS = 500;
 
@@ -237,12 +250,118 @@ export function sparqlOverText(
 ): QueryOutcome {
   const parsed = quadsOfRdfText(data, format);
   if (!parsed.ok) return parsed;
-  return queryPort({ query, data: parsed.quads, maxRows });
+  return sparqlQueryPort({ query, data: parsed.quads, maxRows });
+}
+
+type Prepared = { readonly ok: true; readonly query: string; readonly quads: readonly Quad[] };
+
+/** Find the opening brace of the WHERE group of a SELECT/ASK/CONSTRUCT, skipping literals and comments. */
+function whereBraceOf(query: string): number | undefined {
+  let firstBrace = -1;
+  let whereBrace = -1;
+  let i = 0;
+  const word = (ch: string | undefined): boolean => ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
+  const tripleDouble = '"'.repeat(3);
+  const tripleSingle = "'".repeat(3);
+  while (i < query.length) {
+    const ch = query[i] as string;
+    if (ch === '#') {
+      const newline = query.indexOf('\n', i);
+      i = newline === -1 ? query.length : newline;
+      continue;
+    }
+    if (query.startsWith(tripleDouble, i) || query.startsWith(tripleSingle, i)) {
+      const quote = query.slice(i, i + 3);
+      const end = query.indexOf(quote, i + 3);
+      i = end === -1 ? query.length : end + 3;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i += 1;
+      while (i < query.length && query[i] !== ch) {
+        if (query[i] === '\\') i += 1;
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '<') {
+      const match = /^<[^<>\s"{}|^`\\]*>/.exec(query.slice(i));
+      if (match !== null) {
+        i += match[0].length;
+        continue;
+      }
+    }
+    if (
+      query.slice(i, i + 5).toUpperCase() === 'WHERE' &&
+      !word(query[i - 1]) &&
+      !word(query[i + 5])
+    ) {
+      let j = i + 5;
+      while (j < query.length && /\s/.test(query[j] as string)) j += 1;
+      if (query[j] === '{' && whereBrace === -1) whereBrace = j;
+      i = j;
+      continue;
+    }
+    if (ch === '{' && firstBrace === -1) firstBrace = i;
+    i += 1;
+  }
+  return whereBrace === -1 ? (firstBrace === -1 ? undefined : firstBrace) : whereBrace;
+}
+
+/**
+ * Inject pre-bound variables as marker triples joined into the query's WHERE group.
+ *
+ * Refuses `bindings` when a binding name is not a valid SPARQL variable, when the query uses the
+ * reserved marker variable, or when no group pattern exists to carry the join.
+ */
+export function injectBindings(
+  query: string,
+  bindings: Readonly<Record<string, Term>>,
+  data: readonly Quad[],
+): Prepared | QueryRefusal {
+  const names = Object.keys(bindings).sort();
+  if (names.length === 0) return { ok: true, query, quads: data };
+  if (query.includes(PREBOUND_VAR)) {
+    return {
+      ok: false,
+      code: 'bindings',
+      detail: `the query uses the reserved variable name ${PREBOUND_VAR}`,
+    };
+  }
+  const extra: Quad[] = [];
+  const patterns: string[] = [];
+  for (const name of names) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      return {
+        ok: false,
+        code: 'bindings',
+        detail: `binding name ${JSON.stringify(name)} is not a SPARQL variable`,
+      };
+    }
+    const term = bindings[name] as Term;
+    extra.push({
+      s: iri(PREBOUND_SUBJECT),
+      p: iri(`${PREBOUND_NS}${name}`),
+      o: term,
+    });
+    patterns.push(`?${PREBOUND_VAR} <${PREBOUND_NS}${name}> ?${name} .`);
+  }
+  const brace = whereBraceOf(query);
+  if (brace === undefined) {
+    return {
+      ok: false,
+      code: 'bindings',
+      detail: 'the query has no group pattern to carry pre-bindings',
+    };
+  }
+  const rewritten = `${query.slice(0, brace + 1)} ${patterns.join(' ')} ${query.slice(brace + 1)}`;
+  return { ok: true, query: rewritten, quads: [...data, ...extra] };
 }
 
 /** The `QueryPort` binding: quads in, core terms out, no hidden state. */
-const queryPort: QueryPort = (request: QueryRequest): QueryOutcome => {
-  const maxRows = request.maxRows as number;
+export const sparqlQueryPort: QueryPort = (request: QueryRequest): QueryOutcome => {
+  const maxRows = request.maxRows ?? DEFAULT_MAX_ROWS;
   const form = queryFormOf(request.query);
   if (form === 'unsupported') {
     return {
@@ -251,11 +370,16 @@ const queryPort: QueryPort = (request: QueryRequest): QueryOutcome => {
       detail: 'the query form must be SELECT, ASK or CONSTRUCT',
     };
   }
+  const prepared =
+    request.bindings === undefined
+      ? ({ ok: true, query: request.query, quads: request.data } as Prepared)
+      : injectBindings(request.query, request.bindings, request.data);
+  if (!prepared.ok) return prepared;
   const store = new Store();
-  store.load(serializeNTriples(request.data), { format: 'application/n-triples' });
+  store.load(serializeNTriples(prepared.quads), { format: 'application/n-triples' });
   let result: boolean | Map<string, OxTerm>[] | OxQuad[];
   try {
-    result = store.query(request.query) as boolean | Map<string, OxTerm>[] | OxQuad[];
+    result = store.query(prepared.query) as boolean | Map<string, OxTerm>[] | OxQuad[];
   } catch (error) {
     return { ok: false, code: 'syntax', detail: (error as Error).message };
   }

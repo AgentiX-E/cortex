@@ -82,6 +82,37 @@ export function renderPath(path: PropertyPath): string {
   }
 }
 
+/**
+ * The same path in SPARQL 1.1 property-path surface syntax, for `$PATH` substitution in
+ * SHACL-SPARQL queries.
+ *
+ * `<iri>` brackets the predicate IRI so it can never be confused with a prefixed name, and every
+ * compound inner path is parenthesised before a postfix or infix operator so precedence is carried
+ * by the string rather than by a caller's memory of SPARQL's precedence table. A predicate renders
+ * without parentheses, matching every worked example in the SHACL specification (`$this $PATH
+ * ?value` with `sh:path ex:germanLabel`).
+ */
+export function renderSparqlPath(path: PropertyPath): string {
+  const atom = (inner: PropertyPath): string =>
+    inner.kind === 'predicate' ? `<${inner.iri}>` : `(${renderSparqlPath(inner)})`;
+  switch (path.kind) {
+    case 'predicate':
+      return `<${path.iri}>`;
+    case 'inverse':
+      return `^${atom(path.path)}`;
+    case 'sequence':
+      return path.paths.map(atom).join('/');
+    case 'alternative':
+      return path.paths.map(atom).join('|');
+    case 'zeroOrMore':
+      return `${atom(path.path)}*`;
+    case 'oneOrMore':
+      return `${atom(path.path)}+`;
+    case 'zeroOrOne':
+      return `${atom(path.path)}?`;
+  }
+}
+
 function canonical(terms: readonly Term[]): readonly Term[] {
   const seen = new Map<string, Term>();
   for (const term of terms) seen.set(termKey(term), term);

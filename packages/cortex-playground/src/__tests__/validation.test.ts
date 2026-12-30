@@ -191,7 +191,7 @@ const SHAPES_BASE = [
 
 const SHAPES_TTL = SHAPES_BASE.replace(
   '  sh:property ex:AgeShape .',
-  '  sh:property ex:AgeShape ;\n  sh:sparql [ sh:select "SELECT ?this WHERE { }" ] .',
+  '  sh:property ex:AgeShape ;\n  sh:js [ a sh:JSConstraint ] .',
 );
 
 const DATA_TTL = [
@@ -215,7 +215,7 @@ describe('readValidation', () => {
       dataFormat: 'turtle',
       shapeCount: 3,
       ignored: [
-        'sh:sparql (SPARQL-based constraints are not implemented) on I<http://example.org/PersonShape>',
+        'sh:js (JavaScript-based constraints are not implemented) on I<http://example.org/PersonShape>',
       ],
       conforms: false,
       results: [

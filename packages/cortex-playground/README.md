@@ -738,15 +738,22 @@ both uploads through the RDF syntax table only (Turtle, TriG, N-Triples, N-Quads
 RDFa) and folds the chunks back to graphs with the export transfer mapping. An upload the syntax
 table refuses keeps the ingest reason prefixed `shapes:` or `data:` with its file name; a decoded
 input that is not an RDF graph is refused by name (`shapes-not-a-graph`, `data-not-a-graph`).
-`validationOf(shapes, data)` is the pure projection: `{ ok: true, shapesFileName, dataFileName,
-shapesFormat, dataFormat, shapeCount, ignored, conforms, results, focusCensus }`, where every
+`validationOf(shapes, data, tenant?, queryPort?)` is the pure projection: `{ ok: true,
+shapesFileName, dataFileName, shapesFormat, dataFormat, shapeCount, ignored, conforms, results,
+focusCensus }` plus `failures` when a check could not execute (an unsupported `sh:entailment`
+regime, a refused or missing-port `sh:sparql` query, a failing `sh:rule`); the server passes
+`sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules` and
+`sh:entailment <http://www.w3.org/ns/entailment/RDFS>` run end to end on the page and the JSON
+route, where every
 result carries the kernel's focus node, optional path and value, constraint component, severity,
 source shape and optional message printed by `termText` (IRI verbatim, `_:label` for a blank node,
 quoted literals with `@lang` or `^^datatype` and no suffix for `xsd:string`, triple terms in
 `<< s p o >>`), and `focusCensus` is sorted by shape id. `validationComponent` draws the closed
 summary (formats, shapes, results, focus nodes, unread predicates, the verdict badge and the unread
-predicate badge, or the refusal badges) and `renderValidationPage` prints the drawing, every result
-item, the focus census and the unread `sh:` predicates this build did not interpret. The portal
+predicate badge, a `failed checks` metric and badge, or the refusal badges) and
+`renderValidationPage` prints the drawing, the `Failed checks` list, every result item, the focus
+census and the unread `sh:` predicates this build did not interpret; a batch file with failed
+checks is badged `file N: M failed check(s)` with its failure rows. The portal
 routes are `GET`/`POST /validate` (multipart `shapes` and `data` files; a non-multipart body, a
 missing filename, a repeated part or a missing file is a named 400) and `POST /api/validate`
 answering `{ validation }`; the studio navigation links to `/validate`.
@@ -757,7 +764,7 @@ columns and connectors, severity colouring (`pg-svg-violation`, `pg-svg-warning`
 neutral `pg-svg-other` for any other severity) that never changes the verdict, a conforming
 single-box frame for a report with no result, and a "showing the first N of M" line when the cap
 cuts the list. The caption states the result and focus-node counts, the shape count, the cap and
-the number of unread shape predicates.
+the number of unread shape predicates and the number of checks that could not be executed.
 
 ## Universal chunk inspector
 

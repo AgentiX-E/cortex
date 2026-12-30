@@ -70,7 +70,16 @@ import {
   termKey,
 } from './terms.js';
 import { indexQuads, type QuadIndex } from './quad-index.js';
-import { evaluatePath, readList, readPath, renderPath, type PropertyPath } from './paths.js';
+import {
+  evaluatePath,
+  readList,
+  readPath,
+  renderPath,
+  renderSparqlPath,
+  type PropertyPath,
+} from './paths.js';
+import { materializeRdfs, RDFS_ENTAILMENT } from './rdfs.js';
+import type { QueryPort, QueryRow } from './query-port.js';
 
 const SHACL = SH;
 const OWL = 'http://www.w3.org/2002/07/owl#';
@@ -115,6 +124,7 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:RootClassConstraintComponent',
   'sh:UniqueValuesForConstraintComponent',
   'sh:ReifierShapeConstraintComponent',
+  'sh:SPARQLConstraintComponent',
 ] as const;
 
 export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
@@ -233,7 +243,34 @@ type ConstraintCore =
       readonly component: 'sh:ReifierShapeConstraintComponent';
       readonly shape: string;
       readonly required: boolean;
+    }
+  | {
+      readonly component: 'sh:SPARQLConstraintComponent';
+      readonly sparql: SparqlConstraint;
     };
+
+/**
+ * One SPARQL-based constraint (`sh:sparql`), with prefix declarations already folded into
+ * `select` as `PREFIX` lines. `problem` records a read-time refusal: the constraint stays in the
+ * shape so validation can signal a failure instead of silently dropping the check.
+ */
+export type SparqlConstraint = {
+  readonly select: string;
+  readonly message?: string;
+  readonly problem?: string;
+};
+
+/**
+ * One SHACL rule (`sh:rule`). Only the SPARQL rule type (`sh:SPARQLRule`) is executable here;
+ * `problem` carries the named reason any other rule cannot be executed, which is a validation
+ * failure rather than a silent pass.
+ */
+export type ShaclRule = {
+  readonly construct: string;
+  readonly conditions?: readonly string[];
+  readonly order: number;
+  readonly problem?: string;
+};
 
 /** A constraint as data. The `component` field is what the report names. */
 export type Constraint = ConstraintCore & ConstraintAnnotations;
@@ -266,6 +303,10 @@ export type Shape = {
   readonly values?: readonly Term[];
   /** `sh:message`, carried onto every result this shape produces. */
   readonly message?: string;
+  /** `sh:order` on the shape: rule execution order; 0 when absent. */
+  readonly order?: number;
+  /** `sh:rule` nodes, read for the shapes graph's `sh:Rules` entailment regime. */
+  readonly rules?: readonly ShaclRule[];
   /** `sh:property` nodes. Each is itself a shape, so the recursion is uniform. */
   readonly properties: readonly Shape[];
 };
@@ -287,6 +328,11 @@ export type ShapesGraph = {
    * mode, so a graph that never uses it carries no extra field.
    */
   readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * `sh:entailment` regime IRIs declared by the shapes graph, sorted. Present only when the graph
+   * declares at least one regime.
+   */
+  readonly entailments?: readonly string[];
 };
 
 export type ValidationResult = {
@@ -322,6 +368,13 @@ export type ValidationReport = {
   readonly conformanceDisallows?: readonly ShapeSeverity[];
   /** Focus nodes selected per shape id. A report over zero focus nodes is not a pass. */
   readonly focusCensus: Readonly<Record<string, number>>;
+  /**
+   * Statements the run could not honour: an unsupported `sh:entailment` regime, a `sh:sparql`
+   * query refused by the bound port (or no port bound), a `sh:rule` that failed. Present only when
+   * non-empty; any failure makes `conforms` false, because a validation that could not run one of
+   * the shapes' checks has not answered the question it was asked.
+   */
+  readonly failures?: readonly string[];
 };
 
 const DEFAULT_SEVERITY: ShapeSeverity = 'Violation';
@@ -413,12 +466,9 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
  * is formatted from it.
  */
 export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
-  ['sparql', 'SPARQL-based constraints are not implemented'],
   ['js', 'JavaScript-based constraints are not implemented'],
-  ['rule', 'SHACL rules are not implemented, so this graph entails nothing'],
   ['expression', 'SHACL node expressions are not implemented'],
   ['target', 'custom targets are not implemented'],
-  ['entailment', 'no entailment regime is applied'],
 ]);
 
 /**
@@ -501,6 +551,8 @@ type Draft = {
   defaultValue?: Term;
   values?: readonly Term[];
   message?: string;
+  order?: number;
+  rules?: readonly ShaclRule[];
   readonly constraints: Constraint[];
   readonly conditions: string[];
   readonly properties: Shape[];
@@ -572,10 +624,20 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       ...(draft.defaultValue === undefined ? {} : { defaultValue: draft.defaultValue }),
       ...(draft.values === undefined ? {} : { values: [...draft.values] }),
       ...(draft.message === undefined ? {} : { message: draft.message }),
+      ...(draft.order === undefined ? {} : { order: draft.order }),
+      ...(draft.rules === undefined ? {} : { rules: [...draft.rules] }),
       constraints: [...draft.constraints],
       ...(draft.conditions.length === 0 ? {} : { conditions: [...draft.conditions] }),
       properties: [...draft.properties],
     }));
+  const entailments: string[] = [];
+  for (const quadruple of index.match({ p: iri(`${SHACL}entailment`) })) {
+    if (quadruple.o.kind === 'iri') {
+      if (!entailments.includes(quadruple.o.value)) entailments.push(quadruple.o.value);
+    } else {
+      ignored.add(`sh:entailment (value ${termKey(quadruple.o)} is not an IRI)`);
+    }
+  }
   const usesByTypes = index
     .match({ p: iri(`${SHACL}closed`) })
     .some((quadruple) => quadruple.o.kind === 'iri' && quadruple.o.value === `${SHACL}ByTypes`);
@@ -583,6 +645,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     shapes,
     ignored: [...ignored].sort(codePointCompare),
     ...(usesByTypes ? { closedTypes: closedTypesIndex(index) } : {}),
+    ...(entailments.length === 0 ? {} : { entailments: entailments.sort(codePointCompare) }),
   };
 }
 
@@ -707,6 +770,250 @@ function reifierNotes(index: QuadIndex): ReifierNotes {
   return out;
 }
 
+const ENT_SIMPLE = 'http://www.w3.org/ns/entailment/Simple';
+const ENT_RULES = `${SHACL}Rules`;
+const OWL_IMPORTS = `${OWL}imports`;
+const SHACL_SPARQL_MAX_ROWS = 50_000;
+
+/**
+ * Prefix name syntax: a SPARQL `PN_PREFIX` (no trailing dot, no leading digit) or the empty default
+ * prefix. Checked before a declaration is turned into `PREFIX` text, because a malformed prefix
+ * would make the query unparseable at the engine rather than at the reader.
+ */
+const PREFIX_NAME = /^(?:[A-Za-z_][A-Za-z0-9_.-]*)?$/;
+
+type PrefixRead =
+  | { readonly ok: true; readonly lines: readonly string[] }
+  | { readonly ok: false; readonly problem: string };
+
+/**
+ * Collect the prefix declarations of one SPARQL-based constraint or rule along
+ * `sh:prefixes` then `owl:imports*` then `sh:declare` and render them as `PREFIX` lines.
+ *
+ * Two declarations of one prefix with different namespaces make the shapes graph ill-formed, so
+ * that is a named problem rather than a last-one-wins map. The lines are sorted by prefix so the
+ * query text is a function of the declarations and not of their storage order.
+ */
+function prefixDeclarations(index: QuadIndex, node: Term): PrefixRead {
+  const queue = [...index.objectsOf(node, iri(`${SHACL}prefixes`))];
+  const visited = new Set<string>();
+  const declarations = new Map<string, string>();
+  while (queue.length > 0) {
+    const holder = queue.shift() as Term;
+    const key = termKey(holder);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const imported of index.objectsOf(holder, iri(OWL_IMPORTS))) {
+      if (imported.kind !== 'literal') queue.push(imported);
+    }
+    for (const declaration of index.objectsOf(holder, iri(`${SHACL}declare`))) {
+      const prefixTerm = index.objectsOf(declaration, iri(`${SHACL}prefix`))[0];
+      const namespaceTerm = index.objectsOf(declaration, iri(`${SHACL}namespace`))[0];
+      if (prefixTerm === undefined || prefixTerm.kind !== 'literal') {
+        return { ok: false, problem: 'a prefix declaration has no literal sh:prefix' };
+      }
+      if (
+        namespaceTerm === undefined ||
+        (namespaceTerm.kind !== 'literal' && namespaceTerm.kind !== 'iri')
+      ) {
+        return { ok: false, problem: 'a prefix declaration has no sh:namespace' };
+      }
+      const prefix = prefixTerm.value;
+      const namespace = namespaceTerm.value;
+      if (!PREFIX_NAME.test(prefix)) {
+        return { ok: false, problem: `prefix ${JSON.stringify(prefix)} is not a valid prefix` };
+      }
+      if (namespace === '' || /[<>\s]/.test(namespace)) {
+        return {
+          ok: false,
+          problem: `namespace ${JSON.stringify(namespace)} is not an IRI`,
+        };
+      }
+      const existing = declarations.get(prefix);
+      if (existing !== undefined && existing !== namespace) {
+        return {
+          ok: false,
+          problem: `prefix ${prefix} is declared with two namespaces`,
+        };
+      }
+      declarations.set(prefix, namespace);
+    }
+  }
+  const lines = [...declarations.entries()]
+    .sort((a, b) => codePointCompare(a[0], b[0]))
+    .map(([prefix, namespace]) => `PREFIX ${prefix}: <${namespace}>`);
+  return { ok: true, lines };
+}
+
+/**
+ * Replace string literals, IRI refs and comments with spaces, preserving length so keyword checks
+ * cannot be fooled by a `VALUES` inside a literal and cannot be skipped by a comment.
+ */
+function scrubSparql(query: string): string {
+  let out = '';
+  let i = 0;
+  while (i < query.length) {
+    const rest = query.slice(i);
+    if (query[i] === '#') {
+      const end = query.indexOf('\n', i);
+      const stop = end === -1 ? query.length : end;
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    const long = /^(?:"{3}|'{3})/.exec(rest);
+    if (long !== null) {
+      const quote = long[0];
+      const end = query.indexOf(quote, i + 3);
+      const stop = end === -1 ? query.length : end + 3;
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    if (query[i] === '"' || query[i] === "'") {
+      const quote = query[i] as string;
+      let j = i + 1;
+      while (j < query.length && query[j] !== quote) {
+        if (query[j] === '\\') j += 1;
+        j += 1;
+      }
+      const stop = Math.min(query.length, j + 1);
+      out += ' '.repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    if (query[i] === '<') {
+      const match = /^<[^<>\s"{}|^`\\]*>/.exec(rest);
+      if (match !== null) {
+        out += ' '.repeat(match[0].length);
+        i += match[0].length;
+        continue;
+      }
+    }
+    out += query[i];
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * The SHACL-SPARQL syntax restrictions a query would violate, or `undefined`.
+ *
+ * Pre-binding is only defined for queries without `MINUS`, `SERVICE` or `VALUES`, without an `AS`
+ * binding of a pre-bound variable, and without the optional `$shapesGraph`/`$currentShape`
+ * variables this processor does not support. A query that breaks one of them must produce a
+ * failure, so the reader records the reason and validation reports it.
+ */
+function sparqlProblem(query: string): string | undefined {
+  const scrubbed = scrubSparql(query);
+  const forbidden: readonly (readonly [RegExp, string])[] = [
+    [/\bMINUS\b/i, 'the query contains a MINUS clause'],
+    [/\bSERVICE\b/i, 'the query contains a federated SERVICE clause'],
+    [/\bVALUES\b/i, 'the query contains a VALUES clause'],
+    [/\bAS\s+[$?](?:this|value)\b/i, 'the query binds a pre-bound variable with AS'],
+  ];
+  for (const [pattern, reason] of forbidden) if (pattern.test(scrubbed)) return reason;
+  if (/[$?](?:shapesGraph|currentShape)\b/.test(scrubbed)) {
+    return 'the query references $shapesGraph or $currentShape, which this processor does not support';
+  }
+  return undefined;
+}
+
+function stringRepresentation(term: Term): string {
+  if (term.kind === 'iri') return term.value;
+  if (term.kind === 'blank') return `_:${term.label}`;
+  if (term.kind === 'literal') return term.value;
+  return `${stringRepresentation(term.subject)} ${stringRepresentation(term.predicate)} ${stringRepresentation(term.object)}`;
+}
+
+/** Replace `{?var}` and `{$var}` in a message template with the row's string representations. */
+function formatMessage(template: string, row: QueryRow): string {
+  return template.replace(/\{[$?]([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => {
+    const term = row[name];
+    return term === undefined ? whole : stringRepresentation(term);
+  });
+}
+
+/** Read one `sh:sparql` value into a constraint, or `null` when it is deactivated. */
+function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | null {
+  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
+  const messageTerm = index.objectsOf(node, iri(`${SHACL}message`))[0];
+  const message =
+    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+  const selects = index.objectsOf(node, iri(`${SHACL}select`));
+  const withMessage = message === undefined ? {} : { message };
+  if (selects.length === 0) {
+    return { select: '', ...withMessage, problem: 'the SPARQL-based constraint has no sh:select' };
+  }
+  if (selects.length > 1) {
+    return { select: '', ...withMessage, problem: 'sh:sparql has more than one sh:select' };
+  }
+  const select = selects[0] as Term;
+  if (select.kind !== 'literal') {
+    return { select: '', ...withMessage, problem: 'sh:select is not a literal' };
+  }
+  const prefixes = prefixDeclarations(index, node);
+  if (!prefixes.ok) return { select: '', ...withMessage, problem: prefixes.problem };
+  const query =
+    prefixes.lines.length === 0 ? select.value : `${prefixes.lines.join('\n')}\n${select.value}`;
+  const violation = sparqlProblem(query);
+  if (violation !== undefined) return { select: query, ...withMessage, problem: violation };
+  return { select: query, ...withMessage };
+}
+
+/** Read one `sh:rule` value. `parse` pulls referenced condition shapes into the graph. */
+function readRule(index: QuadIndex, node: Term, parse: (target: Term) => Draft): ShaclRule | null {
+  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
+  const orderTerm = index.objectsOf(node, iri(`${SHACL}order`))[0];
+  const order =
+    orderTerm !== undefined &&
+    orderTerm.kind === 'literal' &&
+    Number.isFinite(Number(orderTerm.value))
+      ? Number(orderTerm.value)
+      : 0;
+  const conditions: string[] = [];
+  for (const condition of index.objectsOf(node, iri(`${SHACL}condition`))) {
+    parse(condition);
+    conditions.push(termKey(condition));
+  }
+  const withConditions = conditions.length === 0 ? {} : { conditions };
+  const types = index
+    .objectsOf(node, RDF_TYPE)
+    .filter((type): type is Extract<Term, { kind: 'iri' }> => type.kind === 'iri')
+    .map((type) => type.value);
+  if (!types.includes(`${SHACL}SPARQLRule`)) {
+    const named = types.length === 0 ? 'no rdf:type' : types.join(', ');
+    return {
+      construct: '',
+      order,
+      ...withConditions,
+      problem: `the rule has no supported rule type (${named})`,
+    };
+  }
+  const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
+  if (constructs.length !== 1 || constructs[0]?.kind !== 'literal') {
+    return {
+      construct: '',
+      order,
+      ...withConditions,
+      problem: 'a SPARQL rule needs exactly one literal sh:construct',
+    };
+  }
+  const prefixes = prefixDeclarations(index, node);
+  if (!prefixes.ok) {
+    return { construct: '', order, ...withConditions, problem: prefixes.problem };
+  }
+  const query =
+    prefixes.lines.length === 0
+      ? constructs[0].value
+      : `${prefixes.lines.join('\n')}\n${constructs[0].value}`;
+  const violation = sparqlProblem(query);
+  if (violation !== undefined) {
+    return { construct: query, order, ...withConditions, problem: violation };
+  }
+  return { construct: query, order, ...withConditions };
+}
+
 function fill(
   index: QuadIndex,
   node: Term,
@@ -779,6 +1086,30 @@ function fill(
     }
   }
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
+  const order = numberAt(read, 'order', ignored);
+  if (order !== undefined) draft.order = order;
+  for (const sparqlNode of read('sparql')) {
+    if (sparqlNode.kind === 'literal' || sparqlNode.kind === 'triple') {
+      ignored.add('sh:sparql (value is not a node)');
+      continue;
+    }
+    const constraint = readSparqlConstraint(index, sparqlNode);
+    if (constraint !== null)
+      draft.constraints.push({ component: 'sh:SPARQLConstraintComponent', sparql: constraint });
+  }
+  const rules: ShaclRule[] = [];
+  for (const ruleNode of read('rule')) {
+    if (ruleNode.kind === 'literal' || ruleNode.kind === 'triple') {
+      ignored.add('sh:rule (value is not a node)');
+      continue;
+    }
+    const rule = readRule(index, ruleNode, parse);
+    if (rule !== null) rules.push(rule);
+  }
+  if (rules.length > 0) draft.rules = rules;
+  // `sh:entailment` is read graph-wide by `readShapesGraph`; the per-shape read records that this
+  // predicate is interpreted so a shape carrying one is not reported as unread.
+  void read('entailment');
 
   const take = (property: string): Term | undefined => {
     const values = read(property);
@@ -1228,6 +1559,8 @@ function fill(
       ...(parsed.defaultValue === undefined ? {} : { defaultValue: parsed.defaultValue }),
       ...(parsed.values === undefined ? {} : { values: [...parsed.values] }),
       ...(parsed.message === undefined ? {} : { message: parsed.message }),
+      ...(parsed.order === undefined ? {} : { order: parsed.order }),
+      ...(parsed.rules === undefined ? {} : { rules: [...parsed.rules] }),
       constraints: [...parsed.constraints],
       ...(parsed.conditions.length === 0 ? {} : { conditions: [...parsed.conditions] }),
       properties: [...parsed.properties],
@@ -1332,6 +1665,7 @@ const COMPONENT_PARAMETER: Readonly<Record<ConstraintComponent, string>> = {
   'sh:RootClassConstraintComponent': 'rootClass',
   'sh:UniqueValuesForConstraintComponent': 'uniqueValuesFor',
   'sh:ReifierShapeConstraintComponent': 'reifierShape',
+  'sh:SPARQLConstraintComponent': 'sparql',
 };
 
 /**
@@ -1550,8 +1884,16 @@ type Context = {
   readonly shapes: ReadonlyMap<string, Shape>;
   readonly reifiers: ReadonlyMap<string, readonly Term[]>;
   readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
+  readonly queryPort?: QueryPort;
+  /** Failures collected while evaluating: unsupported entailment, refused queries, bad rules. */
+  readonly failures: readonly string[];
   uniqueValueIndex?: Map<string, ReadonlyMap<string, readonly Term[]>>;
 };
+
+function addFailure(context: Context, message: string): void {
+  const failures = context.failures as string[];
+  if (!failures.includes(message)) failures.push(message);
+}
 
 /** Every class that `classIri` is a subclass of, including itself. */
 function classClosure(index: QuadIndex, classIri: string): ReadonlySet<string> {
@@ -1691,6 +2033,88 @@ function qualifiedDisjointShapes(shape: Shape): readonly string[] {
     if (constraint.disjoint === true) out.push(constraint.shape);
   }
   return out;
+}
+
+function evaluateSparql(
+  context: Context,
+  shape: Shape,
+  focus: Term,
+  constraint: Extract<Constraint, { readonly component: 'sh:SPARQLConstraintComponent' }>,
+  severity: ShapeSeverity,
+  shapeMessage: string | undefined,
+  resultPath: string | undefined,
+): ValidationResult[] {
+  const sparql = constraint.sparql;
+  if (sparql.problem !== undefined) {
+    addFailure(context, `sh:sparql on ${shape.id}: ${sparql.problem}`);
+    return [];
+  }
+  let query = sparql.select;
+  if (shape.path !== undefined) {
+    const pathText = renderSparqlPath(shape.path);
+    query = query.replace(
+      /(^|[^A-Za-z0-9_$?])[$?]PATH\b/g,
+      (_whole, lead: string) => `${lead}${pathText}`,
+    );
+  } else if (/[$?]PATH\b/.test(query)) {
+    addFailure(context, `sh:sparql on ${shape.id}: the query uses $PATH but the shape has no path`);
+    return [];
+  }
+  const port = context.queryPort;
+  if (port === undefined) {
+    addFailure(context, `sh:sparql on ${shape.id} was not evaluated: no query port is bound`);
+    return [];
+  }
+  const outcome = port({
+    query,
+    data: context.index.quads,
+    maxRows: SHACL_SPARQL_MAX_ROWS,
+    bindings: { this: focus },
+  });
+  if (!outcome.ok) {
+    addFailure(
+      context,
+      `sh:sparql on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`,
+    );
+    return [];
+  }
+  if (outcome.kind !== 'select') {
+    addFailure(context, `sh:sparql on ${shape.id} returned ${outcome.kind} rather than SELECT`);
+    return [];
+  }
+  const results: ValidationResult[] = [];
+  for (const row of outcome.rows) {
+    const failureTerm = row['failure'];
+    if (failureTerm !== undefined && isTrue(failureTerm)) {
+      addFailure(context, `sh:sparql on ${shape.id} reported a failure for ${termKey(focus)}`);
+      continue;
+    }
+    const focusNode = row['this'] ?? focus;
+    const pathTerm = row['path'];
+    const rowPath = pathTerm !== undefined && pathTerm.kind === 'iri' ? pathTerm.value : resultPath;
+    // SHACL 1.0 says "the value node" when `?value` is unbound; for a property shape that is
+    // ambiguous (the community issue #1529 reports four engines answering differently). This
+    // validator follows pySHACL: a node shape's value node is its focus node, and a property
+    // shape without a `?value` binding reports no value rather than guessing one of many.
+    const value = row['value'] ?? (shape.path === undefined ? focus : undefined);
+    const messageTerm = row['message'];
+    const message =
+      messageTerm !== undefined && messageTerm.kind === 'literal'
+        ? messageTerm.value
+        : sparql.message !== undefined
+          ? formatMessage(sparql.message, row)
+          : (constraint.message ?? shapeMessage);
+    results.push({
+      focusNode,
+      ...(rowPath === undefined ? {} : { resultPath: rowPath }),
+      sourceConstraintComponent: 'sh:SPARQLConstraintComponent',
+      sourceShape: shape.id,
+      severity: constraint.severity ?? severity,
+      ...(value === undefined ? {} : { value }),
+      ...(message === undefined ? {} : { message }),
+    });
+  }
+  return results;
 }
 
 function evaluateShape(
@@ -2103,6 +2527,19 @@ function evaluateShape(
         }
         break;
       }
+      case 'sh:SPARQLConstraintComponent':
+        out.push(
+          ...evaluateSparql(
+            context,
+            shape,
+            focus,
+            constraint,
+            active?.severity ?? severity,
+            message,
+            resultPath,
+          ),
+        );
+        break;
     }
   }
 
@@ -2133,14 +2570,148 @@ function compareResults(a: ValidationResult, b: ValidationResult): number {
   );
 }
 
+function reifiersOf(index: QuadIndex): ReadonlyMap<string, readonly Term[]> {
+  const reifiers = new Map<string, Term[]>();
+  for (const quadruple of index.match({ p: iri(`${RDF}reifies`) })) {
+    if (quadruple.o.kind !== 'triple') continue;
+    const key = tripleKey(quadruple.o.subject, quadruple.o.predicate, quadruple.o.object);
+    const existing = reifiers.get(key);
+    if (existing === undefined) reifiers.set(key, [quadruple.s]);
+    else existing.push(quadruple.s);
+  }
+  return reifiers;
+}
+
+function dedupeQuads(quads: readonly Quad[]): readonly Quad[] {
+  const seen = new Set<string>();
+  const out: Quad[] = [];
+  for (const quad of quads) {
+    const key = tripleKey(quad.s, quad.p, quad.o);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(quad);
+  }
+  return out;
+}
+
+function buildContext(
+  index: QuadIndex,
+  shapes: ReadonlyMap<string, Shape>,
+  closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
+  queryPort: QueryPort | undefined,
+  failures: readonly string[],
+): Context {
+  return {
+    index,
+    shapes,
+    reifiers: reifiersOf(index),
+    ...(closedTypes === undefined ? {} : { closedTypes }),
+    ...(queryPort === undefined ? {} : { queryPort }),
+    failures,
+  };
+}
+
+const MAX_RULE_PASSES = 32;
+
+/**
+ * Execute the SHACL rules of a shapes graph under the `sh:Rules` entailment regime and return the
+ * data graph with the inferred triples added.
+ *
+ * Shapes and rules are ordered by `sh:order`; inferences of one order become visible to the next
+ * order but not to siblings of the same order, matching the specification's visibility rules. The
+ * whole schedule repeats until no new triple appears, bounded by {@link MAX_RULE_PASSES}; a graph
+ * whose rules keep producing fresh triples up to the bound (for example a rule that mints a new
+ * blank node on every pass) is reported as a failure rather than looping.
+ */
+function applyRules(
+  data: readonly Quad[],
+  byId: ReadonlyMap<string, Shape>,
+  closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
+  queryPort: QueryPort | undefined,
+  failures: readonly string[],
+): readonly Quad[] {
+  const list = [...byId.values()]
+    .filter((shape) => (shape.rules?.length ?? 0) > 0)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || codePointCompare(a.id, b.id));
+  if (list.length === 0) return data;
+  const report = (message: string): void => {
+    const bucket = failures as string[];
+    if (!bucket.includes(message)) bucket.push(message);
+  };
+  for (const shape of list) {
+    for (const rule of shape.rules ?? []) {
+      if (rule.problem !== undefined) report(`sh:rule on ${shape.id}: ${rule.problem}`);
+    }
+  }
+  let current = dedupeQuads(data);
+  const orders = [...new Set(list.map((shape) => shape.order ?? 0))].sort((a, b) => a - b);
+  for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
+    let grew = false;
+    for (const order of orders) {
+      const snapshot = current;
+      const context = buildContext(indexQuads(snapshot), byId, closedTypes, queryPort, failures);
+      const inferred: Quad[] = [];
+      for (const shape of list) {
+        if ((shape.order ?? 0) !== order) continue;
+        const focus = targetNodes(context, shape);
+        for (const rule of shape.rules ?? []) {
+          if (rule.problem !== undefined) continue;
+          const conditions = rule.conditions ?? [];
+          for (const node of focus) {
+            if (
+              conditions.length > 0 &&
+              !conditions.every((id) => conformsTo(context, id, node, 0))
+            ) {
+              continue;
+            }
+            if (queryPort === undefined) {
+              report(`sh:rule on ${shape.id} was not executed: no query port is bound`);
+              continue;
+            }
+            const outcome = queryPort({
+              query: rule.construct,
+              data: snapshot,
+              maxRows: SHACL_SPARQL_MAX_ROWS,
+              bindings: { this: node },
+            });
+            if (!outcome.ok) {
+              report(`sh:rule on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`);
+              continue;
+            }
+            if (outcome.kind !== 'construct') {
+              report(`sh:rule on ${shape.id} returned ${outcome.kind} rather than CONSTRUCT`);
+              continue;
+            }
+            inferred.push(...outcome.quads);
+          }
+        }
+      }
+      if (inferred.length > 0) {
+        const merged = dedupeQuads([...snapshot, ...inferred]);
+        if (merged.length > snapshot.length) {
+          current = merged;
+          grew = true;
+        }
+      }
+    }
+    if (!grew) return current;
+  }
+  report(`SHACL rules did not reach a fixpoint within ${String(MAX_RULE_PASSES)} passes`);
+  return current;
+}
+
 /**
  * Validates `data` against `shapes`.
  *
  * Pure: the same two values produce the same report, byte for byte. No clock, no environment, no
- * I/O — which is what makes the no-database acceptance path possible at all.
+ * I/O — which is what makes the no-database acceptance path possible at all. The query port is the
+ * one injected capability: `sh:sparql` constraints and `sh:Rules` SPARQL rules execute through it,
+ * and without one they produce named failures instead of silently passing.
  */
 type ValidationOptions = {
   readonly conformanceDisallows?: readonly ShapeSeverity[];
+  /** The query engine that executes `sh:sparql` constraints and `sh:Rules` SPARQL rules. */
+  readonly queryPort?: QueryPort;
 };
 
 export function validateShapes(
@@ -2148,7 +2719,6 @@ export function validateShapes(
   shapes: ShapesGraph,
   options: ValidationOptions = {},
 ): ValidationReport {
-  const index = indexQuads(data);
   const byId = new Map<string, Shape>();
   const register = (shape: Shape): void => {
     if (byId.has(shape.id)) return;
@@ -2156,20 +2726,28 @@ export function validateShapes(
     for (const property of shape.properties) register(property);
   };
   for (const shape of shapes.shapes) register(shape);
-  const reifierIndex = new Map<string, Term[]>();
-  for (const quadruple of index.match({ p: iri(`${RDF}reifies`) })) {
-    if (quadruple.o.kind !== 'triple') continue;
-    const key = tripleKey(quadruple.o.subject, quadruple.o.predicate, quadruple.o.object);
-    const existing = reifierIndex.get(key);
-    if (existing === undefined) reifierIndex.set(key, [quadruple.s]);
-    else existing.push(quadruple.s);
-  }
-  const context: Context = {
-    index,
-    shapes: byId,
-    reifiers: reifierIndex,
-    ...(shapes.closedTypes === undefined ? {} : { closedTypes: shapes.closedTypes }),
+
+  const failures: string[] = [];
+  const fail = (message: string): void => {
+    if (!failures.includes(message)) failures.push(message);
   };
+  const entailments = shapes.entailments ?? [];
+  const supportedRegimes = new Set([ENT_SIMPLE, RDFS_ENTAILMENT, ENT_RULES]);
+  for (const regime of entailments) {
+    if (!supportedRegimes.has(regime)) fail(`sh:entailment regime ${regime} is not supported`);
+  }
+  let working: readonly Quad[] = data;
+  if (entailments.includes(RDFS_ENTAILMENT)) {
+    const closure = materializeRdfs(working);
+    if (!closure.reachedFixpoint) fail('the RDFS closure did not reach a fixpoint');
+    working = closure.quads;
+  }
+  if (entailments.includes(ENT_RULES)) {
+    working = applyRules(working, byId, shapes.closedTypes, options.queryPort, failures);
+  }
+
+  const index = indexQuads(working);
+  const context = buildContext(index, byId, shapes.closedTypes, options.queryPort, failures);
 
   // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
   const shapeLinks = new Map<string, Term[]>();
@@ -2202,12 +2780,13 @@ export function validateShapes(
     allowed !== undefined
       ? allowed.includes(result.severity)
       : result.severity !== 'Debug' && result.severity !== 'Trace';
-  const conforms = ordered.every((result) => !violates(result));
+  const conforms = failures.length === 0 && ordered.every((result) => !violates(result));
   return {
     conforms,
     results: ordered,
     ...(allowed === undefined ? {} : { conformanceDisallows: allowed }),
     focusCensus,
+    ...(failures.length === 0 ? {} : { failures: [...failures].sort(codePointCompare) }),
   };
 }
 
@@ -2302,6 +2881,10 @@ export function compareReports(
     actual.results.map((result) => rowOf(result, expectedMessages.has(result.message ?? '\u0000'))),
   );
   const expectedRows = new Set(expected.results.map((result) => rowOf(result, true)));
+  // A validation that could not run one of its checks is not the same report as one that ran all
+  // of them with the same rows; failures enter the comparison as their own distinguishable rows.
+  for (const failure of actual.failures ?? []) actualRows.add(`!failure|${failure}`);
+  for (const failure of expected.failures ?? []) expectedRows.add(`!failure|${failure}`);
   const left = {
     conforms: actual.conforms,
     disallows: (actual.conformanceDisallows ?? []).join(','),

@@ -33,11 +33,16 @@ export function validationComponent(reading: ValidationReading): TreeNode {
     children.push(metric('results', String(reading.results.length)));
     children.push(metric('focus nodes', String(focusNodes)));
     children.push(metric('unread predicates', String(reading.ignored.length)));
+    const failures = reading.failures ?? [];
+    if (failures.length > 0) children.push(metric('failed checks', String(failures.length)));
     children.push(
       reading.conforms
         ? badge('conforms', 'product')
         : badge(`${String(reading.results.length)} result(s)`, 'gap'),
     );
+    if (failures.length > 0) {
+      children.push(badge(`${String(failures.length)} check(s) could not run`, 'gap'));
+    }
     children.push(
       reading.ignored.length === 0
         ? badge('every shape predicate read', 'product')
@@ -78,10 +83,13 @@ export function batchValidationComponent(reading: BatchValidationReading): TreeN
       children.push(badge(`file ${String(index + 1)}: refused`, 'gap'));
       return;
     }
+    const failed = file.failures?.length ?? 0;
     children.push(
-      file.conforms
-        ? badge(`file ${String(index + 1)}: conforms`, 'product')
-        : badge(`file ${String(index + 1)}: ${String(file.results.length)} result(s)`, 'gap'),
+      failed > 0
+        ? badge(`file ${String(index + 1)}: ${String(failed)} failed check(s)`, 'gap')
+        : file.conforms
+          ? badge(`file ${String(index + 1)}: conforms`, 'product')
+          : badge(`file ${String(index + 1)}: ${String(file.results.length)} result(s)`, 'gap'),
     );
   });
   return { kind: 'panel', props: { title: 'Batch validation' }, children };

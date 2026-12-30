@@ -50,7 +50,12 @@ import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../car
 import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import { MAX_BATCH_FILES, batchConvert, batchConvertArchive, readBatch } from '../batch.js';
-import { SPARQL_DATA_FORMATS, answerJson, sparqlOverText } from './sparql-engine.js';
+import {
+  SPARQL_DATA_FORMATS,
+  answerJson,
+  sparqlOverText,
+  sparqlQueryPort,
+} from './sparql-engine.js';
 import { createDefaultProposer } from './providers.js';
 import type { SparqlDataFormat } from './sparql-engine.js';
 import type { BatchConvertReading, BatchUpload } from '../batch.js';
@@ -1226,7 +1231,7 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/batch-validate') {
       const form = await readBatchValidationForm(req);
       if (form.format === 'json') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="batch-validation.json"',
@@ -1235,7 +1240,7 @@ export function createPlaygroundHandler(
         return;
       }
       if (form.format === 'turtle' || form.format === 'jsonld') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
         const report: MergedValidationReportExport = mergedValidationReportOf(reading, form.format);
         if (!report.ok) {
           const detail =
@@ -1253,7 +1258,7 @@ export function createPlaygroundHandler(
         return;
       }
       if (form.format === 'zip') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
         const archive: MergedValidationArchive = mergedValidationArchiveOf(reading);
         if (!archive.ok) {
           const detail =
@@ -1275,7 +1280,9 @@ export function createPlaygroundHandler(
       }
       sendHtml(
         res,
-        renderBatchValidationPage(await readValidationBatch(form.shapes, form.data, tenant)),
+        renderBatchValidationPage(
+          await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort),
+        ),
       );
       return;
     }
@@ -1521,7 +1528,7 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/validate') {
       const files = await readValidationUploads(req);
       if (files.format === 'json') {
-        const reading = await readValidation(files.shapes, files.data, tenant);
+        const reading = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="validation-report.json"',
@@ -1530,7 +1537,13 @@ export function createPlaygroundHandler(
         return;
       }
       if (files.format === 'turtle' || files.format === 'jsonld') {
-        const report = await readValidationReport(files.shapes, files.data, files.format, tenant);
+        const report = await readValidationReport(
+          files.shapes,
+          files.data,
+          files.format,
+          tenant,
+          sparqlQueryPort,
+        );
         if (!report.ok) {
           const detail = report.refusals
             .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
@@ -1545,7 +1558,7 @@ export function createPlaygroundHandler(
         res.end(report.text);
         return;
       }
-      const reading = await readValidation(files.shapes, files.data, tenant);
+      const reading = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
       sendHtml(res, renderValidationPage(reading));
       return;
     }
@@ -1585,7 +1598,7 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/api/batch-validate') {
       const form = await readBatchValidationForm(req);
       sendJson(res, 200, {
-        batchValidation: await readValidationBatch(form.shapes, form.data, tenant),
+        batchValidation: await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort),
       });
       return;
     }
@@ -1852,7 +1865,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/api/validate') {
       const files = await readValidationUploads(req);
-      const validation = await readValidation(files.shapes, files.data, tenant);
+      const validation = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
       sendJson(res, 200, { validation });
       return;
     }

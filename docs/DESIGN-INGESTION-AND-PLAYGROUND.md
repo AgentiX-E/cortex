@@ -595,7 +595,7 @@ calls `readShapesGraph` and then `validateShapes`. `onUnreadShapes` is required:
 the kernel's `ValidationReport` with `unread` beside it, `refuse` returns a named refusal instead of
 a `conforms` that covers less than the shapes graph declared. The distinction is the gate's harder
 question — a DASH-generated shapes graph with `sh:name` beside a real constraint is a complete
-validation, while a graph whose only constraint is `sh:sparql` is an empty one — so the caller
+validation, while a graph whose only constraint is `sh:js` is an empty one — so the caller
 names its reading, as it does for truncation in gate 3. The report is the kernel's value verbatim:
 `focusCensus` travels with the boolean (`conforms` over zero focus nodes is not a pass), and
 `conformanceDisallows` is forwarded without being re-applied here.
@@ -608,9 +608,12 @@ tools/shacl-conformance.mjs --check` (and `--suite core12 --check`):
 | W3C SHACL 1.0 core | 121 files | 98    | 98       | 98/98   | 98/98   | 0       |
 | W3C SHACL 1.2 core | 197 files | 173   | 173      | 173/173 | 173/173 | 0       |
 
-The official implementation report's 121 tests include SHACL-SPARQL cases that this build does not
-implement (`UNREAD_FAMILIES` names `sh:sparql`); those are refused under `refuse` and listed as
-`unread` under `report`, never counted as a pass. On the 98 core Validate cases the reading is full
+The official implementation report's 121 tests include SHACL-SPARQL cases. Gate 4 binds no query
+port, so a `sh:sparql` constraint is reported in `ValidationReport.failures` (and `conforms` is
+false) rather than in `unread`; the unread families are `sh:js`, `sh:expression` and `sh:target`,
+which are refused under `refuse` and listed as `unread` under `report`, never counted as a pass. The
+playground validation page passes its Oxigraph `QueryPort`, so `sh:sparql`, `sh:rule` and
+`sh:entailment` run end to end there and the failures are printed as a `Failed checks` section. On the 98 core Validate cases the reading is full
 report equality, not only the `sh:conforms` boolean, which is the stricter column: the report's own
 table has TopBraid and dotNetRDF at 121/121, pySHACL at 119/121, shaclex and Corese at 98/121 and
 RDFUnit at 82/121 across that wider 121-test suite

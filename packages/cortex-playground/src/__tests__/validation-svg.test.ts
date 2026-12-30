@@ -137,7 +137,7 @@ describe('validationReportSvg', () => {
           }),
         ],
         shapeCount: 2,
-        ignored: ['sh:sparql (SPARQL-based constraints are not implemented) on x'],
+        ignored: ['sh:expression (SHACL node expressions are not implemented) on x'],
       }),
     );
     expect(view.drawn).toBe(1);
@@ -174,6 +174,19 @@ describe('validationReportSvg', () => {
     expect(view.svg).toContain(
       `<text class="pg-svg-header" x="12" y="776">showing the first ${String(MAX_REPORT_RESULTS)} ` +
         `of ${String(MAX_REPORT_RESULTS + 2)} result(s)</text>`,
+    );
+  });
+
+  it('adds the failed check count to the caption', () => {
+    const view = validationReportSvg(
+      accepted({
+        conforms: false,
+        failures: ['sh:sparql on I<http://example.org/PersonShape>: boom', 'second'],
+      }),
+    );
+    expect(view.caption).toBe(
+      'Validation report: 0 result(s) across 0 focus node(s); 3 shape(s) checked. ' +
+        '2 check(s) could not be executed.',
     );
   });
 

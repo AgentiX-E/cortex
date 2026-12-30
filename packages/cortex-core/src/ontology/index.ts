@@ -90,10 +90,14 @@ export {
   type Shape,
   type ShapeSeverity,
   type ShapeTarget,
+  type ShaclRule,
   type ShapesGraph,
+  type SparqlConstraint,
   type ValidationReport,
   type ValidationResult,
 } from './shapes.js';
+
+export { RDFS_ENTAILMENT, materializeRdfs, type RdfsClosure, type RdfsOptions } from './rdfs.js';
 
 export {
   evaluatePath,
@@ -101,6 +105,7 @@ export {
   readList,
   readPath,
   renderPath,
+  renderSparqlPath,
   type PathIssue,
   type PathRead,
   type PropertyPath,

@@ -68,7 +68,7 @@ describe('validationComponent', () => {
             { shape: 'I<http://example.org/PersonShape>', focus: 2 },
             { shape: 'I<http://example.org/NameShape>', focus: 1 },
           ],
-          ignored: ['sh:sparql (SPARQL-based constraints are not implemented) on x'],
+          ignored: ['sh:expression (SHACL node expressions are not implemented) on x'],
         }),
       ),
     ).toEqual({
@@ -97,6 +97,27 @@ describe('validationComponent', () => {
       { label: 'focus nodes', value: '0' },
       { label: 'unread predicates', value: '0' },
       { text: 'conforms', tone: 'product' },
+      { text: 'every shape predicate read', tone: 'product' },
+    ]);
+  });
+
+  it('counts failed checks and flags that some checks could not run', () => {
+    const tree = validationComponent(
+      accepted({
+        conforms: false,
+        failures: ['sh:sparql on I<http://example.org/PersonShape>: boom', 'second'],
+      }),
+    );
+    expect(tree.children?.map((child) => child.props)).toEqual([
+      { label: 'shapes format', value: 'turtle' },
+      { label: 'data format', value: 'turtle' },
+      { label: 'shapes', value: '3' },
+      { label: 'results', value: '0' },
+      { label: 'focus nodes', value: '0' },
+      { label: 'unread predicates', value: '0' },
+      { label: 'failed checks', value: '2' },
+      { text: '0 result(s)', tone: 'gap' },
+      { text: '2 check(s) could not run', tone: 'gap' },
       { text: 'every shape predicate read', tone: 'product' },
     ]);
   });
@@ -169,7 +190,7 @@ describe('renderValidationPage', () => {
         conforms: false,
         results: [VIOLATION, WARNING],
         focusCensus: [{ shape: 'I<http://example.org/PersonShape>', focus: 1 }],
-        ignored: ['sh:sparql (SPARQL-based constraints are not implemented) on x'],
+        ignored: ['sh:expression (SHACL node expressions are not implemented) on x'],
       }),
     );
     expect(html).toContain('<h2>Results</h2><ol class="pg-results">');
@@ -198,13 +219,31 @@ describe('renderValidationPage', () => {
     );
     expect(html).toContain(
       '<h2>Unread shape predicates</h2><ul class="pg-ignored">' +
-        '<li class="pg-ignored-row"><code>sh:sparql (SPARQL-based constraints are not implemented) on x</code></li></ul>',
+        '<li class="pg-ignored-row"><code>sh:expression (SHACL node expressions are not implemented) on x</code></li></ul>',
     );
     expect(html).toContain(
       '<figcaption>Validation report: 2 result(s) across 2 focus node(s); 3 shape(s) checked. ' +
         '1 shape predicate(s) declared by the shapes graph were not read.</figcaption></figure>',
     );
     expect(html).not.toContain('The data graph conforms');
+  });
+
+  it('prints the failed checks with escaping before the results and leaves the section out when none failed', () => {
+    const html = renderValidationPage(
+      accepted({
+        conforms: false,
+        results: [VIOLATION],
+        failures: ['sh:sparql <bad>'],
+      }),
+    );
+    expect(html).toContain(
+      '<h2>Failed checks</h2><ul class="pg-failures">' +
+        '<li class="pg-failure-row"><code>sh:sparql &lt;bad&gt;</code></li></ul>',
+    );
+    expect(html).not.toContain('sh:sparql <bad>');
+    expect(html.indexOf('<h2>Failed checks</h2>')).toBeLessThan(html.indexOf('<h2>Results</h2>'));
+    expect(html).toContain('1 check(s) could not be executed.');
+    expect(renderValidationPage(accepted())).not.toContain('<h2>Failed checks</h2>');
   });
 
   it('prints a refused validation with its refusals and no drawing', () => {
@@ -332,6 +371,36 @@ describe('batchValidationComponent', () => {
     expect(JSON.stringify(tree)).not.toContain('secret');
   });
 
+  it('flags a data file whose checks could not run before its conformance badge', () => {
+    const tree = batchValidationComponent({
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 1,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'a.ttl',
+          dataFormat: 'turtle',
+          conforms: false,
+          results: [VIOLATION],
+          focusCensus: [],
+          failures: ['sh:sparql on x: boom'],
+          report: { conforms: false, results: [], focusCensus: {} },
+        },
+      ],
+      conformed: 0,
+      refused: 0,
+      results: 1,
+    });
+    const texts = (tree.children ?? []).map(
+      (child) => (child.props ?? {})['text'] ?? (child.props ?? {})['value'],
+    );
+    expect(texts.slice(6)).toEqual(['file 1: 1 failed check(s)']);
+  });
+
   it('shows the refusal badges when the shapes graph failed the batch', () => {
     const tree = batchValidationComponent({
       ok: false,
@@ -398,6 +467,37 @@ describe('renderBatchValidationPage', () => {
     expect(html).toContain('<span class="pg-badge">refused</span>');
     expect(html).toContain('empty: c.ttl: turtle source has no triples');
     expect(html).not.toContain('<script');
+  });
+
+  it('names a data file failed check count and prints its failure rows with escaping', () => {
+    const html = renderBatchValidationPage({
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 1,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'a.ttl',
+          dataFormat: 'turtle',
+          conforms: false,
+          results: [],
+          focusCensus: [],
+          failures: ['sh:sparql <boom>'],
+          report: { conforms: false, results: [], focusCensus: {} },
+        },
+      ],
+      conformed: 0,
+      refused: 0,
+      results: 0,
+    });
+    expect(html).toContain('<span class="pg-badge">1 failed check(s)</span>');
+    expect(html).toContain(
+      '<ul class="pg-failures"><li class="pg-failure-row"><code>sh:sparql &lt;boom&gt;</code></li></ul>',
+    );
+    expect(html).not.toContain('sh:sparql <boom>');
   });
 
   it('prints the refusals when the shapes upload failed the batch', () => {

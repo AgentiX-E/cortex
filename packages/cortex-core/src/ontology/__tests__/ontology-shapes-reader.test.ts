@@ -667,16 +667,9 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
   }
 
   const unimplemented: readonly (readonly [string, string])[] = [
-    ['sparql', 'sh:sparql (SPARQL-based constraints are not implemented) on B_:shape'],
     ['js', 'sh:js (JavaScript-based constraints are not implemented) on B_:shape'],
-    [
-      'rule',
-      'sh:rule (SHACL rules are not implemented, so this graph entails nothing) on B_:shape',
-    ],
     ['expression', 'sh:expression (SHACL node expressions are not implemented) on B_:shape'],
     ['target', 'sh:target (custom targets are not implemented) on B_:shape'],
-    ['entailment', 'sh:entailment (no entailment regime is applied) on B_:shape'],
-    ['values', 'sh:values (value is not a constant node expression)'],
   ];
 
   for (const [property, message] of unimplemented) {
@@ -687,21 +680,52 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
     });
   }
 
-  it('produces a report that is still useful, rather than refusing the graph', () => {
-    // Partial is not the same as useless: the constraints the reader does understand still run. A
-    // reader that threw on `sh:sparql` would leave the caller with no report at all.
+  it('reports a malformed sh:sparql value as unread while the rest still runs', () => {
+    // `sh:sparql` is interpreted now, but its value must be a node; a literal is malformed and is
+    // counted rather than dropped in silence, while the constraints the reader understands still run.
     const graph = graphOf(
-      `_:shape <${SH}sparql> _:constraint .`,
+      `_:shape <${SH}sparql> "not a node" .`,
       `_:shape <${SH}property> _:property .`,
       `_:property <${SH}path> <${EX}name> .`,
       `_:property <${SH}minCount> "1"^^<${XSD}integer> .`,
     );
-    expect(graph.ignored).toHaveLength(1);
+    expect(graph.ignored).toEqual(['sh:sparql (value is not a node)']);
     expect(validateShapes([], graph).results).toHaveLength(1);
     expect(
       validateShapes([{ s: iri(`${EX}alice`), p: iri(`${EX}name`), o: literal('a') }], graph)
         .results,
     ).toEqual([]);
+  });
+
+  it('reads a SPARQL-based constraint, a rule and an entailment regime without counting them', () => {
+    const graph = graphOf(
+      `_:shape <${SH}sparql> _:constraint .`,
+      `_:constraint <${SH}select> "SELECT ?this WHERE { }" .`,
+      `_:shape <${SH}rule> _:rule .`,
+      `_:rule <${RDF}type> <${SH}SPARQLRule> .`,
+      `_:rule <${SH}construct> "CONSTRUCT { } WHERE { }" .`,
+      `_:shape <${SH}entailment> <http://www.w3.org/ns/entailment/RDFS> .`,
+    );
+    expect(graph.ignored).toEqual([]);
+    expect(graph.entailments).toEqual(['http://www.w3.org/ns/entailment/RDFS']);
+    // The shape asks for the RDFS regime and a SPARQL constraint, but no query port is bound and
+    // RDFS is a supported regime that needs no port: only the constraint fails here.
+    const report = validateShapes([], graph, {});
+    expect(report.conforms).toBe(false);
+    expect(report.failures).toEqual([
+      'sh:sparql on B_:shape was not evaluated: no query port is bound',
+    ]);
+  });
+
+  it('counts a malformed rule value and a non-IRI entailment value as unread', () => {
+    const graph = graphOf(
+      `_:shape <${SH}rule> "not a node" .`,
+      `_:shape <${SH}entailment> "not an IRI" .`,
+    );
+    expect(graph.ignored).toEqual([
+      'sh:entailment (value L"not an IRI"^^<http://www.w3.org/2001/XMLSchema#string> is not an IRI)',
+      'sh:rule (value is not a node)',
+    ]);
   });
 
   it('says nothing about the predicates the specification marks informative', () => {
@@ -730,22 +754,22 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       parseNTriples(
         [
           ...BASE,
-          `_:shape <${SH}sparql> _:constraint .`,
+          `_:shape <${SH}expression> _:expression .`,
           `_:other <${RDF}type> <${SH}NodeShape> .`,
           `_:other <${SH}targetNode> <${EX}alice> .`,
           `_:other <${SH}js> _:function .`,
           `_:third <${RDF}type> <${SH}NodeShape> .`,
           `_:third <${SH}targetNode> <${EX}alice> .`,
-          `_:third <${SH}sparql> _:second .`,
+          `_:third <${SH}expression> _:second .`,
         ].join('\n'),
       ),
     );
-    // Two shapes stating `sh:sparql` give two entries, and the entries are sorted: a census that
-    // collapsed them would report one gap where there are two.
+    // Two shapes stating `sh:expression` give two entries, and the entries are sorted: a census
+    // that collapsed them would report one gap where there are two.
     expect(graph.ignored).toEqual([
+      'sh:expression (SHACL node expressions are not implemented) on B_:shape',
+      'sh:expression (SHACL node expressions are not implemented) on B_:third',
       'sh:js (JavaScript-based constraints are not implemented) on B_:other',
-      'sh:sparql (SPARQL-based constraints are not implemented) on B_:shape',
-      'sh:sparql (SPARQL-based constraints are not implemented) on B_:third',
     ]);
   });
 
@@ -855,6 +879,22 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       'qualifiedValueShapesDisjoint',
       [`_:shape <${SH}qualifiedValueShapesDisjoint> "true"^^<${XSD}boolean> .`],
     ],
+    [
+      'sparql',
+      [
+        `_:shape <${SH}sparql> _:constraint .`,
+        `_:constraint <${SH}select> "SELECT ?this WHERE { }" .`,
+      ],
+    ],
+    [
+      'rule',
+      [
+        `_:shape <${SH}rule> _:rule .`,
+        `_:rule <${RDF}type> <${SH}SPARQLRule> .`,
+        `_:rule <${SH}construct> "CONSTRUCT { } WHERE { }" .`,
+      ],
+    ],
+    ['entailment', [`_:shape <${SH}entailment> <http://www.w3.org/ns/entailment/RDFS> .`]],
   ];
 
   for (const [property, lines] of INTERPRETED) {

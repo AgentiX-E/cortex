@@ -16,18 +16,20 @@
  * `bindings` for pre-bound variables a binding cannot inject. A caller can then map a refusal to an
  * HTTP status or a report row without parsing an engine message.
  *
- * ## Bindings are not in the contract yet
+ * ## Bindings
  *
- * SHACL-SPARQL pre-binds `?this`, `?path` and `?value`. This revision carries plain queries only:
- * a binding that cannot inject an initial solution mapping would answer `bindings`, and no caller
- * needs one until SHACL-SPARQL validation is wired, so the contract stays smaller than a promise
- * it cannot keep.
+ * SHACL-SPARQL pre-binds `?this` (and, for ASK validators, `?value`). The contract expresses that
+ * as a map from variable name (without the sigil) to term: an engine must answer as if every
+ * solution mapping started with those bindings, rather than as if the variable were free. An engine
+ * that cannot inject an initial solution mapping answers `bindings` instead of silently ignoring
+ * them, because ignoring a binding would turn a constraint over one focus node into a constraint
+ * over every node in the graph -- the loudest possible wrong answer.
  */
 
 import type { Quad, Term } from './terms.js';
 
 /** Why a query could not be answered, closed. */
-type QueryRefusalCode = 'syntax' | 'unsupported' | 'limit';
+type QueryRefusalCode = 'syntax' | 'unsupported' | 'limit' | 'bindings';
 
 /** One query request: the query text, the graph it runs over and the caller's row cap. */
 export type QueryRequest = {
@@ -35,6 +37,11 @@ export type QueryRequest = {
   readonly data: readonly Quad[];
   /** Maximum rows/statements a caller accepts before the engine refuses with `limit`. */
   readonly maxRows?: number;
+  /**
+   * Pre-bound variables, keyed by name without the `?`/`$` sigil. Every solution of the query must
+   * carry these values; an engine that cannot inject them refuses with `bindings`.
+   */
+  readonly bindings?: Readonly<Record<string, Term>>;
 };
 
 /** One SELECT row: variable name to term, absent keys for variables unbound in that row. */

@@ -54,6 +54,7 @@ import {
 import type {
   Iri,
   Quad,
+  QueryPort,
   Term,
   ValidationReport,
   ValidationResult,
@@ -148,6 +149,12 @@ export type ValidationReading =
       readonly conforms: boolean;
       readonly results: readonly ValidationResultView[];
       readonly focusCensus: readonly ShapeFocusView[];
+      /**
+       * Checks the kernel could not run: an unsupported `sh:entailment` regime, a `sh:sparql`
+       * query with no bound query engine or refused by it, a failing `sh:rule`. Present only when
+       * non-empty; any failure makes `conforms` false.
+       */
+      readonly failures?: readonly string[];
     }
   | {
       readonly ok: false;
@@ -243,6 +250,7 @@ function validationRun(
   shapes: ValidationInput,
   data: ValidationInput,
   tenant?: string,
+  queryPort?: QueryPort,
 ): ValidationRun {
   const shapesFolded = foldGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
@@ -261,7 +269,11 @@ function validationRun(
     };
   }
   const graph = readShapesGraph(shapesFolded.quads);
-  const report: ValidationReport = validateShapes(dataFolded.quads, graph);
+  const report: ValidationReport = validateShapes(
+    dataFolded.quads,
+    graph,
+    queryPort === undefined ? {} : { queryPort },
+  );
   const focusCensus = Object.entries(report.focusCensus)
     .map(([shape, focus]) => ({ shape, focus }))
     .sort((a, b) => codePointCompare(a.shape, b.shape));
@@ -277,6 +289,7 @@ function validationRun(
     conforms: report.conforms,
     results: report.results.map(resultViewOf),
     focusCensus,
+    ...(report.failures === undefined ? {} : { failures: report.failures }),
   };
   return { ok: true, reading, report };
 }
@@ -285,8 +298,9 @@ export function validationOf(
   shapes: ValidationInput,
   data: ValidationInput,
   tenant?: string,
+  queryPort?: QueryPort,
 ): ValidationReading {
-  return validationRun(shapes, data, tenant).reading;
+  return validationRun(shapes, data, tenant, queryPort).reading;
 }
 
 function checkUpload(upload: ValidationUpload): void {
@@ -363,13 +377,14 @@ export async function readValidation(
   shapes: ValidationUpload,
   data: ValidationUpload,
   tenant?: string,
+  queryPort?: QueryPort,
 ): Promise<ValidationReading> {
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
   const pair = await decodePair(shapes, data, resolvedTenant);
   if (!pair.ok) return refusedReading(shapes.fileName, data.fileName, pair.refusals);
-  return validationRun(pair.shapes, pair.data, resolvedTenant).reading;
+  return validationRun(pair.shapes, pair.data, resolvedTenant, queryPort).reading;
 }
 
 function assertReportFormat(format: string): asserts format is ValidationReportFormat {
@@ -390,10 +405,11 @@ export function validationReportOf(
   data: ValidationInput,
   format: ValidationReportFormat,
   tenant?: string,
+  queryPort?: QueryPort,
 ): ValidationReportExport {
   assertReportFormat(format);
   const resolvedTenant = portalTenant(tenant);
-  const run = validationRun(shapes, data, resolvedTenant);
+  const run = validationRun(shapes, data, resolvedTenant, queryPort);
   if (!run.ok) {
     return {
       ok: false,
@@ -429,6 +445,7 @@ export async function readValidationReport(
   data: ValidationUpload,
   format: ValidationReportFormat,
   tenant?: string,
+  queryPort?: QueryPort,
 ): Promise<ValidationReportExport> {
   assertReportFormat(format);
   checkUpload(shapes);
@@ -443,7 +460,7 @@ export async function readValidationReport(
       refusals: pair.refusals,
     };
   }
-  return validationReportOf(pair.shapes, pair.data, format, resolvedTenant);
+  return validationReportOf(pair.shapes, pair.data, format, resolvedTenant, queryPort);
 }
 
 /** One data file's outcome in a batch validation: its report summary, or the refusals. */
@@ -455,6 +472,8 @@ export type BatchValidationFile =
       readonly conforms: boolean;
       readonly results: readonly ValidationResultView[];
       readonly focusCensus: readonly ShapeFocusView[];
+      /** Checks this file's validation could not run; any failure makes `conforms` false. */
+      readonly failures?: readonly string[];
       /**
        * The kernel's report for this data graph, kept whole so the batch can be downloaded as one
        * merged SHACL report graph ({@link mergedValidationReportOf}). The display fields above are
@@ -506,6 +525,7 @@ function runBatchValidation(
   shapes: ValidationInput,
   entries: readonly BatchDataEntry[],
   tenant?: string,
+  queryPort?: QueryPort,
 ): BatchValidationReading {
   const shapesFolded = foldGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
@@ -540,7 +560,11 @@ function runBatchValidation(
       );
       continue;
     }
-    const report = validateShapes(folded.quads, graph);
+    const report = validateShapes(
+      folded.quads,
+      graph,
+      queryPort === undefined ? {} : { queryPort },
+    );
     if (report.conforms) conformed += 1;
     results += report.results.length;
     const focusCensus = Object.entries(report.focusCensus)
@@ -554,6 +578,7 @@ function runBatchValidation(
         conforms: report.conforms,
         results: Object.freeze(report.results.map(resultViewOf)),
         focusCensus: Object.freeze(focusCensus),
+        ...(report.failures === undefined ? {} : { failures: report.failures }),
         report,
       }),
     );
@@ -582,11 +607,13 @@ export function validationBatchOf(
   shapes: ValidationInput,
   data: readonly ValidationInput[],
   tenant?: string,
+  queryPort?: QueryPort,
 ): BatchValidationReading {
   return runBatchValidation(
     shapes,
     data.map((input) => ({ kind: 'input' as const, input })),
     tenant,
+    queryPort,
   );
 }
 
@@ -604,6 +631,7 @@ export async function readValidationBatch(
   shapes: ValidationUpload,
   data: readonly ValidationUpload[],
   tenant?: string,
+  queryPort?: QueryPort,
 ): Promise<BatchValidationReading> {
   checkUpload(shapes);
   if (data.length === 0) {
@@ -634,7 +662,7 @@ export async function readValidationBatch(
     }
     entries.push({ kind: 'input', input: decoded.input });
   }
-  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant);
+  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant, queryPort);
 }
 
 /** The namespace the merged report's own predicate is minted in; not a SHACL term. */

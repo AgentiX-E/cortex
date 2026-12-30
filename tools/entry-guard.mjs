@@ -147,10 +147,13 @@ const PLAN = {
       // the new reading rather than to the old opinion: 691 x 1.08 = 746 KiB. The compiled-kernel
       // F side (`kernel/operators.ts`, `functions.ts`, `snapshot.ts`, `kernel.ts`, `sigma.ts`,
       // `evaluator.ts`) moved it to 54 files, 857,321 B (837 KiB): 837 x 1.08 = 904 KiB, applied to
-      // the new reading. What the budget catches is an accidental dependency (an ONNX runtime or a
-      // native driver is two orders of magnitude over it); a `node:` builtin reached from here
-      // fails the portable walk before size is consulted at all.
-      budget: 904 * 1024,
+      // the new reading. Round 216 added SHACL-SPARQL and SHACL-AF (`shapes.ts` validation of
+      // `sh:sparql`/`sh:rule`/`sh:entailment`, `renderSparqlPath` in `paths.ts` and the RDFS closure
+      // in `rdfs.ts`): 55 files, 944,467 B (922 KiB); 922 x 1.08 = 995.8 KiB, recorded as 995 so
+      // the budget stays under its own arithmetic. What the budget catches is an accidental
+      // dependency (an ONNX runtime or a native driver is two orders of magnitude over it); a
+      // `node:` builtin reached from here fails the portable walk before size is consulted at all.
+      budget: 995 * 1024,
     },
   ],
   'packages/cortex-ai': [

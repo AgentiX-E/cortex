@@ -73,26 +73,54 @@ describe('assembleShapeCheck', () => {
   });
 
   it('keeps unread shape predicates visible under report and refuses them under refuse', () => {
-    const withSparql: readonly Quad[] = [
+    // A literal is not a valid value of `sh:sparql` (it must be a node holding `sh:select`), so the
+    // reader counts that value as unread rather than silently dropping it.
+    const withMalformedSparql: readonly Quad[] = [
       ...SHAPES,
       { s: SHAPE, p: iri(`${SH}sparql`), o: literal('SELECT ?this WHERE {}') },
     ];
-    const reported = assembleShapeCheck(VIOLATING, withSparql, { onUnreadShapes: 'report' });
+    const reported = assembleShapeCheck(VIOLATING, withMalformedSparql, {
+      onUnreadShapes: 'report',
+    });
     expect(reported.ok).toBe(true);
     if (!reported.ok) return;
     // The readable constraint still runs; what changed is that the graph says it was read in part.
     expect(reported.assembly.report.conforms).toBe(false);
     expect(reported.assembly.unread).toHaveLength(1);
     expect(reported.assembly.unread[0]).toContain('sh:sparql');
-    expect(reported.assembly.unread[0]).toContain('SPARQL-based constraints are not implemented');
+    expect(reported.assembly.unread[0]).toContain('value is not a node');
 
-    const refused = assembleShapeCheck(VIOLATING, withSparql, { onUnreadShapes: 'refuse' });
+    const refused = assembleShapeCheck(VIOLATING, withMalformedSparql, {
+      onUnreadShapes: 'refuse',
+    });
     expect(refused.ok).toBe(false);
     if (refused.ok) return;
     expect(refused.reason).toContain(
       'the shapes graph carries predicates this build does not read',
     );
     expect(refused.reason).toContain('sh:sparql');
+  });
+
+  it('fails a well-formed sh:sparql instead of passing when no query engine is bound', () => {
+    // The seam's `validateShapes` call has no query port. A constraint that needs one must come
+    // back as a named failure over even a conforming graph, because the alternative is reporting
+    // conformance over a constraint that never ran.
+    const constraint = iri('urn:constraint:sparql');
+    const withSparql: readonly Quad[] = [
+      ...SHAPES,
+      { s: SHAPE, p: iri(`${SH}sparql`), o: constraint },
+      {
+        s: constraint,
+        p: iri(`${SH}select`),
+        o: literal('SELECT ?this WHERE { ?this ?p ?o }'),
+      },
+    ];
+    const outcome = assembleShapeCheck(CONFORMING, withSparql, { onUnreadShapes: 'report' });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.assembly.unread).toEqual([]);
+    expect(outcome.assembly.report.conforms).toBe(false);
+    expect(outcome.assembly.report.failures?.[0]).toContain('sh:sparql');
   });
 
   it('passes the severity narrowing through to conformance without rewriting the report', () => {

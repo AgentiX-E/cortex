@@ -167,6 +167,9 @@ export function validationReportSvg(
       `${String(reading.ignored.length)} shape predicate(s) declared by the shapes graph were not read.`,
     );
   }
+  if (reading.failures !== undefined && reading.failures.length > 0) {
+    captionParts.push(`${String(reading.failures.length)} check(s) could not be executed.`);
+  }
   const caption = captionParts.join(' ');
 
   const svg = svgDocument({

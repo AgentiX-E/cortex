@@ -205,8 +205,8 @@ export const PORTAL_STYLE =
   '.pg-svg-info{fill:#ddf4ff;stroke:#54aeff}' +
   '.pg-svg-other{fill:#ffffff;stroke:#8c959f}' +
   '.pg-svg-shape{fill:#dafbe1;stroke:#4ac26b}' +
-  '.pg-results,.pg-census,.pg-ignored{list-style:none;padding:0}' +
-  '.pg-result,.pg-census-row,.pg-ignored-row{margin:.35rem 0}' +
+  '.pg-results,.pg-census,.pg-ignored,.pg-failures{list-style:none;padding:0}' +
+  '.pg-result,.pg-census-row,.pg-ignored-row,.pg-failure-row{margin:.35rem 0}' +
   '.pg-result-meta,.pg-result-path,.pg-result-value,.pg-result-message,.pg-result-shape,' +
   '.pg-census-count{color:#57606a}' +
   '.pg-result-severity{font-weight:600}';
@@ -1745,7 +1745,12 @@ export function renderValidationPage(reading: ValidationReading): string {
         ? ''
         : '<h2>Unread shape predicates</h2><ul class="pg-ignored">' +
           `${reading.ignored.map((predicate) => `<li class="pg-ignored-row"><code>${escapeHtml(predicate)}</code></li>`).join('')}</ul>`;
-    content = diagram + results + census + ignored;
+    const failures =
+      reading.failures === undefined || reading.failures.length === 0
+        ? ''
+        : '<h2>Failed checks</h2><ul class="pg-failures">' +
+          `${reading.failures.map((failure) => `<li class="pg-failure-row"><code>${escapeHtml(failure)}</code></li>`).join('')}</ul>`;
+    content = diagram + failures + results + census + ignored;
   }
   const body =
     '<main class="pg-portal">' +
@@ -1922,13 +1927,22 @@ function batchValidationItem(file: BatchValidationFile, index: number): string {
       `${refusalList(file.refusals)}</li>`
     );
   }
-  const verdict = file.conforms
-    ? '<span class="pg-badge">conforms</span>'
-    : `<span class="pg-badge">${String(file.results.length)} result(s)</span>`;
-  const detail =
-    file.results.length === 0
+  const failures = file.failures ?? [];
+  const verdict =
+    failures.length > 0
+      ? `<span class="pg-badge">${String(failures.length)} failed check(s)</span>`
+      : file.conforms
+        ? '<span class="pg-badge">conforms</span>'
+        : `<span class="pg-badge">${String(file.results.length)} result(s)</span>`;
+  const failureList =
+    failures.length === 0
       ? ''
-      : `<details><summary>results</summary><ol class="pg-results">${file.results.map(validationResultItem).join('')}</ol></details>`;
+      : `<ul class="pg-failures">${failures.map((failure) => `<li class="pg-failure-row"><code>${escapeHtml(failure)}</code></li>`).join('')}</ul>`;
+  const detail =
+    (file.results.length === 0
+      ? ''
+      : `<details><summary>results</summary><ol class="pg-results">${file.results.map(validationResultItem).join('')}</ol></details>`) +
+    failureList;
   return (
     `<li class="pg-batch-file">${position} ${name} ${verdict} ` +
     `<span class="pg-batch-counts">${escapeHtml(file.dataFormat)}</span> ${detail}</li>`

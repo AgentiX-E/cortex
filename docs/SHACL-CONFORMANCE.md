@@ -57,7 +57,7 @@ network. With no arguments the tool verifies the committed files against the man
 
 | feature | state |
 |---|---|
-| constraint components | 28 of 28 in SHACL 1.0 Core plus 10 SHACL 1.2 components (38 total), listed in `IMPLEMENTED_COMPONENTS` |
+| constraint components | 28 of 28 in SHACL 1.0 Core, 10 SHACL 1.2 components and `sh:SPARQLConstraintComponent` (39 total), listed in `IMPLEMENTED_COMPONENTS` |
 | target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere` |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
@@ -66,17 +66,19 @@ network. With no arguments the tool verifies the committed files against the man
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
 Deliberately not implemented, and therefore counted as **blocked** rather than passed. The
-mechanism is one census rather than six special cases: `fill` records every predicate it reads, and
+mechanism is one census rather than three special cases: `fill` records every predicate it reads, and
 `readShapesGraph` subtracts those from what each shape node states in the SHACL namespace. A
-predicate in the difference is reported, per shape, as `sh:sparql (SPARQL-based constraints are not
+predicate in the difference is reported, per shape, as `sh:js (JavaScript-based constraints are not
 implemented) on <shape>`. Because the subtraction is computed from the reads themselves, a constraint
 cannot be implemented without leaving the census, and the census cannot claim a capability the code
 does not have.
 
-- `sh:sparql`, `sh:js`, `sh:rule`, `sh:expression`, `sh:target`, `sh:entailment` — the six families
-  a shape can state that change the report and that this build does not implement. All six need a
-  runtime (SPARQL, JavaScript) or an inference step this layer refuses to embed, and the Core suite
-  uses none of them, which is why the reading below is `blocked 0` with the census on.
+- `sh:js`, `sh:expression`, `sh:target` — the three families a shape can state that change the
+  report and that this build does not implement. They need a JavaScript runtime or the SHACL-AF
+  node-expression and custom-target vocabularies, and the Core suite uses none of them, which is why
+  the reading below is `blocked 0` with the census on.
+- `sh:sparql`, `sh:rule` and `sh:entailment` left the census in round 216: they are implemented over
+  the `QueryPort` contract and the RDFS closure, described in §9.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -180,8 +182,10 @@ not Turtle, because a prefix declaration is a parser and the fixture pipeline al
 
 The other gap is reported rather than documented away. `ignored` is exactly "a shape states this in
 the SHACL namespace and no code path read it", computed from the reads; a shapes graph whose only
-constraints are `sh:sparql` therefore reaches the caller as a non-empty `ignored` and a blocked
-case, not as a graph that conforms to nothing. The four predicates the specification marks
+constraints are `sh:js` therefore reaches the caller as a non-empty `ignored` and a blocked case, not
+as a graph that conforms to nothing. A `sh:sparql` constraint is not ignored: it runs through the
+query port, and a validator called without one reports it in `ValidationReport.failures` with
+`conforms false`, because the check was declared and could not execute. The four predicates the specification marks
 informative (`sh:name`, `sh:description`, `sh:order`, `sh:group`) are excluded — `sh:defaultValue`
 is read because 1.2 gives it value-node semantics —
 because ignoring a label does not narrow a report — and a channel that fires on every
@@ -279,3 +283,43 @@ reserved for the fixtures:
 when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.
 The dispatch-only workflow `.github/workflows/ontology-conformance.yml` runs both snapshots and the
 OWL 2 RL table tests on a runner with no model, no credential and no network (¥0).
+
+## 9. SHACL-SPARQL, SHACL-AF rules and entailment (round 216)
+
+`sh:sparql`, `sh:rule` and `sh:entailment` are implemented over the ports the ontology layer already
+publishes (`QueryPort` in `query-port.ts`), so the SHACL surface stays independent of any query
+engine and every check that cannot run is a named failure rather than a silent pass.
+
+- **SPARQL-based constraints** (`sh:sparql` → `sh:SPARQLConstraintComponent`, the 39th component).
+  `readShapesGraph` reads `sh:select`, `sh:message`, `sh:deactivated` and collects prefixes along
+  `sh:prefixes` → `owl:imports*` → `sh:declare`; a conflicting or malformed prefix, a missing,
+  repeated or non-literal `sh:select`, a query that uses `MINUS`, `SERVICE`, `VALUES`,
+  `AS ?this`/`AS ?value`, `$shapesGraph` or `$currentShape`, and a `$PATH` outside a property shape
+  are read-time problems that become failures at validation. `validateShapes(data, graph,
+  { queryPort })` calls the port with `{ query, data, maxRows: 50000, bindings: { this } }`; a
+  missing port, a refusal (`syntax`/`unsupported`/`limit`/`bindings`), a non-SELECT answer or a row
+  with `?failure true` become entries of `ValidationReport.failures` and force `conforms` false.
+  The §5.3.2 mapping binds `sh:focusNode` from `?this`, `sh:resultPath` from an IRI `?path` (else
+  the property shape's path), `sh:value` from `?value`, `sh:resultMessage` from `?message` or the
+  `{?var}`/`{$var}` template of `sh:message`, and `sh:sourceShape` from the constraint's shape.
+  Three readings are recorded here because the specification leaves them open: a node shape without
+  `?value` reports the focus node as its value and a property shape reports no value (the pySHACL
+  reading of W3C issue #1529); `?severity` is not a bound variable, because §5.3.2 does not list
+  one and severity comes from the constraint or the shape; `sh:ask` is not implemented, because
+  SHACL 1.0 defines only `sh:select` and an `sh:ask` is reported as unread. `$PATH` is replaced with
+  the SPARQL surface syntax of the shape's path (`renderSparqlPath` in `paths.ts`).
+- **Rules** (`sh:rule` → `sh:SPARQLRule` with `sh:construct`, `sh:condition`, `sh:order`,
+  `sh:deactivated`) run only under `sh:entailment sh:Rules`. Each pass groups the rules by order,
+  runs a group against one snapshot so rules of the same order cannot see each other's output, and
+  repeats until no triple is added or 32 passes have run; an unconverged run is a failure.
+- **Entailment** (`sh:entailment` on any node of the shapes graph) accepts `Simple` (no inference),
+  `RDFS` (`materializeRdfs` in `rdfs.ts`: the finite RDF Semantics rules `rdf1`, `rdfs2`–`rdfs13`
+  over the data graph only, never the shapes graph) and `sh:Rules`; any other regime IRI is a
+  failure naming the regime, as §1.5 requires.
+- **Pre-bindings without an engine-side initial solution mapping.** The playground's Oxigraph port
+  (`sparqlQueryPort` in `cortex-playground/src/node/sparql-engine.ts`) injects each binding as a
+  marker quad in the `urn:cortex:prebound:` namespace plus a join pattern in the query's first
+  `WHERE` group. That works for IRI, blank node and literal terms in any engine whose `QueryPort`
+  request takes a query string and data only, and it is covered by `shacl-sparql.test.ts`.
+- `compareReports` treats `failures` as a difference row (`!failure|<message>`), so two reports that
+  agree on `conforms` and on every result still differ when one could not execute a check.
