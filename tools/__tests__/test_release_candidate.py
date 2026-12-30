@@ -4,7 +4,7 @@
 
 `pnpm check` ends with `release:signal` saying publishable, which is a statement about the
 acceptance matrix and says nothing about the artifact. `tools/release-candidate.mjs` turns that
-yes into a manifest: seven package names, seven versions, and per tarball a canonical content
+yes into a manifest: eight package names, eight versions, and per tarball a canonical content
 digest, file count and unpacked byte size, frozen against a date. `--check` re-packs the tree and refuses if any byte moved.
 
 The tests cover the pure comparison through `--self-test` and the committed evidence through the
@@ -27,6 +27,7 @@ EVIDENCE = None if DOCS is None else DOCS / 'evidence' / 'release-candidate-0.1.
 
 PACKAGES = (
     '@agentix-e/cortex-core',
+    '@agentix-e/cortex-otel',
     '@agentix-e/cortex-storage',
     '@agentix-e/cortex-ai',
     '@agentix-e/cortex-eval',
@@ -84,7 +85,7 @@ def test_check_accepts_the_tree_the_candidate_was_frozen_from() -> None:
     result = run('--check', str(EVIDENCE))
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'matches' in result.stdout
-    assert '7 package(s)' in result.stdout
+    assert '8 package(s)' in result.stdout
 
 
 def test_check_names_a_package_whose_digest_moved(tmp_path: Path) -> None:

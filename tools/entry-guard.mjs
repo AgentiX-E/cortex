@@ -220,11 +220,13 @@ const PLAN = {
     // Round 218 added the per-file progress callbacks to the batch readers (`onProgress` on
     // `readBatch`, `batchConvert` and `readValidationBatch`, with the per-file index, total, name
     // and outcome carried on each event): 55 files, 607,989 B (594 KiB); 594 x 1.08 = 641.5 KiB,
-    // recorded as 641.
+    // recorded as 641. Round 233 added the bounded telemetry buffer and the no-script observation
+    // page (`observability.ts`, `observability-view.ts`) exported from the root: 61 files, 678,166
+    // B (662 KiB); 662 x 1.08 = 715.0 KiB, recorded as 715.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 641 * 1024,
+      budget: 715 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

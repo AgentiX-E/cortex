@@ -20,6 +20,8 @@ import { Corpus } from '../corpus.js';
 import { CortexMemory } from '../memory.js';
 import type { ContextAugmenter } from '../augment.js';
 import type { GateOptions } from '../types.js';
+import { DisclosureSession } from '../disclosure/session.js';
+import { errorTypeOf } from '../observe.js';
 
 const NOW = 1_759_470_000_000;
 
@@ -381,5 +383,68 @@ describe('CortexMemory context augmentation', () => {
     for (const prompt of prompts) {
       expect(prompt.startsWith(`${blockText}\n\n`)).toBe(true);
     }
+  });
+
+  it('reports corpus writes with counts, a writes counter and an error span when no corpus exists', async () => {
+    const { memory, spans, metrics } = await buildMemory();
+    const input = [
+      { sessionId: 's1', ordinal: 2, text: '[2023/05/21] user: A new fact.' },
+      { sessionId: 's1', ordinal: 2, text: '[2023/05/21] user: A new fact.' },
+    ];
+    const report = await memory.remember(input);
+    expect(report.appended + report.duplicates).toBe(2);
+    const span = spans.find((row) => row.name === 'cortex.memory.remember');
+    expect(span?.attributes['cortex.write.turns']).toBe(2);
+    expect(span?.attributes['cortex.write.appended']).toBe(report.appended);
+    expect(span?.attributes['cortex.write.duplicates']).toBe(report.duplicates);
+    expect(span?.status).toBe('ok');
+    const writes = metrics.filter((row) => row.name === 'cortex.memory.writes');
+    expect(writes.some((row) => row.attributes['cortex.write.kind'] === 'duplicate')).toBe(
+      report.duplicates > 0,
+    );
+
+    const h = harness();
+    const corpusless = new CortexMemory({
+      llm: {
+        complete: async () => 'unused',
+        completeStructured: async <T>(): Promise<T> => {
+          throw new Error('unused');
+        },
+      } as LLM,
+      now: NOW,
+      gate: OPEN_GATE,
+      telemetry: h.telemetry,
+    });
+    await expect(corpusless.remember(input)).rejects.toThrow(/needs options\.corpus/);
+    const failed = h.spans.find((row) => row.name === 'cortex.memory.remember');
+    expect(failed?.status).toBe('error');
+    expect(failed?.attributes['cortex.outcome']).toBe('error');
+    expect(failed?.attributes['error.type']).toBe('Error');
+  });
+
+  it('reports disclosure operations under one span and keeps the failure path typed', async () => {
+    const h = harness();
+    const disclosure = new DisclosureSession({
+      private: new SqliteStorage(),
+      shared: new SqliteStorage(),
+      now: () => NOW,
+      telemetry: h.telemetry,
+    });
+    const { admission } = await disclosure.say('The rota changes on Monday.', { id: 'w1' });
+    expect(admission.id).toBe('w1');
+    await expect(disclosure.accept('missing-id')).rejects.toThrow();
+    const spans = h.spans.filter((row) => row.name === 'cortex.memory.disclosure');
+    expect(spans.map((row) => row.attributes['cortex.disclosure.operation'])).toEqual([
+      'say',
+      'accept',
+    ]);
+    expect(spans[0]?.status).toBe('ok');
+    expect(spans[1]?.status).toBe('error');
+    expect(spans[1]?.attributes['cortex.outcome']).toBe('error');
+  });
+
+  it('maps a non-Error thrown value to the closed error type fallback', () => {
+    expect(errorTypeOf(new RangeError('x'))).toBe('RangeError');
+    expect(errorTypeOf('not an error')).toBe('unknown');
   });
 });

@@ -190,7 +190,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
         timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'manual:check ok -- 11 page(s)' in result.stdout
+    assert 'manual:check ok -- 12 page(s)' in result.stdout
     # 78 before the ontology subpath recipe in the manual and its README example, 80 after;
     # 81 with the asset-directory recipe in section 6.14.3; 85 with the four opt-in layer recipes
     # (session summaries, L3 trace, model summariser and the L2 scene navigation); 86 with the
@@ -213,5 +213,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # README and the capability export example in the cortex-playground README (round 184);
     # 111 with the SKOS vocabulary and SHACL shapes inspection example in the cortex-playground
     # README (round 194); 112 with the merge-preview and browser sync client examples added to the
-    # same README (round 225).
-    assert '112 example(s) compiled' in result.stdout
+    # same README (round 225); 114 with the telemetry/context-augmenter example added to §6.1.5 of
+    # the manual in round 227.
+    assert '114 example(s) compiled' in result.stdout

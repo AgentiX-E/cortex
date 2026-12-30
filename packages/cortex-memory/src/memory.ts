@@ -38,7 +38,12 @@ import {
   leastRetained,
 } from '@agentix-e/cortex-core';
 import { applyScope, type QaScope, type ScopeCandidate } from './scope.js';
-import { createMemoryObserver, MEMORY_SIGNALS, type MemoryObserver } from './observe.js';
+import {
+  createMemoryObserver,
+  errorTypeOf,
+  MEMORY_SIGNALS,
+  type MemoryObserver,
+} from './observe.js';
 import { augmentContext, type AugmentationReading, type AugmentRequest } from './augment.js';
 import type { CortexSpan, TelemetryScope } from '@agentix-e/cortex-core/observability';
 import {
@@ -2610,7 +2615,32 @@ export class CortexMemory implements SessionAwareMemorySystem {
    *   cannot be told about one later, because the corpus is what names the store.
    */
   async remember(turns: readonly CorpusTurn[]): Promise<AppendReport> {
-    return this.#requireCorpus('remember').append(turns);
+    const span = this.#observer.span(MEMORY_SIGNALS.rememberSpan, {
+      'cortex.write.turns': turns.length,
+    });
+    try {
+      const report = await this.#requireCorpus('remember').append(turns);
+      span.setAttribute('cortex.write.appended', report.appended);
+      span.setAttribute('cortex.write.duplicates', report.duplicates);
+      span.setAttribute('cortex.outcome', 'ok');
+      span.setStatus('ok');
+      this.#observer.metric(MEMORY_SIGNALS.writesMetric, 'counter', report.appended, '{item}', {
+        'cortex.write.kind': 'appended',
+      });
+      if (report.duplicates > 0) {
+        this.#observer.metric(MEMORY_SIGNALS.writesMetric, 'counter', report.duplicates, '{item}', {
+          'cortex.write.kind': 'duplicate',
+        });
+      }
+      return report;
+    } catch (error) {
+      span.setAttribute('cortex.outcome', 'error');
+      span.setAttribute('error.type', errorTypeOf(error));
+      span.setStatus('error', 'remember-failed');
+      throw error;
+    } finally {
+      span.end();
+    }
   }
 
   /**

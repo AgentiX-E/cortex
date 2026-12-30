@@ -24,6 +24,8 @@ import type { LLM } from '@agentix-e/cortex-core';
 import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
 
 import { assembleMemory } from '../assemble.js';
+import { digestOfText } from '../envelope.js';
+import { createCortexTelemetry } from '@agentix-e/cortex-core/observability';
 import { createL2SceneNavigation } from '../layer-navigation.js';
 
 const NOW = 1_759_470_000_000;
@@ -200,5 +202,40 @@ describe('the composition root forwards every remaining option', () => {
     // the pair is here rather than a single "it changed" assertion.
     expect(named.lastPromptText()).not.toBe(plain.lastPromptText());
     expect(silent.lastPromptText()).toBe(plain.lastPromptText());
+  });
+
+  it('`telemetry` reaches the class: an assembled memory emits the answer span, and absence emits none', async () => {
+    const spans: string[] = [];
+    const telemetry = createCortexTelemetry({
+      sink: { span: (record) => spans.push(record.name) },
+    });
+    const observed = build(stub('1300'), { telemetry });
+    await observed.answerEnvelope(QUESTION, { scope: { visibility: 'private' } });
+    expect(spans).toContain('cortex.memory.answer');
+    expect(spans).toContain('cortex.memory.retrieve');
+
+    const plain = build(stub('1300'));
+    await plain.answerEnvelope(QUESTION, { scope: { visibility: 'private' } });
+    // Absence reaches the shared no-op: the same two calls add nothing to the sink.
+    expect(spans.filter((name) => name === 'cortex.memory.answer')).toHaveLength(1);
+  });
+
+  it('`contextAugmenters` reaches the prompt: a block changes the bytes, and absence reproduces them', async () => {
+    const plain = build(stub('1300'));
+    await plain.answer(QUESTION, EVIDENCE);
+    const block = 'RULE: state the follower count once.';
+    const augmenter = {
+      id: 'rules',
+      augment: () => ({
+        provider: 'rules',
+        text: block,
+        digest: digestOfText(block),
+        placement: 'stable' as const,
+      }),
+    };
+    const named = build(stub('1300'), { contextAugmenters: [augmenter] });
+    await named.answer(QUESTION, EVIDENCE);
+    expect(named.lastPromptText()).toContain(block);
+    expect(plain.lastPromptText()).not.toContain(block);
   });
 });

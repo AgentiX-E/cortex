@@ -491,6 +491,7 @@ def category(orphan: str) -> str:
         or path.endswith("cortex-memory/src/observe.ts")
         or path.endswith("cortex-ai/src/observe.ts")
         or path.endswith("cortex-io/src/ingestion/observe.ts")
+        or "cortex-playground/src/observability" in path
     ):
         return "observability-and-hooks-api"
     if "cortex-io/src/export/" in path:

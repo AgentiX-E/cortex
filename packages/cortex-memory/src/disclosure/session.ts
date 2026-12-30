@@ -31,6 +31,13 @@
  * test does not wait six months; the rendering lives in the CLI and in `toMarkdown`.
  */
 import type { Storage, TextEraser, VectorEraser } from '@agentix-e/cortex-core';
+import type { CortexTelemetry } from '@agentix-e/cortex-core/observability';
+import {
+  createMemoryObserver,
+  errorTypeOf,
+  MEMORY_SIGNALS,
+  type MemoryObserver,
+} from '../observe.js';
 import {
   CardQueue,
   FederatedStorage,
@@ -96,6 +103,11 @@ export type DisclosureSessionOptions = {
   readonly owner?: string;
   /** Required only by `propose()`; a session without one still admits, asks and publishes. */
   readonly proposer?: TriageProposer;
+  /**
+   * Structured observation for the disclosure boundary. Absent is the shared no-op, so a session
+   * built without it emits nothing and behaves identically.
+   */
+  readonly telemetry?: CortexTelemetry | undefined;
   /** Logical table for facts and cards; defaults to `facts` and `cards`. */
   readonly table?: string;
   readonly now?: () => number;
@@ -174,6 +186,8 @@ export class DisclosureSession {
   private readonly now: () => number;
   /** Every eraser the session was handed, asked together when an erasure is verified. */
   private readonly erasers: readonly (VectorEraser | TextEraser)[];
+  /** Telemetry emitter; shared no-op when the session was built without one. */
+  private readonly observer: MemoryObserver;
 
   constructor(options: DisclosureSessionOptions) {
     const federation = new FederatedStorage({ private: options.private, shared: options.shared });
@@ -207,6 +221,32 @@ export class DisclosureSession {
       if (eraser !== undefined) erasers.push(eraser);
     }
     this.erasers = erasers;
+    this.observer = createMemoryObserver(options.telemetry);
+  }
+
+  /**
+   * Runs one disclosure operation under a span named by the catalogue.
+   *
+   * Only the operation name, outcome and error type travel; the sentence, the card id and the
+   * acknowledgement token stay out of the telemetry surface by construction.
+   */
+  private async observed<T>(operation: string, run: () => Promise<T>): Promise<T> {
+    const span = this.observer.span(MEMORY_SIGNALS.disclosureSpan, {
+      'cortex.disclosure.operation': operation,
+    });
+    try {
+      const result = await run();
+      span.setAttribute('cortex.outcome', 'ok');
+      span.setStatus('ok');
+      return result;
+    } catch (error) {
+      span.setAttribute('cortex.outcome', 'error');
+      span.setAttribute('error.type', errorTypeOf(error));
+      span.setStatus('error', 'disclosure-failed');
+      throw error;
+    } finally {
+      span.end();
+    }
   }
 
   /**
@@ -217,6 +257,11 @@ export class DisclosureSession {
    * is in question.
    */
   async say(text: string, options: { id?: string } = {}): Promise<SayResult> {
+    return this.observed('say', () => this.sayObserved(text, options));
+  }
+
+  /** Body of {@link say}, below the disclosure span. */
+  private async sayObserved(text: string, options: { id?: string } = {}): Promise<SayResult> {
     const admission = await this.writer.admit(text, {
       ...(options.id === undefined ? {} : { id: options.id }),
       table: this.table,
@@ -253,6 +298,14 @@ export class DisclosureSession {
    * the person agreed to.
    */
   async accept(id: string, options: { atom?: number } = {}): Promise<KnowledgeCard> {
+    return this.observed('accept', () => this.acceptObserved(id, options));
+  }
+
+  /** Body of {@link accept}, below the disclosure span. */
+  private async acceptObserved(
+    id: string,
+    options: { atom?: number } = {},
+  ): Promise<KnowledgeCard> {
     if (options.atom === undefined) return this.queue.accept(id);
     const card = await this.require(id);
     const facts = card.proposal?.facts ?? [];
@@ -339,7 +392,9 @@ export class DisclosureSession {
     id: string,
     options: { acknowledge: string },
   ): Promise<{ record: ReleaseRecord; fact: AdmittedFact }> {
-    return this.writer.release(id, { acknowledge: options.acknowledge, table: this.table });
+    return this.observed('release', () =>
+      this.writer.release(id, { acknowledge: options.acknowledge, table: this.table }),
+    );
   }
 
   /**
@@ -365,7 +420,7 @@ export class DisclosureSession {
     id: string,
     options: { acknowledge: string; reason: ErasureReason },
   ): Promise<{ record: ErasureRecord; card: KnowledgeCard | undefined }> {
-    return this.queue.forget(id, options);
+    return this.observed('forget', () => this.queue.forget(id, options));
   }
 
   /** Every erasure record, oldest first: the deletion log, and it holds no wording. */

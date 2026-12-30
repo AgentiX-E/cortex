@@ -98,6 +98,8 @@ import type { ResolutionMode } from './resolution.js';
 import { readerSearchOptions, type ReaderSearchOptions } from './reader-search.js';
 import type { SceneNavigation } from './layer-navigation.js';
 import type { WidthPlanOptions } from './width.js';
+import type { CortexTelemetry } from '@agentix-e/cortex-core/observability';
+import type { ContextAugmenter } from './augment.js';
 
 /** How much of the product one call wires up. See the table in the module comment. */
 export type AssemblyProfile = 'minimal' | 'reader' | 'full';
@@ -656,6 +658,16 @@ export type AssembleOptions = {
    * historical reach (the `abstention` route only), and a caller who names a route changes the gate's contract.
    */
   readonly retrievalGateRoutes?: readonly TurnCapRoute[] | undefined;
+  /**
+   * Structured observation, forwarded so a deployed composition can be measured without dropping to the
+   * class constructor. Absent is the shared no-op telemetry and leaves every answer and prompt unchanged.
+   */
+  readonly telemetry?: CortexTelemetry | undefined;
+  /**
+   * External context providers, forwarded for the same asymmetry: an augmenter reachable only through the
+   * class constructor is a capability the published composition root does not offer. Absent is byte-identical.
+   */
+  readonly contextAugmenters?: readonly ContextAugmenter[] | undefined;
 };
 
 /** What a profile wires up, as the objects themselves rather than as a bag of booleans. */
@@ -947,6 +959,10 @@ export function assembleMemory(options: AssembleOptions): Installation {
     ...(options.retrievalGateRoutes === undefined
       ? {}
       : { retrievalGateRoutes: options.retrievalGateRoutes }),
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+    ...(options.contextAugmenters === undefined
+      ? {}
+      : { contextAugmenters: options.contextAugmenters }),
   });
 
   return { profile, memory, corpus, disclosure };
@@ -978,6 +994,7 @@ function boundary(
     private: options.storage,
     shared,
     now: () => options.now,
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     // The same entries the index writes: one store, and a memo whose only job here is to compute the keys the
     // index already used. `embedding-cache.ts` records why an eraser must be the owner of the key function.
     ...(embed === undefined || store === undefined

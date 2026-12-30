@@ -1205,3 +1205,23 @@ it added more, `none` for a no-op pass). At most `MAX_DERIVATION_ROWS` = 16 rows
 caption and the SVG description state the full counts (applications, layers, inferred, derived,
 temporary, failures, unread predicates) and the cap when rows are omitted. The diagram is framed as
 a `<figure>` above the lists on `/infer`; no script runs and source text is escaped.
+
+## Observability page and bounded buffer
+
+`src/observability.ts` is the playground's exporter for the core telemetry contract: a bound per
+signal (`capacity`, default 256), a snapshot of the most recent spans, metrics and logs, and the
+dropped counts that say how many older records were evicted. `createObservabilityBuffer({ capacity?,
+attributes?, clock?, random? })` returns `{ capacity, telemetry, sink, snapshot(), clear() }`; pass
+`telemetry` into `CortexMemory` or `IngestionPorts.observer` and `sink` into a host's own
+`createCortexTelemetry` call. Capacity must be a positive integer.
+
+The pure helpers are `filterSnapshot(snapshot, { signal?, name?, key?, value?, status? })` (exact
+match; a metric or log dimension may live in its attributes or in its host `scope.attributes`) and
+`aggregateMetrics(metrics, { name?, key? })`, which groups equal metric names or one dimension's
+values into `{ group, count, sum, min, max }` rows sorted by group.
+
+`GET /observability` renders the no-script page from the snapshot: buffer summary, a GET filter
+form (`signal`, `name`, `key`, `value`, `status`, `agg`, `group`), the aggregated metric table, and
+the metric, span and log tables with every value escaped. `GET /api/observability` returns the raw
+snapshot as JSON. `createPlaygroundHandler` accepts an optional `observability` buffer; absent, the
+routes answer with an empty buffer. The studio navigation links the page.

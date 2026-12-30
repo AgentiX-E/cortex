@@ -525,3 +525,25 @@ export type {
   ProposalStatus,
   PutOutcome,
 } from './proposal.js';
+export {
+  DEFAULT_OBSERVABILITY_CAPACITY,
+  OBSERVABILITY_SIGNALS,
+  aggregateMetrics,
+  createObservabilityBuffer,
+  filterSnapshot,
+} from './observability.js';
+export type {
+  AggregateOptions,
+  AggregationRow,
+  ObservabilityBuffer,
+  ObservabilityBufferOptions,
+  ObservabilityFilter,
+  ObservabilitySignal,
+  ObservabilitySnapshot,
+} from './observability.js';
+export {
+  observabilityFilterOf,
+  observabilityQueryOf,
+  renderObservabilityPage,
+} from './observability-view.js';
+export type { ObservabilityQuery } from './observability-view.js';

@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-otel",
   "version": "0.1.0",
-  "description": "cortex-otel — optional OpenTelemetry adapter for the Cortex telemetry contract",
+  "description": "cortex-otel \u2014 optional OpenTelemetry adapter for the Cortex telemetry contract",
   "keywords": [
     "ai",
     "agents",
@@ -62,12 +62,12 @@
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.9.0",
-    "@opentelemetry/api-logs": "^0.57.0",
-    "@opentelemetry/resources": "^1.30.0",
-    "@opentelemetry/sdk-logs": "^0.57.0",
-    "@opentelemetry/sdk-metrics": "^1.30.0",
-    "@opentelemetry/sdk-trace-base": "^1.30.0",
-    "@opentelemetry/semantic-conventions": "^1.28.0",
+    "@opentelemetry/api-logs": "^0.223.3",
+    "@opentelemetry/resources": "^2.12.2",
+    "@opentelemetry/sdk-logs": "^0.223.3",
+    "@opentelemetry/sdk-metrics": "^2.12.2",
+    "@opentelemetry/sdk-trace-base": "^2.12.2",
+    "@opentelemetry/semantic-conventions": "^1.29.0",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^5.0.5",
     "eslint": "^9.0.0",

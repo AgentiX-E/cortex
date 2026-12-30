@@ -231,9 +231,11 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): CortexT
           setStatus(status: 'ok' | 'error', reason?: string): void {
             if (ended) return;
             spanCall(() => {
-              const code = status === 'ok' ? SpanStatusCode.OK : SpanStatusCode.ERROR;
-              if (reason === undefined) otelSpan.setStatus({ code });
-              else otelSpan.setStatus({ code, message: reason });
+              // The specification allows a message on ERROR only; an OK status drops it even when the
+              // core passed a reason, so the exported status is `{ code: OK }` rather than an invalid pair.
+              if (status === 'ok') otelSpan.setStatus({ code: SpanStatusCode.OK });
+              else if (reason === undefined) otelSpan.setStatus({ code: SpanStatusCode.ERROR });
+              else otelSpan.setStatus({ code: SpanStatusCode.ERROR, message: reason });
             });
           },
           end(): void {

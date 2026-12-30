@@ -46,6 +46,14 @@ export type MemoryObserver = {
   citations(verdicts: readonly CitationVerdict[], scope?: TelemetryScope): void;
 };
 
+/**
+ * The telemetry-safe name of a thrown value: an `Error` contributes its class name, anything else
+ * the closed fallback `unknown`, so an arbitrary thrown value never reaches an attribute.
+ */
+export function errorTypeOf(error: unknown): string {
+  return error instanceof Error ? error.name : 'unknown';
+}
+
 /** Builds an emitter bound to one telemetry instance (or the shared no-op). */
 export function createMemoryObserver(telemetry: CortexTelemetry | undefined): MemoryObserver {
   const bound: CortexTelemetry = telemetry ?? NOOP_TELEMETRY;
@@ -162,6 +170,9 @@ export function createMemoryObserver(telemetry: CortexTelemetry | undefined): Me
 export const MEMORY_SIGNALS: Readonly<{
   answerSpan: string;
   retrieveSpan: string;
+  rememberSpan: string;
+  disclosureSpan: string;
+  writesMetric: string;
   validationFailures: string;
   abstentions: string;
   citations: string;
@@ -169,6 +180,9 @@ export const MEMORY_SIGNALS: Readonly<{
 }> = Object.freeze({
   answerSpan: 'cortex.memory.answer',
   retrieveSpan: 'cortex.memory.retrieve',
+  rememberSpan: 'cortex.memory.remember',
+  disclosureSpan: 'cortex.memory.disclosure',
+  writesMetric: 'cortex.memory.writes',
   validationFailures: 'cortex.validation.failures',
   abstentions: 'cortex.abstentions',
   citations: 'cortex.citations',

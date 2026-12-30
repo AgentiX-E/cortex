@@ -31,6 +31,16 @@
  * Errors after a stream opens never occur because every frame is written in one response.
  */
 
+import {
+  createObservabilityBuffer,
+  filterSnapshot,
+  type ObservabilityBuffer,
+} from '../observability.js';
+import {
+  observabilityFilterOf,
+  observabilityQueryOf,
+  renderObservabilityPage,
+} from '../observability-view.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -226,6 +236,12 @@ export type PlaygroundServerOptions = {
    * book and by the AG-UI resume check alike. Absent, proposals do not expire.
    */
   readonly proposalTtlMs?: number;
+  /**
+   * Optional bounded telemetry buffer behind `GET /observability` and `GET /api/observability`.
+   * A host creates one with `createObservabilityBuffer` and passes its `telemetry` into its memory
+   * or ingestion ports; absent, the page renders an empty buffer rather than failing.
+   */
+  readonly observability?: ObservabilityBuffer;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -1097,6 +1113,7 @@ export function createPlaygroundHandler(
   const proposer = injectedProposer ?? createDefaultProposer(options.env ?? process.env);
   const now = options.now ?? (() => new Date().toISOString());
   const proposalTtlMs = options.proposalTtlMs;
+  const observability = options.observability ?? createObservabilityBuffer();
   if (proposalTtlMs !== undefined && (!Number.isFinite(proposalTtlMs) || proposalTtlMs <= 0)) {
     throw new Error('proposalTtlMs must be a positive number of milliseconds');
   }
@@ -1318,6 +1335,23 @@ export function createPlaygroundHandler(
     }
     if (method === 'GET' && path === '/studio') {
       sendHtml(res, renderStudioPage());
+      return;
+    }
+    if (method === 'GET' && path === '/observability') {
+      const snapshot = observability.snapshot();
+      const query = observabilityQueryOf(url.searchParams);
+      sendHtml(
+        res,
+        renderObservabilityPage(
+          snapshot,
+          filterSnapshot(snapshot, observabilityFilterOf(query)),
+          query,
+        ),
+      );
+      return;
+    }
+    if (method === 'GET' && path === '/api/observability') {
+      sendJson(res, 200, observability.snapshot());
       return;
     }
     if (method === 'POST' && path === '/upload') {

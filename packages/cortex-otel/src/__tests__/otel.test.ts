@@ -26,8 +26,10 @@ import {
 
 function traceProvider() {
   const exporter = new InMemorySpanExporter();
-  const provider = new BasicTracerProvider();
-  provider.addSpanProcessor(new SimpleSpanProcessor(exporter));
+  // SDK 2.x takes processors in the provider configuration; `addSpanProcessor` was removed.
+  const provider = new BasicTracerProvider({
+    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  });
   return { exporter, tracer: provider.getTracer('cortex-test') };
 }
 
@@ -43,8 +45,9 @@ function meterProvider() {
 
 function loggerProvider() {
   const exporter = new InMemoryLogRecordExporter();
-  const provider = new LoggerProvider();
-  provider.addLogRecordProcessor(new SimpleLogRecordProcessor(exporter));
+  const provider = new LoggerProvider({
+    processors: [new SimpleLogRecordProcessor({ exporter })],
+  });
   return { exporter, logger: provider.getLogger('cortex-test') };
 }
 
@@ -120,7 +123,8 @@ describe('createOtelTelemetry spans', () => {
     const exported = spans[0]!;
     expect(exported.name).toBe('cortex.memory.answer');
     expect(exported.kind).toBe(SpanKind.SERVER);
-    expect(exported.parentSpanId).toBe(parent.spanId);
+    // SDK 2.x exposes the parent as a span context rather than a bare id.
+    expect(exported.parentSpanContext?.spanId).toBe(parent.spanId);
     expect(exported.spanContext().traceId).toBe(parent.traceId);
     expect(exported.attributes).toEqual({
       'service.name': 'memory-api',
@@ -146,7 +150,7 @@ describe('createOtelTelemetry spans', () => {
     span.end();
     const exported = exporter.getFinishedSpans()[0]!;
     expect(exported.kind).toBe(SpanKind.INTERNAL);
-    expect(exported.parentSpanId).toBe('2'.repeat(16));
+    expect(exported.parentSpanContext?.spanId).toBe('2'.repeat(16));
     expect(exported.spanContext().traceId).toBe('1'.repeat(32));
     expect(exported.status).toEqual({ code: SpanStatusCode.ERROR, message: 'retrieval-failed' });
 
@@ -159,9 +163,10 @@ describe('createOtelTelemetry spans', () => {
     second.setStatus('ok', 'ignored-reason');
     second.end();
     const rootExported = exporter.getFinishedSpans()[1]!;
-    expect(rootExported.parentSpanId).toBe('4'.repeat(16));
+    expect(rootExported.parentSpanContext?.spanId).toBe('4'.repeat(16));
     expect(rootExported.spanContext().traceId).toBe('3'.repeat(32));
-    expect(rootExported.status).toEqual({ code: SpanStatusCode.OK, message: 'ignored-reason' });
+    // The specification permits a message on ERROR only, so an OK status carries none.
+    expect(rootExported.status).toEqual({ code: SpanStatusCode.OK });
 
     // A parent without trace flags defaults to unsampled, which still preserves the trace identity.
     const unsampled = telemetry.startSpan({
@@ -170,6 +175,16 @@ describe('createOtelTelemetry spans', () => {
     });
     expect(unsampled.context.traceId).toBe('5'.repeat(32));
     unsampled.end();
+  });
+
+  it('records an error status without a message when none is given', () => {
+    const { exporter, tracer } = traceProvider();
+    const telemetry = createOtelTelemetry({ tracer });
+    const span = telemetry.startSpan({ name: 'bare-error' });
+    span.setStatus('error');
+    span.end();
+    const exported = exporter.getFinishedSpans()[0]!;
+    expect(exported.status).toEqual({ code: SpanStatusCode.ERROR });
   });
 
   it('fails open when the tracer throws and returns the shared no-op span', () => {
