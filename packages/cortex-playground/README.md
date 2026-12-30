@@ -1055,3 +1055,28 @@ refused reply, 502 on a provider error.
 `batch-validation-report.zip`, a stored deterministic archive of
 `batch-validation-report.ttl`, `batch-validation-report.jsonld` and `batch-validation.json`.
 A shapes refusal or a batch with no validated file answers 422 `batch validation archive refused: …`.
+
+## OpenUI Lang over the closed component catalogue
+
+`src/openui.ts` reads OpenUI Lang (thesysdev/openui's line-oriented generative-UI notation) into the
+catalogue `src/components.ts` already owns, so an agent-written page carries no second vocabulary.
+One assignment per line, `#` comments and blank lines ignored:
+
+```
+root = panel(title="Capability snapshot", children=[tests, status])
+tests = metric(label="Tests", value="12,600")
+status = badge(text="parked", tone="gap")
+```
+
+`id` is `[A-Za-z_][A-Za-z0-9_]*` and is assigned once; the component name is matched against the
+catalogue case-insensitively; a prop is a double-quoted string (`\\` and `\"` escapes), `true`,
+`false`, or a `[id, ...]` `children` list (structural, not a catalogue prop); references resolve
+after the whole program is read, so a parent may precede its children, and a missing id or a cycle
+is named with the line that holds the reference. `renderOpenUi(source)` returns
+`{ ok: true, tree, html, nodes }` or `{ ok: false, problems }`: syntax problems carry their line,
+catalogue refusals (`unknown-kind`, `missing-prop`, `bad-enum`, `unexpected-prop`, `bad-prop-type`,
+`unsafe-text`, `children-not-allowed`, `too-deep`, `too-many-nodes`) are reported with line 0 and
+the refusal's own vocabulary, and a program with any problem renders no HTML at all. `GET /openui`
+serves the form pre-filled with `OPENUI_EXAMPLE`, `POST /openui` renders the page (`OpenUI: N
+component(s)` plus the catalogue HTML, or a `Refused` list of `line N: detail` rows); a blank
+`source` field answers 400; the studio navigation links `/openui`.

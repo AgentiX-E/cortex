@@ -1,0 +1,15 @@
+<http://datashapes.org/sh/tests/sparql/pre-binding/unsupported-sparql-002.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/pre-binding/unsupported-sparql-002.test#TestShape> <http://www.w3.org/ns/shacl#sparql> _:b2 .
+<http://datashapes.org/sh/tests/sparql/pre-binding/unsupported-sparql-002.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> <http://datashapes.org/sh/tests/sparql/pre-binding/unsupported-sparql-002.test#InvalidResource> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/2000/01/rdf-schema#label> "Test of unsupported VALUES"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b1 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> <http://www.w3.org/ns/shacl-test#Failure> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> .
+_:b0 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/pre-binding/unsupported-sparql-002> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b2 <http://www.w3.org/ns/shacl#select> "\n\t\t\tSELECT $this\n\t\t\tWHERE {\n\t\t\t\tVALUES ?any { true }\n\t\t\t}"^^<http://www.w3.org/2001/XMLSchema#string> .

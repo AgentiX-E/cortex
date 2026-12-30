@@ -33,6 +33,7 @@ import { indexQuads, type QuadIndex } from './quad-index.js';
 import { iri, termKey, type Quad, type Term } from './terms.js';
 import { parseNTriples, type NTriplesOptions } from './ntriples.js';
 import { readPath, renderPath } from './paths.js';
+import type { QueryPort } from './query-port.js';
 import {
   compareReports,
   readComponent,
@@ -64,8 +65,13 @@ export type ConformanceCase = {
   readonly data: string;
   /** The shapes graph's fixture-relative name. Defaults to the data graph. */
   readonly shapes: string;
-  /** The suite's expected report, or `null` when the report could not be read. */
+  /** The suite's expected report, or `null` when the report could not be read or the case expects a failure. */
   readonly expected: ValidationReport | null;
+  /**
+   * Whether `mf:result` is `sht:Failure`: the validator must report a failure (a non-empty
+   * `ValidationReport.failures`), not a report that happens to disagree.
+   */
+  readonly expectsFailure: boolean;
 };
 
 export type ConformanceOutcome =
@@ -97,6 +103,11 @@ export type ConformanceOptions = {
    */
   readonly base: string;
   readonly ntriples?: NTriplesOptions;
+  /**
+   * The query port `sh:sparql` and `sh:rule` checks execute through. A suite whose cases use the
+   * SPARQL-based constraint component passes one; without it those checks report a failure.
+   */
+  readonly queryPort?: QueryPort;
 };
 
 /** Maps a graph IRI back to the fixture-relative name, or `null` when it points outside the suite. */
@@ -200,12 +211,14 @@ export function readConformanceSuite(
           ? (relativeOf(options.base, shapesTerm.value) ?? '')
           : data;
       const label = single(index, entry, `${RDFS}label`);
+      const expectsFailure = result.kind === 'iri' && result.value === `${SHT}Failure`;
       cases.push({
         id: name,
         label: label !== undefined && label.kind === 'literal' ? label.value : name,
         data,
         shapes,
-        expected: readExpected(index, result),
+        expected: expectsFailure ? null : readExpected(index, result),
+        expectsFailure,
       });
     }
   }
@@ -239,12 +252,13 @@ export function runConformanceSuite(
     }
     const shapesGraph: ShapesGraph = readShapesGraph(shapesQuads);
     if (shapesGraph.ignored.length > 0) {
-      for (const reason of shapesGraph.ignored) {
-        outcomes.push({ id: testCase.id, kind: 'blocked', reason });
-      }
+      // One outcome per case, with every reason joined: a case is blocked or it is not, and
+      // counting it once per unread predicate would make `cases = runnable + blocked` fail to add
+      // up on any shapes graph that names more than one unsupported feature.
+      outcomes.push({ id: testCase.id, kind: 'blocked', reason: shapesGraph.ignored.join('; ') });
       continue;
     }
-    if (testCase.expected === null) {
+    if (testCase.expected === null && !testCase.expectsFailure) {
       outcomes.push({
         id: testCase.id,
         kind: 'blocked',
@@ -252,17 +266,33 @@ export function runConformanceSuite(
       });
       continue;
     }
-    const actual = validateShapes(
-      dataQuads,
-      shapesGraph,
-      testCase.expected.conformanceDisallows === undefined
+    const expected = testCase.expected;
+    const actual = validateShapes(dataQuads, shapesGraph, {
+      ...(expected?.conformanceDisallows === undefined
         ? {}
-        : { conformanceDisallows: testCase.expected.conformanceDisallows },
-    );
+        : { conformanceDisallows: expected.conformanceDisallows }),
+      ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+    });
+    if (expected === null) {
+      // A `sht:Failure` case: the validator has met its expectation exactly when it signalled a
+      // failure. There is no report to diff, so the verdict is the failure channel's own answer.
+      const failed = actual.failures !== undefined && actual.failures.length > 0;
+      outcomes.push({
+        id: testCase.id,
+        kind: 'ran',
+        verdict: {
+          partial: failed,
+          full: failed,
+          missing: failed ? [] : ['the validator did not signal a failure'],
+          unexpected: [],
+        },
+      });
+      continue;
+    }
     outcomes.push({
       id: testCase.id,
       kind: 'ran',
-      verdict: compareReports(actual, testCase.expected),
+      verdict: compareReports(actual, expected),
     });
   }
 

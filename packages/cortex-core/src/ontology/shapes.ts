@@ -472,13 +472,32 @@ export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * The predicates a graph states to declare or use a custom constraint component (SHACL-SPARQL
+ * section 6: `sh:parameter`, `sh:validator`, `sh:nodeValidator`, `sh:propertyValidator`, and the
+ * `sh:ask` validator bodies they point at, plus the `sh:optional` flag on a parameter).
+ *
+ * They are checked over the whole shapes graph rather than per shape because a component is not a
+ * shape: its declaration node carries `rdf:type sh:ConstraintComponent` and is reached by no shape
+ * walk. Reported graph-wide, once per stating node.
+ */
+const CUSTOM_COMPONENT_PREDICATES: ReadonlyMap<string, string> = new Map([
+  ['parameter', 'custom constraint components are not implemented'],
+  ['validator', 'custom constraint components are not implemented'],
+  ['nodeValidator', 'custom constraint components are not implemented'],
+  ['propertyValidator', 'custom constraint components are not implemented'],
+  ['ask', 'SPARQL-based constraint components with ASK validators are not implemented'],
+  ['optional', 'custom constraint components are not implemented'],
+  ['labelTemplate', 'custom constraint components are not implemented'],
+]);
+
+/**
  * One unread predicate, named with what reading it would have required.
  *
  * Naming the family is the difference between a caller who knows their file was read partially and
  * one who reads "not interpreted" and goes looking for a typo.
  */
 function unreadPredicate(property: string): string {
-  const requirement = UNREAD_FAMILIES.get(property);
+  const requirement = UNREAD_FAMILIES.get(property) ?? CUSTOM_COMPONENT_PREDICATES.get(property);
   return requirement === undefined
     ? `sh:${property} (not interpreted)`
     : `sh:${property} (${requirement})`;
@@ -611,6 +630,20 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // No `undefined` arm: every root is a key of `termOf` by construction, since both are built from
     // the subjects of the same quads. A branch no graph can reach is a branch no test can cover.
     parse(termOf.get(key) as Term);
+  }
+
+  // Custom constraint components (SHACL-SPARQL section 6) live on nodes that are not shapes, so
+  // the per-shape census never visits them. A graph that declares a validator or a parameter is
+  // asking for a reading this layer does not have; reporting it graph-wide is the difference
+  // between a blocked case and a case that runs with the component silently ignored.
+  for (const [name, requirement] of CUSTOM_COMPONENT_PREDICATES) {
+    for (const quadruple of index.match({ p: iri(`${SHACL}${name}`) })) {
+      const key = termKey(quadruple.s);
+      const already = [...ignored].some(
+        (entry) => entry.startsWith(`sh:${name} (`) && entry.endsWith(` on ${key}`),
+      );
+      if (!already) ignored.add(`sh:${name} (${requirement}) on ${key}`);
+    }
   }
 
   const shapes = [...drafts.values()]
@@ -897,12 +930,48 @@ function scrubSparql(query: string): string {
 }
 
 /**
+ * Every subquery of a SPARQL query must return the pre-bound variables.
+ *
+ * Appendix A of the SHACL-SPARQL specification replaces each basic graph pattern, property path
+ * and `GRAPH` pattern with a join against the pre-binding, which reaches into subqueries: a
+ * subquery that does not project `$this` would evaluate without the binding and silently return
+ * the wrong rows. `SELECT *` is refused for the same reason -- it states no projection to check.
+ * The scan runs on the scrubbed text, so a `SELECT` inside a string or an IRI is not a subquery.
+ * The first `SELECT` is the query itself; every later one is a subquery.
+ */
+function subqueryProblem(scrubbed: string): string | undefined {
+  const select = /\bSELECT\b/gi;
+  let match: RegExpExecArray | null;
+  let first = true;
+  while ((match = select.exec(scrubbed)) !== null) {
+    if (first) {
+      first = false;
+      continue;
+    }
+    const rest = scrubbed.slice(match.index + match[0].length);
+    const where = rest.search(/\bWHERE\b/i);
+    const brace = rest.indexOf('{');
+    const ends = [where, brace].filter((at) => at >= 0);
+    const projection = ends.length === 0 ? rest : rest.slice(0, Math.min(...ends));
+    const tokens = projection
+      .replace(/\b(?:DISTINCT|REDUCED)\b/gi, ' ')
+      .split(/[\s,]+/)
+      .filter((token) => token !== '');
+    if (!tokens.some((token) => /^[$?]this$/.test(token))) {
+      return 'a subquery does not return the pre-bound variable this';
+    }
+  }
+  return undefined;
+}
+
+/**
  * The SHACL-SPARQL syntax restrictions a query would violate, or `undefined`.
  *
  * Pre-binding is only defined for queries without `MINUS`, `SERVICE` or `VALUES`, without an `AS`
- * binding of a pre-bound variable, and without the optional `$shapesGraph`/`$currentShape`
- * variables this processor does not support. A query that breaks one of them must produce a
- * failure, so the reader records the reason and validation reports it.
+ * binding of a pre-bound variable, without a subquery that drops the pre-bound variable, and
+ * without the optional `$shapesGraph`/`$currentShape` variables this processor does not support. A
+ * query that breaks one of them must produce a failure, so the reader records the reason and
+ * validation reports it.
  */
 function sparqlProblem(query: string): string | undefined {
   const scrubbed = scrubSparql(query);
@@ -916,7 +985,7 @@ function sparqlProblem(query: string): string | undefined {
   if (/[$?](?:shapesGraph|currentShape)\b/.test(scrubbed)) {
     return 'the query references $shapesGraph or $currentShape, which this processor does not support';
   }
-  return undefined;
+  return subqueryProblem(scrubbed);
 }
 
 function stringRepresentation(term: Term): string {
@@ -1096,6 +1165,14 @@ function fill(
     const constraint = readSparqlConstraint(index, sparqlNode);
     if (constraint !== null)
       draft.constraints.push({ component: 'sh:SPARQLConstraintComponent', sparql: constraint });
+    // A constraint node may be the shape itself (`sh:sparql <this shape>`, which the official suite
+    // writes in `node/sparql-002`). `readSparqlConstraint` reads the node's `sh:select` and
+    // `sh:prefixes` directly rather than through this shape's `read`, so without this the census
+    // would report an interpreted constraint as unread and block the case.
+    if (termKey(sparqlNode) === termKey(node)) {
+      consumed.add('select');
+      consumed.add('prefixes');
+    }
   }
   const rules: ShaclRule[] = [];
   for (const ruleNode of read('rule')) {

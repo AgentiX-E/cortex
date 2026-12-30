@@ -114,6 +114,15 @@ SUITES: dict[str, dict[str, str]] = {
         "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/",
         "fixture": "shacl12-core",
     },
+    # The SHACL 1.0 SPARQL extension suite: `sh:sparql` constraints, pre-binding restrictions and the
+    # custom constraint components built on `sh:validator`. It lives beside the core suite, shares
+    # its publication conventions, and is a third fixture because its reading needs a query port
+    # rather than a different converter.
+    "sparql": {
+        "prefix": "data-shapes-test-suite/tests/sparql/",
+        "base": "https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/",
+        "fixture": "shacl-sparql",
+    },
 }
 DEFAULT_SUITE = "core"
 

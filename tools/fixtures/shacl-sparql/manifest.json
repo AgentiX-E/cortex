@@ -1,0 +1,158 @@
+{
+ "converted": {
+  "pyoxigraph": "0.5.14",
+  "rdflib": "7.6.0",
+  "tool": "tools/shacl-core-snapshot.py"
+ },
+ "digest": "6f4bb925206387707323f8f049b938ea933e376e199653edabe17fa9848479b5",
+ "files": {
+  "component/manifest.ttl": {
+   "blob": "762ded6245f4307ae5bf1d34cae4ef3092ab9b0a",
+   "nt": "43186c918f5bf295973c5465a6e6bd8c54b799e71ebfe574bd942224d0328fcf",
+   "statements": 5
+  },
+  "component/nodeValidator-001.ttl": {
+   "blob": "cdcae096fe5c7f20839d52492a1cb3df181486d4",
+   "nt": "e1f120b45fff83ef06149d4ba5b1d648dabae5f1dd46ef32098c31dfd49c46e6",
+   "statements": 46
+  },
+  "component/optional-001.ttl": {
+   "blob": "20459193efb88927fb785bed1ec1d688e3efcf19",
+   "nt": "9e04db6c7e549bf61b615e70d418936cba17bc23a0861fd4895548371a3c22e2",
+   "statements": 77
+  },
+  "component/propertyValidator-select-001.ttl": {
+   "blob": "5aed1bde0d56f5072eecb399a93f4f8625a7ae7c",
+   "nt": "57129de4385ee35563828c188b61f02a2ae7960000bfe94c9eb31cd9859cd595",
+   "statements": 63
+  },
+  "component/validator-001.ttl": {
+   "blob": "e8ad9f3f94b13992f90243b1cb2404740976737f",
+   "nt": "b23f4a85907ea08997972f984ea317ec232ac47d939dbca5117f194a99f3eae7",
+   "statements": 45
+  },
+  "manifest.ttl": {
+   "blob": "d0f0696194ba3990ee382a1eee48c9fde5698264",
+   "nt": "71697b73163e0c2b8c643be07319011f638d64d030f6f14908930ad54fbfc0e9",
+   "statements": 5
+  },
+  "node/manifest.ttl": {
+   "blob": "8c2536cef96bc26ffd149faa73d3b3ef4e5b10f3",
+   "nt": "ca1c4e59815c227a933e4bc53e51c36867d8c8de2589d3cb094871dcd1a6df60",
+   "statements": 6
+  },
+  "node/prefixes-001.ttl": {
+   "blob": "652d4bc01c0ee3a8b75172520e0803af9bab58c6",
+   "nt": "fd73b4811cea9dc0802e911cc74020c88a9ed3bec9d13f542c2884d9830ac4e5",
+   "statements": 36
+  },
+  "node/sparql-001.ttl": {
+   "blob": "b71b74ab85af688a461fce5c1378f51ba2e523e4",
+   "nt": "fc2f680ed1c96431ed607bd8caeae1328994a8f88c579737de8a6b45f59e4b1c",
+   "statements": 55
+  },
+  "node/sparql-002.ttl": {
+   "blob": "797fd66d3a938ea004994f4315d3d2abf7e25b47",
+   "nt": "2133d40a7654b36d7cc12201fa02d6e0e25267643b147f1897571cae2b2c314b",
+   "statements": 37
+  },
+  "node/sparql-003.ttl": {
+   "blob": "4b3fc3a63ad8ad986bc6711a05689fff3e06c320",
+   "nt": "5118e44b19e29c810ca15691c5bc312e4c548cd554d9aec56b67ddc82d89ccb5",
+   "statements": 38
+  },
+  "pre-binding/manifest.ttl": {
+   "blob": "be914026eb26f982dfb64b11c5362689a69fd08c",
+   "nt": "5081c2655f56890c90680be5967e73324a4fd23fceb4a8621b904d5a57334442",
+   "statements": 16
+  },
+  "pre-binding/pre-binding-001.ttl": {
+   "blob": "4e8f5117c7d8bb03e2b944c6d9dd71e88f46ecb8",
+   "nt": "58175fd5172c1e0ec6af22f1e07f1a6fa3d5862050a34a6eaa5ac02274850d06",
+   "statements": 33
+  },
+  "pre-binding/pre-binding-002.ttl": {
+   "blob": "89631983b6936897daae4e369d4c7a0fa84b8d34",
+   "nt": "4a2df763cc257ae6dd33ccd20de23b9bc3bfc6cb8eebee3db6a71f182c4646b5",
+   "statements": 31
+  },
+  "pre-binding/pre-binding-003.ttl": {
+   "blob": "30eea0605cda97cd69f3a2830955183cd967987a",
+   "nt": "6f5e4ed811c5bd2406befcdfdb1482546897d7cc94edbfac73d2679eb71464b8",
+   "statements": 31
+  },
+  "pre-binding/pre-binding-004.ttl": {
+   "blob": "d5dd55d9723c131cdc6917ba67e24f0d310af5d7",
+   "nt": "6084f55637da2b3aeb915933a19c01c080afe51b4158ef137163b737a33fe1fe",
+   "statements": 31
+  },
+  "pre-binding/pre-binding-005.ttl": {
+   "blob": "2a83b10cd361d89bd45a532311ce2752ee39f69a",
+   "nt": "eb48edef5a221543cecc4bb5c1c8aea09e3a86a7391b5231a4340833fac9c1e3",
+   "statements": 32
+  },
+  "pre-binding/pre-binding-006.ttl": {
+   "blob": "3ceb6a5e7aa2d207b94def95d10ce60b5351bb82",
+   "nt": "26dc3b0e98fb25c5627faf03f1a23c6c47a8834b25bffc6d01a29c6f1cb39973",
+   "statements": 21
+  },
+  "pre-binding/pre-binding-007.ttl": {
+   "blob": "a3d89ea7495e9d3d5e8df8158ac4d06065d50ec6",
+   "nt": "47f187ea95ab68c03e5f132c994e1481b9c88498f02e7311a1e25fdaf094b083",
+   "statements": 31
+  },
+  "pre-binding/shapesGraph-001.ttl": {
+   "blob": "4db05bfdcb3030ab1dfe0078c61ec841a1865fec",
+   "nt": "bd683efc6c90e262f23cd74dc6c4e70e33bf434d5a0a3f70bfc5782b5bfa38e4",
+   "statements": 33
+  },
+  "pre-binding/unsupported-sparql-001.ttl": {
+   "blob": "c36382cc76c1b1dfbda8ad95cc68a47ac8985e41",
+   "nt": "d3b28b2a2c7c371a357d4ce844fec66287469dc64ce77bec3c5d644666ffcd58",
+   "statements": 15
+  },
+  "pre-binding/unsupported-sparql-002.ttl": {
+   "blob": "2742504c43cc105d1377bf057f57d95616b8fea7",
+   "nt": "6542870c9d44247be3d09a97d4f3f73508f2cd56489e14c04c41db64502c9617",
+   "statements": 15
+  },
+  "pre-binding/unsupported-sparql-003.ttl": {
+   "blob": "6e3e7984f3eedf503b56b27648fcce65c97ada4b",
+   "nt": "47aed11903ce19b377c9196ae230d811a11ebd73ab10b25ea9475629c85cf8cb",
+   "statements": 15
+  },
+  "pre-binding/unsupported-sparql-004.ttl": {
+   "blob": "8ff81bff70f46f09904ee933c3607aca6836c101",
+   "nt": "f593f8077f3024c528c2884ba5fd85877def4a7fd346ce45dd29907962fe4926",
+   "statements": 15
+  },
+  "pre-binding/unsupported-sparql-005.ttl": {
+   "blob": "03d9a9a5505fc7eaad003071c0fc7873075880d6",
+   "nt": "ec5fa0cf6071f7181da4b73da59417167e95de90bd4c8d60d5de9f8b8b907df3",
+   "statements": 15
+  },
+  "pre-binding/unsupported-sparql-006.ttl": {
+   "blob": "bbe496e88cda4476a08857bca1453e2dde79aed2",
+   "nt": "92eaa2738728f08b0d636f02ef7b08a772316cead6f056656de95fe9a6d7677d",
+   "statements": 44
+  },
+  "property/manifest.ttl": {
+   "blob": "2631f987129cd54e248e473d2717280a50774f32",
+   "nt": "04e8eb155c9d3a31bb0cc79a5c9e5f6c9d3baddb5abe2f74d9f75c66ab2d912e",
+   "statements": 3
+  },
+  "property/sparql-001.ttl": {
+   "blob": "afe79958bc60fbca0a3764a6fcb584891a80a01e",
+   "nt": "1191c86a78db4aa90c80270f18c4792eb48efd96e27c8f49aa1612de5b61bca4",
+   "statements": 35
+  }
+ },
+ "source": {
+  "base": "https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/",
+  "commit": "1dcbcbdf7bb5c8c887cca63bded4ef6666f8e439",
+  "directory": "data-shapes-test-suite/tests/sparql",
+  "ref": "gh-pages",
+  "repository": "w3c/data-shapes",
+  "suite": "sparql"
+ }
+}

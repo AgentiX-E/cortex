@@ -1,0 +1,63 @@
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> <http://www.w3.org/2000/01/rdf-schema#label> "Country"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#englishLabel> "Munich"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#germanLabel> "Muenchen"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid country1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ConstraintComponent> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> <http://www.w3.org/2000/01/rdf-schema#label> "Language constraint component"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> <http://www.w3.org/ns/shacl#labelTemplate> "Values are literals with language \"{$lang}\""^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> <http://www.w3.org/ns/shacl#parameter> _:b2 .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> <http://www.w3.org/ns/shacl#propertyValidator> _:b1 .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageExampleShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageExampleShape> <http://www.w3.org/ns/shacl#property> _:b3 .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageExampleShape> <http://www.w3.org/ns/shacl#property> _:b7 .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageExampleShape> <http://www.w3.org/ns/shacl#targetClass> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#ValidCountry1> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#englishLabel> "Beijing"@en .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#ValidCountry1> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#germanLabel> "Peking"@de .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#ValidCountry1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#ValidCountry1> <http://www.w3.org/2000/01/rdf-schema#label> "Valid country1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#englishLabel> <http://www.w3.org/2000/01/rdf-schema#domain> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> .
+<http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#germanLabel> <http://www.w3.org/2000/01/rdf-schema#domain> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#Country> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:propertyValidator with SELECT 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b5 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b0 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b0 <http://www.w3.org/ns/shacl#result> _:b6 .
+_:b0 <http://www.w3.org/ns/shacl#result> _:b8 .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLSelectValidator> .
+_:b1 <http://www.w3.org/ns/shacl#message> "Values are literals with language \"{?lang}\""^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#prefixes> <http://datashapes.org/sh/tests/sparql/component/LanguageConstraintComponentUsingSELECT.test> .
+_:b1 <http://www.w3.org/ns/shacl#select> "\n\t\t\tSELECT DISTINCT $this ?value\n\t\t\tWHERE {\n\t\t\t\t$this $PATH ?value .\n\t\t\t\tFILTER (!isLiteral(?value) || !langMatches(lang(?value), $lang))\n\t\t\t}\n\t\t\t"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#description> "The language tag, e.g. \"de\"."^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#minLength> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+_:b2 <http://www.w3.org/ns/shacl#name> "language"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#lang> .
+_:b3 <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#lang> "de"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b3 <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#germanLabel> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b5 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> .
+_:b5 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/propertyValidator-select-001> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b6 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> .
+_:b6 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#englishLabel> .
+_:b6 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b6 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> .
+_:b6 <http://www.w3.org/ns/shacl#sourceShape> _:b7 .
+_:b6 <http://www.w3.org/ns/shacl#value> "Munich"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b7 <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#lang> "en"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b7 <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#englishLabel> .
+_:b8 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b8 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#InvalidCountry1> .
+_:b8 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#germanLabel> .
+_:b8 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b8 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/propertyValidator-select-001.test#LanguageConstraintComponentUsingSELECT> .
+_:b8 <http://www.w3.org/ns/shacl#sourceShape> _:b3 .
+_:b8 <http://www.w3.org/ns/shacl#value> "Muenchen"^^<http://www.w3.org/2001/XMLSchema#string> .

@@ -390,6 +390,30 @@ describe('sh:sparql constraints', () => {
     expect(problem(`SELECT ?this WHERE { ?this ?p <${EX}VALUES> }`)).toBeUndefined();
     expect(problem('SELECT ?this WHERE { FILTER(?this < 3) }')).toBeUndefined();
     expect(problem('# VALUES\nSELECT ?this WHERE { ?this ?p ?o }')).toBeUndefined();
+    // Appendix A: every subquery must return the pre-bound variable. `SELECT *` states no
+    // projection to check, and a subquery without `$this` would evaluate without the binding.
+    expect(problem('SELECT ?this WHERE { { SELECT * WHERE { ?this ?p ?o } } }')).toContain(
+      'subquery does not return the pre-bound variable this',
+    );
+    expect(problem('SELECT ?this WHERE { { SELECT ?other WHERE { ?other ?p ?o } } }')).toContain(
+      'subquery does not return the pre-bound variable this',
+    );
+    expect(
+      problem('SELECT ?this WHERE { { SELECT $this WHERE { ?this ?p ?o } } }'),
+    ).toBeUndefined();
+    expect(
+      problem('SELECT ?this WHERE { { SELECT DISTINCT ?this WHERE { ?this ?p ?o } } }'),
+    ).toBeUndefined();
+    // A nested query written inside a string is not a subquery.
+    expect(
+      problem('SELECT ?this WHERE { ?this ?p "SELECT ?x WHERE { ?x ?y ?z }" }'),
+    ).toBeUndefined();
+    // A subquery with no group at all still states a projection; one that omits `this` is refused.
+    expect(problem('SELECT ?this WHERE { { SELECT $other } }')).toContain(
+      'subquery does not return the pre-bound variable this',
+    );
+    // An unterminated long string is masked to the end of the query, not read as clauses.
+    expect(problem('SELECT ?this WHERE { ?this ?p """SERVICE')).toBeUndefined();
   });
 
   it('keeps one failure when several focus nodes hit the same read-time problem', () => {
@@ -693,6 +717,63 @@ describe('sh:rule and the sh:Rules regime', () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((request) => !request.query.includes('x:never'))).toBe(true);
     expect(seen[0]?.query.startsWith(`PREFIX ex: <${EX}>\n`)).toBe(true);
+  });
+});
+
+describe('custom constraint components and self-referencing constraints', () => {
+  it('reports a component declaration graph-wide, once per stating node', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('Comp'), sh('validator'), ex('v1')),
+      q(ex('v1'), sh('ask'), literal('ASK { FILTER ($value = $p) }')),
+      q(ex('v1'), sh('optional'), literal('true', `${XSD}boolean`)),
+    ]);
+    expect(graph.ignored).toEqual([
+      'sh:ask (SPARQL-based constraint components with ASK validators are not implemented) on I<https://example.test/v1>',
+      'sh:optional (custom constraint components are not implemented) on I<https://example.test/v1>',
+      'sh:parameter (custom constraint components are not implemented) on I<https://example.test/Comp>',
+      'sh:validator (custom constraint components are not implemented) on I<https://example.test/Comp>',
+    ]);
+  });
+
+  it('does not repeat a note when the stating node is also a shape the per-shape census reads', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), sh('validator'), ex('v1')),
+      q(ex('S'), sh('optional'), literal('true', `${XSD}boolean`)),
+    ]);
+    // One note per predicate: the per-shape census reads `sh:validator` and `sh:optional` on S, and
+    // the graph-wide scan sees the same node and adds nothing further.
+    expect(graph.ignored).toEqual([
+      'sh:optional (custom constraint components are not implemented) on I<https://example.test/S>',
+      'sh:validator (custom constraint components are not implemented) on I<https://example.test/S>',
+    ]);
+  });
+
+  it('reads a constraint node that is the shape itself without calling its own predicates unread', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), iri(`${RDF}type`), sh('SPARQLConstraint')),
+      q(ex('S'), sh('targetClass'), ex('Country')),
+      q(ex('S'), sh('prefixes'), ex('ont')),
+      q(ex('S'), sh('message'), literal('m')),
+      q(ex('S'), sh('select'), literal('SELECT $this WHERE { $this ?p ?o }')),
+      q(ex('S'), sh('sparql'), ex('S')),
+      q(ex('ont'), sh('declare'), ex('d1')),
+      q(ex('d1'), sh('prefix'), literal('ex')),
+      q(ex('d1'), sh('namespace'), literal(`${EX}`)),
+    ]);
+    expect(graph.ignored).toEqual([]);
+    const { port, seen } = recording(() => selectOf([]));
+    const data = [q(ex('c'), iri(`${RDF}type`), ex('Country'))];
+    const report = validateShapes(data, graph, { queryPort: port });
+    expect(report.conforms).toBe(true);
+    expect(report.failures).toBeUndefined();
+    expect(seen[0]?.query.startsWith(`PREFIX ex: <${EX}>`)).toBe(true);
   });
 });
 

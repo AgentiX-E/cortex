@@ -795,6 +795,18 @@ over `postMessage`. This slice implements the server-side catalogue, the ledger-
 idempotent approval state; the AG-UI transport, upload portal, Q&A and reasoning surfaces remain
 the next slices.
 
+**Round 217: OpenUI Lang read through the catalogue.** `packages/cortex-playground/src/openui.ts`
+implements the OpenUI Lang reader described above: one assignment per line (`id = Component(...)`,
+`root` naming the entry), case-insensitive catalogue kinds, string/boolean/`children=[...]` prop
+values, forward references resolved after the whole program is read, and a problem channel that
+carries the line for syntax errors (`expected an assignment "id = Component(...)"`, duplicate id,
+unterminated argument list, non-`name=value` argument, non-list `children`, duplicate prop,
+unreadable literal, missing root, unknown reference, children cycle) and line 0 for the catalogue's
+own refusals (`unknown-kind`, `missing-prop`, `unexpected-prop`, `bad-prop-type`, `bad-enum`,
+`unsafe-text`, `children-not-allowed`, `too-deep`, `too-many-nodes`). A program with any problem
+renders no HTML. `GET /openui` is the form (pre-filled with `OPENUI_EXAMPLE`), `POST /openui` the
+result page, and the studio navigation links it.
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

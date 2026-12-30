@@ -1,0 +1,12 @@
+{
+ "suite": "sparql",
+ "snapshot": "1dcbcbdf7bb5",
+ "digest": "6f4bb92520638770",
+ "files": 28,
+ "cases": 23,
+ "runnable": 18,
+ "partial": 18,
+ "full": 17,
+ "blocked": 5,
+ "failed": 1
+}

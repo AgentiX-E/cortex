@@ -33,10 +33,16 @@
  * Non-zero when a case that *was* runnable failed. Blocked cases do not fail the build — but they are
  * printed on every run, because a list that only appears in a report is a list that stops being read.
  *
- * `--suite core12` selects the SHACL 1.2 Core fixture instead of the 1.0 one. `--check` compares the
- * reading against the recorded baseline and fails on any drift, then fails on runnable failures;
- * `--drift` compares the same way but returns after the comparison, because a suite that records
- * known unsupported cases has a reading to hold steady rather than a gate to pass.
+ * `--suite core12` selects the SHACL 1.2 Core fixture instead of the 1.0 one; `--suite sparql`
+ * selects the SHACL 1.0 SPARQL extension suite, whose `sh:sparql` and `sh:rule` cases run through
+ * the playground's `sparqlQueryPort` (Oxigraph) because the core layer has no engine of its own.
+ * `--check` compares the reading against the recorded baseline and fails on any drift, then fails on
+ * runnable failures; `--drift` compares the same way but returns after the comparison, because a
+ * suite that records known unsupported cases has a reading to hold steady rather than a gate to
+ * pass. The SPARQL suite is recorded with `--drift`: one case (`shapesGraph-001`) asks for the
+ * optional `$shapesGraph`/`$currentShape` pre-bindings, which this processor declines by reporting
+ * a failure, as section 5.3.1 of the specification requires of a processor that does not support
+ * them; the other runnable cases are expected to pass and the baseline pins the split.
  */
 
 import { createHash } from 'node:crypto';
@@ -60,6 +66,10 @@ const SUITES = {
   core12: {
     fixture: join(HERE, 'fixtures', 'shacl12-core'),
     baseline: join(HERE, 'shacl12-conformance-baseline.json'),
+  },
+  sparql: {
+    fixture: join(HERE, 'fixtures', 'shacl-sparql'),
+    baseline: join(HERE, 'shacl-sparql-conformance-baseline.json'),
   },
 };
 
@@ -99,7 +109,9 @@ function verify(manifest, FIXTURE) {
     }
     const digest = createHash('sha256').update(readFileSync(path)).digest('hex');
     if (digest !== record.nt) {
-      problems.push(`${name}: sha256 ${digest.slice(0, 12)} does not match the recorded ${record.nt.slice(0, 12)}`);
+      problems.push(
+        `${name}: sha256 ${digest.slice(0, 12)} does not match the recorded ${record.nt.slice(0, 12)}`,
+      );
     }
   }
   return problems;
@@ -119,7 +131,9 @@ async function main() {
   const problems = verify(manifest, FIXTURE);
   if (problems.length > 0) {
     console.error(problems.join('\n'));
-    throw new Error('the committed fixture does not match its manifest; re-run tools/shacl-core-snapshot.py');
+    throw new Error(
+      'the committed fixture does not match its manifest; re-run tools/shacl-core-snapshot.py',
+    );
   }
 
   const files = Object.keys(manifest.files).map((name) => {
@@ -127,7 +141,26 @@ async function main() {
     return { name: relative, text: readFileSync(join(FIXTURE, 'nt', `${relative}.nt`), 'utf8') };
   });
 
-  const reading = onto.runConformanceSuite(files, { base: manifest.source.base });
+  const options = { base: manifest.source.base };
+  if (suite === 'sparql') {
+    // The SPARQL suite needs a query port. The core package stays engine-free by contract, so the
+    // binding comes from the playground's built Oxigraph adapter -- the same one the portal
+    // validates with, which is what makes this a reading of the product rather than of a test stub.
+    const engineEntry = join(
+      REPO,
+      'packages',
+      'cortex-playground',
+      'dist',
+      'node',
+      'sparql-engine.js',
+    );
+    if (!existsSync(engineEntry)) {
+      throw new Error(`${engineEntry} is missing; run \`pnpm build\` first`);
+    }
+    const engine = await import(pathToFileURL(engineEntry).href);
+    options.queryPort = engine.sparqlQueryPort;
+  }
+  const reading = onto.runConformanceSuite(files, options);
   const failures = reading.outcomes.filter(
     (outcome) => outcome.kind === 'ran' && (!outcome.verdict.partial || !outcome.verdict.full),
   );
@@ -150,9 +183,12 @@ async function main() {
     blocked: reading.blocked,
     failed: failures.length,
   };
-  if (manifest.unconvertible !== undefined) summary.unconvertible = Object.keys(manifest.unconvertible).length;
+  if (manifest.unconvertible !== undefined)
+    summary.unconvertible = Object.keys(manifest.unconvertible).length;
 
-  console.log(`suite ${suite}  snapshot ${summary.snapshot}  fixture ${summary.files} files  digest ${summary.digest}`);
+  console.log(
+    `suite ${suite}  snapshot ${summary.snapshot}  fixture ${summary.files} files  digest ${summary.digest}`,
+  );
   console.log(
     `cases ${summary.cases}  runnable ${summary.runnable}  partial ${summary.partial}/${summary.runnable}  full ${summary.full}/${summary.runnable}  blocked ${summary.blocked}`,
   );
@@ -167,9 +203,12 @@ async function main() {
   if (failures.length > 0) {
     console.log('\nfailed:');
     for (const failure of failures) {
-      console.log(`  ${failure.id}  partial=${failure.verdict.partial} full=${failure.verdict.full}`);
+      console.log(
+        `  ${failure.id}  partial=${failure.verdict.partial} full=${failure.verdict.full}`,
+      );
       for (const row of failure.verdict.missing.slice(0, 4)) console.log(`    missing    ${row}`);
-      for (const row of failure.verdict.unexpected.slice(0, 4)) console.log(`    unexpected ${row}`);
+      for (const row of failure.verdict.unexpected.slice(0, 4))
+        console.log(`    unexpected ${row}`);
     }
   }
 

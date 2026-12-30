@@ -31,12 +31,14 @@ def _load():
 
 def test_suites_have_distinct_fixtures_and_publication_bases() -> None:
     module = _load()
-    assert set(module.SUITES) == {'core', 'core12'}
-    core, core12 = module.SUITES['core'], module.SUITES['core12']
+    assert set(module.SUITES) == {'core', 'core12', 'sparql'}
+    core, core12, sparql = module.SUITES['core'], module.SUITES['core12'], module.SUITES['sparql']
     assert core['fixture'] == 'shacl-core'
     assert core12['fixture'] == 'shacl12-core'
-    assert core['base'] != core12['base']
+    assert sparql['fixture'] == 'shacl-sparql'
+    assert len({core['base'], core12['base'], sparql['base']}) == 3
     assert core12['prefix'] == 'shacl12-test-suite/tests/core/'
+    assert sparql['prefix'] == 'data-shapes-test-suite/tests/sparql/'
     assert module.DEFAULT_SUITE == 'core'
 
 
@@ -44,6 +46,21 @@ def test_committed_fixtures_match_their_manifests() -> None:
     module = _load()
     assert module.main(['--suite', 'core']) == 0
     assert module.main(['--suite', 'core12']) == 0
+    assert module.main(['--suite', 'sparql']) == 0
+
+
+def test_sparql_fixture_carries_the_pre_binding_and_failure_cases() -> None:
+    module = _load()
+    fixture = module.ROOT / 'tools' / 'fixtures' / 'shacl-sparql'
+    manifest = json.loads((fixture / 'manifest.json').read_text())
+    assert len(manifest['files']) == 28
+    assert 'unconvertible' not in manifest
+    assert manifest['source']['suite'] == 'sparql'
+    # A `sht:Failure` expectation is the case shape the reader distinguishes from a report; the
+    # fixture must keep at least one, or that branch of the reader would be tested only by a
+    # synthetic case while the suite stopped asking for it.
+    failure = (fixture / 'nt' / 'pre-binding' / 'unsupported-sparql-001.nt').read_text()
+    assert '<http://www.w3.org/ns/shacl-test#Failure>' in failure
 
 
 def test_core12_manifest_converts_every_file_including_rdf12_syntax() -> None:

@@ -502,3 +502,71 @@ describe('validation routes surface failed checks', () => {
     expect(page).toContain('1 check(s) could not be executed.');
   });
 });
+
+describe('query form, refusal and pre-binding scanner edges', () => {
+  it('refuses a query with no query form keyword', () => {
+    expect(sparqlQueryPort({ query: 'just words', data: [] })).toEqual({
+      ok: false,
+      code: 'unsupported',
+      detail: 'the query form must be SELECT, ASK or CONSTRUCT',
+    });
+  });
+
+  it('refuses a pre-binding the port cannot inject', () => {
+    expect(
+      sparqlQueryPort({
+        query: 'SELECT ?this WHERE { ?this ?p ?o }',
+        data: [],
+        bindings: { 'bad-name': iri('http://x/') },
+      }),
+    ).toEqual({
+      ok: false,
+      code: 'bindings',
+      detail: 'binding name "bad-name" is not a SPARQL variable',
+    });
+  });
+
+  it('projects a SELECT whose projection runs into the opening brace', () => {
+    const answer = sparqlQueryPort({
+      query: 'SELECT ?this{ ?this <http://example.org/name> ?o }',
+      data: [
+        { s: iri('http://example.org/alice'), p: iri('http://example.org/name'), o: literal('A') },
+      ],
+    });
+    expect(answer.ok).toBe(true);
+    if (!answer.ok || answer.kind !== 'select') return;
+    expect(answer.variables).toEqual(['this']);
+    expect(answer.rows).toHaveLength(1);
+  });
+
+  it('scans past an escaped quote, an unterminated long string and a second WHERE', () => {
+    const thisTerm = iri('http://example.org/alice');
+    const escaped = injectBindings(
+      'SELECT ?this WHERE { ?this ?p "a\\b" }',
+      { this: thisTerm },
+      [],
+    );
+    expect(escaped.ok).toBe(true);
+    if (escaped.ok) expect(escaped.query).toContain('<urn:cortex:prebound:this> ?this .');
+
+    const longQuote = '"'.repeat(3);
+    const open = injectBindings(
+      'SELECT ?this WHERE { ?this ?p ' + longQuote + 'abc',
+      { this: thisTerm },
+      [],
+    );
+    expect(open.ok).toBe(true);
+
+    const nested = injectBindings(
+      'SELECT ?this WHERE { { SELECT ?this WHERE { ?this ?p ?o } } }',
+      { this: thisTerm },
+      [],
+    );
+    if (!nested.ok) throw new Error(nested.detail);
+    const joins =
+      nested.query.split('?__cortex_prebound <urn:cortex:prebound:this> ?this .').length - 1;
+    // One join for the outer WHERE group and one for the subselect's WHERE group; the braces of
+    // `{ SELECT ... }` itself cannot hold a triple pattern and are skipped.
+    expect(joins).toBe(2);
+  });
+});

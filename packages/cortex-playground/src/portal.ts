@@ -118,6 +118,7 @@ import type {
   ValidationResultView,
 } from './validation.js';
 import { vocabularyTreeSvg } from './vocabulary-svg.js';
+import { OPENUI_EXAMPLE, type OpenUiRender } from './openui.js';
 import { xtmMapSvg } from './xtm-svg.js';
 
 /** What one capability-map page shows. */
@@ -2258,4 +2259,62 @@ export function renderSparqlPage(outcome: QueryOutcome): string {
     '<nav class="pg-export"><p><a href="/sparql">Run another query</a> · ' +
     '<a href="/studio">Back to the studio</a></p></nav></main>';
   return documentOf('Cortex playground — SPARQL result', body);
+}
+
+/**
+ * The OpenUI Lang form page: one textarea that posts a program to `/openui`.
+ *
+ * The example program is interpolated through `escapeHtml`; the textarea's content is text, so a
+ * program that carries `<` cannot close the element early.
+ */
+export function renderOpenUiFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>OpenUI view</h1>' +
+    '<p class="pg-notes">Write an OpenUI Lang program over the closed component catalogue ' +
+    '(<code>panel</code>, <code>metric</code>, <code>badge</code>, <code>action</code>). ' +
+    'The program is read, checked and rendered with no script.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/openui" enctype="multipart/form-data">' +
+    '<p><label>OpenUI Lang <textarea name="source" rows="10" cols="80" required>' +
+    escapeHtml(OPENUI_EXAMPLE) +
+    '</textarea></label></p>' +
+    '<p><button type="submit">Render</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — OpenUI view', body);
+}
+
+/**
+ * Render one OpenUI outcome: the component tree through the catalogue's own renderer, or the
+ * problems (with their line numbers) when the program did not render.
+ */
+export function renderOpenUiPage(outcome: OpenUiRender): string {
+  let content: string;
+  if (!outcome.ok) {
+    const rows = outcome.problems
+      .map(
+        (problem) =>
+          `<li class="pg-failure-row"><code>line ${String(problem.line)}: ` +
+          `${escapeHtml(problem.detail)}</code></li>`,
+      )
+      .join('');
+    content =
+      '<h2>Refused</h2>' +
+      `<p class="pg-notes">${String(outcome.problems.length)} problem(s) were found; no component ` +
+      'was rendered.</p>' +
+      `<ul class="pg-failures">${rows}</ul>`;
+  } else {
+    content =
+      `<p class="pg-metric">OpenUI: ${String(outcome.nodes)} component(s)</p>` +
+      `<section class="pg-panel">${outcome.html}</section>`;
+  }
+  const body =
+    '<main class="pg-portal"><h1>OpenUI result</h1>' +
+    `<section class="pg-panel">${content}</section>` +
+    '<nav class="pg-export"><p><a href="/openui">Write another program</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf('Cortex playground — OpenUI result', body);
 }

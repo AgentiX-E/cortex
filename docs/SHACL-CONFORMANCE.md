@@ -318,8 +318,55 @@ engine and every check that cannot run is a named failure rather than a silent p
   failure naming the regime, as §1.5 requires.
 - **Pre-bindings without an engine-side initial solution mapping.** The playground's Oxigraph port
   (`sparqlQueryPort` in `cortex-playground/src/node/sparql-engine.ts`) injects each binding as a
-  marker quad in the `urn:cortex:prebound:` namespace plus a join pattern in the query's first
-  `WHERE` group. That works for IRI, blank node and literal terms in any engine whose `QueryPort`
+  marker quad in the `urn:cortex:prebound:` namespace plus a join pattern in every group graph
+  pattern of the query (subqueries included, since appendix A replaces each pattern's body with a
+  join against the pre-binding); the braces of a `{ SELECT ... }` subselect are skipped because the
+  grammar does not allow a triple pattern beside it, and the subselect's own `WHERE` group carries
+  the join. That works for IRI, blank node and literal terms in any engine whose `QueryPort`
   request takes a query string and data only, and it is covered by `shacl-sparql.test.ts`.
 - `compareReports` treats `failures` as a difference row (`!failure|<message>`), so two reports that
   agree on `conforms` and on every result still differ when one could not execute a check.
+
+## 10. The SHACL 1.0 SPARQL extension suite (round 217)
+
+`tools/shacl-core-snapshot.py --suite sparql` snapshots the W3C SPARQL extension suite
+(`data-shapes-test-suite/tests/sparql/`, 28 files, commit `1dcbcbdf7bb5`) into
+`tools/fixtures/shacl-sparql`. Unlike the Core suite it needs an engine: `--suite sparql` in
+`tools/shacl-conformance.mjs` passes the playground's built `sparqlQueryPort` (Oxigraph) as the
+conformance reader's `queryPort`, so the reading is of the product's own binding rather than of a
+test stub.
+
+- **Reading**: cases 23, runnable 18, partial **18/18**, full **17/18**, blocked 5, failed 1. The
+  one failing case is `pre-binding/shapesGraph-001`, which asks for the optional
+  `$shapesGraph`/`$currentShape` pre-bindings; the processor declines them by reporting a failure,
+  which is what §5.3.1 requires of a processor that does not support them. The five blocked cases
+  are the four `component/` cases and `unsupported-sparql-006`, all of which declare or use a
+  custom constraint component (`sh:parameter`, `sh:validator`, `sh:nodeValidator`,
+  `sh:propertyValidator`, `sh:ask`, `sh:optional`, `sh:labelTemplate`) — reported graph-wide, once
+  per stating node, because a component declaration is not a shape and the per-shape census would
+  never reach it.
+- **Expectations of failure.** The suite states seven cases with `mf:result sht:Failure`
+  (`pre-binding-006` and `unsupported-sparql-001` to `-006`); six of them run and pass, and the
+  seventh (`unsupported-sparql-006`) is blocked because it needs a custom constraint component. The
+  conformance reader
+  reads that as `expectsFailure` and counts the case runnable with the verdict "a failure was
+  signalled", where a failure is a non-empty `ValidationReport.failures`. A processor that returned
+  a report for those cases would fail them rather than pass them by accident.
+- **Subquery pre-binding.** Appendix A requires every subquery to return the pre-bound variable
+  `this`; `SELECT *` states no projection to check. `sparqlProblem` now refuses a subquery that
+  does not name `this` (on the scrubbed query, so a `SELECT` inside a url or a comment is not a
+  subquery), which is what makes `pre-binding-006` and `unsupported-sparql-003` signal a failure.
+- **Pre-bindings in every group.** `injectBindings` in the playground's `sparql-engine.ts` used to
+  inject the marker join only into the first `WHERE` group; `pre-binding-002` (UNION),
+  `-003` (nested groups), `-005` (BGP plus FILTER) and `-007` (nested SELECT) showed that appendix
+  A's replacement reaches every group graph pattern, so the join now goes into each group whose
+  braces open a group graph pattern.
+- **A constraint node that is its own shape.** `node/sparql-002` writes `sh:sparql <the shape>`,
+  with `sh:select` and `sh:prefixes` on the shape node itself. `readSparqlConstraint` reads those
+  predicates directly rather than through the shape's `read`, so the unread census used to name them;
+  the shape now marks `select` and `prefixes` consumed when the constraint node is the shape.
+- **Blocked cases count once.** A blocked case with several unread predicates is one blocked case
+  whose reason joins the predicates, so `cases = runnable + blocked` holds on any shapes graph.
+- The baseline `tools/shacl-sparql-conformance-baseline.json` records the split and `guard:shacl`
+  runs the suite with `--drift`: a moved reading fails, and the one recorded unsupported case stays
+  printed on every run.

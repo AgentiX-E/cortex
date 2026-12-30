@@ -1,0 +1,45 @@
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#ConstraintComponent> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#ConstraintComponent> <http://www.w3.org/2000/01/rdf-schema#label> "Constraint component"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#ConstraintComponent> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://www.w3.org/ns/shacl#ConstraintComponent> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#SPARQLAskValidator> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://www.w3.org/ns/shacl#SPARQLAskValidator> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#ConstraintComponent> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/2000/01/rdf-schema#comment> "A simple test component with two parameters, which flags all values as invalid unless they are the concatenation of the two parameters.\n\nPart of this test is to also use various subclasses of the system classes."^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/2000/01/rdf-schema#label> "Test constraint component"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#parameter> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter1> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#parameter> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter2> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#validator> _:b3 .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter1> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter1> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#test1> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter2> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestParameter2> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#test2> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#test1> "Hello "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#test2> "World"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "Hallo Welt"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "Hello World"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/validator-001.test> <http://www.w3.org/2002/07/owl#imports> <http://datashapes.org/dash> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:validator 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b1 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b0 <http://www.w3.org/ns/shacl#focusNode> "Hallo Welt"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b0 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestConstraintComponent> .
+_:b0 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#TestShape> .
+_:b0 <http://www.w3.org/ns/shacl#value> "Hallo Welt"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> .
+_:b1 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b2 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b2 <http://www.w3.org/ns/shacl#result> _:b0 .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/sparql/component/validator-001.test#SPARQLAskValidator> .
+_:b3 <http://www.w3.org/ns/shacl#ask> "\nASK { FILTER (?value = CONCAT($test1, $test2)) }\n     "^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/validator-001> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .

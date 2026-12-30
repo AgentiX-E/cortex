@@ -1,0 +1,77 @@
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#optionalParam> "Some"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://www.w3.org/2000/01/rdf-schema#label> "Incomplete shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://www.w3.org/ns/shacl#targetNode> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://www.w3.org/ns/shacl#targetNode> "Three"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#IncompleteShape> <http://www.w3.org/ns/shacl#targetNode> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ConstraintComponent> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> <http://www.w3.org/2000/01/rdf-schema#label> "Test constraint component"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#parameter> _:b3 .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#parameter> _:b5 .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> <http://www.w3.org/ns/shacl#validator> _:b9 .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#requiredParam> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://www.w3.org/ns/shacl#targetNode> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://www.w3.org/ns/shacl#targetNode> "Three"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> <http://www.w3.org/ns/shacl#targetNode> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#optionalParam> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#requiredParam> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://www.w3.org/ns/shacl#targetNode> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://www.w3.org/ns/shacl#targetNode> "Three"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> <http://www.w3.org/ns/shacl#targetNode> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/sparql/component/optional-001.test> <http://www.w3.org/ns/shacl#declare> _:b7 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:optional 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b10 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b0 <http://www.w3.org/ns/shacl#focusNode> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b0 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> .
+_:b0 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> .
+_:b0 <http://www.w3.org/ns/shacl#value> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b1 <http://www.w3.org/ns/shacl#focusNode> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b1 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> .
+_:b1 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> .
+_:b1 <http://www.w3.org/ns/shacl#value> "One"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b10 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> .
+_:b10 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/component/optional-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b3 <http://www.w3.org/ns/shacl#name> "required param"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b3 <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#requiredParam> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b4 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b0 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b1 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b6 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b8 .
+_:b5 <http://www.w3.org/ns/shacl#name> "optional param"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/ns/shacl#optional> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b5 <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#optionalParam> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b6 <http://www.w3.org/ns/shacl#focusNode> "Three"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b6 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b6 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> .
+_:b6 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape1> .
+_:b6 <http://www.w3.org/ns/shacl#value> "Three"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PrefixDeclaration> .
+_:b7 <http://www.w3.org/ns/shacl#namespace> "http://datashapes.org/sh/tests/sparql/component/optional-001.test#"^^<http://www.w3.org/2001/XMLSchema#anyURI> .
+_:b7 <http://www.w3.org/ns/shacl#prefix> "ex"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b8 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b8 <http://www.w3.org/ns/shacl#focusNode> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b8 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b8 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestConstraintComponent> .
+_:b8 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/sparql/component/optional-001.test#TestShape2> .
+_:b8 <http://www.w3.org/ns/shacl#value> "Two"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b9 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLAskValidator> .
+_:b9 <http://www.w3.org/ns/shacl#ask> "ASK {\n    FILTER ($value != $requiredParam && $value != COALESCE(?optionalParam, \"Three\")) .\n}"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b9 <http://www.w3.org/ns/shacl#prefixes> <http://datashapes.org/sh/tests/sparql/component/optional-001.test> .

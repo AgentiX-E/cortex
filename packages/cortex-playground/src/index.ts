@@ -148,6 +148,8 @@ export type {
 export { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from './qa.js';
 export type { Passage, QaAnswer, QaHit, QaOutcome } from './qa.js';
 export { qaComponent } from './qa-view.js';
+export { renderOpenUi } from './openui.js';
+export type { OpenUiProblem, OpenUiRender } from './openui.js';
 
 export { reasonOntology } from './reasoning.js';
 export type { OntologyReasoning, ReasoningClass, ReasoningProperty } from './reasoning.js';

@@ -82,9 +82,12 @@ import {
   renderGraphEditPage,
   renderVocabularyPage,
   renderXtmPage,
+  renderOpenUiFormPage,
+  renderOpenUiPage,
   renderSparqlFormPage,
   renderSparqlPage,
 } from '../portal.js';
+import { renderOpenUi } from '../openui.js';
 import {
   renderBiopaxFormPage,
   renderRulemlFormPage,
@@ -1295,6 +1298,18 @@ export function createPlaygroundHandler(
       const sparql = sparqlFormOf(form.fields);
       const outcome = sparqlOverText(sparql.query, sparql.data, sparql.format);
       sendHtml(res, renderSparqlPage(outcome));
+      return;
+    }
+    if (method === 'GET' && path === '/openui') {
+      sendHtml(res, renderOpenUiFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/openui') {
+      const form = await readStudioForm(req);
+      const source = form.fields['source'] ?? '';
+      if (source.trim() === '')
+        throw new HttpProblem(400, 'the OpenUI form needs a non-blank "source"');
+      sendHtml(res, renderOpenUiPage(renderOpenUi(source)));
       return;
     }
     if (method === 'GET' && path === '/chunks') {

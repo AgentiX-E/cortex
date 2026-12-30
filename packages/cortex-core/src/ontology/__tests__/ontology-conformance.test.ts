@@ -402,3 +402,98 @@ describe('reading a suite, on the cases a suite can contain but this one does no
     expect(reading.full).toBe(1);
   });
 });
+
+describe('failure expectations and suites that need a query port', () => {
+  const failureFile = (select: string): readonly ConformanceFile[] =>
+    suite({
+      name: 'sparql/failure-001',
+      lines: [
+        `_:case <${RDF}type> <${SHT}Validate> .`,
+        `_:case <${MF}action> _:action .`,
+        `_:case <${MF}result> <${SHT}Failure> .`,
+        `_:shape <${RDF}type> <${SH}NodeShape> .`,
+        `_:shape <${SH}targetNode> <${EX}alice> .`,
+        `_:shape <${SH}sparql> _:c .`,
+        `_:c <${SH}select> ${JSON.stringify(select)} .`,
+      ],
+    });
+
+  it('reads mf:result sht:Failure as an expectation of a failure and counts it runnable', () => {
+    const files = failureFile('SELECT $this WHERE { ?this ?p ?o MINUS { ?this ?q ?o } }');
+    const { cases } = readConformanceSuite(files, { base: SUITE_BASE });
+    expect(cases).toHaveLength(1);
+    expect(cases[0]?.expectsFailure).toBe(true);
+    expect(cases[0]?.expected).toBeNull();
+    // The query is a MINUS one, which the reader refuses at read time: the report carries a failure
+    // and the `sht:Failure` expectation is met.
+    expect(runConformanceSuite(files, { base: SUITE_BASE })).toMatchObject({
+      cases: 1,
+      runnable: 1,
+      partial: 1,
+      full: 1,
+      blocked: 0,
+    });
+  });
+
+  it('does not credit a failure expectation to a validator that returned a report', () => {
+    const files = failureFile('SELECT $this WHERE { ?this ?p ?o }');
+    const queryPort = () => ({
+      ok: true as const,
+      kind: 'select' as const,
+      variables: [],
+      rows: [],
+    });
+    const reading = runConformanceSuite(files, { base: SUITE_BASE, queryPort });
+    expect(reading.runnable).toBe(1);
+    expect(reading.partial).toBe(0);
+    expect(reading.outcomes[0]).toMatchObject({
+      kind: 'ran',
+      verdict: { partial: false, full: false, missing: ['the validator did not signal a failure'] },
+    });
+  });
+
+  it('passes the query port through to the validator and pre-binds the focus node', () => {
+    const files = suite({
+      name: 'sparql/port-001',
+      lines: [
+        ...entry({ conforms: 'true' }),
+        `_:shape <${RDF}type> <${SH}NodeShape> .`,
+        `_:shape <${SH}targetNode> <${EX}alice> .`,
+        `_:shape <${SH}sparql> _:c .`,
+        `_:c <${SH}select> "SELECT $this WHERE { ?this ?p ?o }" .`,
+      ],
+    });
+    const seen: unknown[] = [];
+    const queryPort = (request: { readonly bindings?: Readonly<Record<string, unknown>> }) => {
+      seen.push(request.bindings);
+      return { ok: true as const, kind: 'select' as const, variables: [], rows: [] };
+    };
+    const reading = runConformanceSuite(files, { base: SUITE_BASE, queryPort });
+    expect(reading).toMatchObject({ runnable: 1, partial: 1, full: 1 });
+    expect(seen).toEqual([{ this: { kind: 'iri', value: `${EX}alice` } }]);
+    // The same case without a port reports a failure instead of passing: the check was declared and
+    // could not execute.
+    expect(runConformanceSuite(files, { base: SUITE_BASE }).partial).toBe(0);
+  });
+
+  it('counts a blocked case once however many unread predicates it names', () => {
+    const files = suite({
+      name: 'core/two-flags-001',
+      lines: [
+        ...entry({}),
+        `_:shape <${RDF}type> <${SH}NodeShape> .`,
+        `_:shape <${SH}targetNode> <${EX}alice> .`,
+        `_:shape <${SH}js> _:x .`,
+        `_:shape <${SH}expression> _:y .`,
+      ],
+    });
+    const reading = runConformanceSuite(files, { base: SUITE_BASE });
+    expect(reading).toMatchObject({ cases: 1, runnable: 0, blocked: 1 });
+    expect(reading.outcomes).toHaveLength(1);
+    const outcome = reading.outcomes[0];
+    expect(outcome?.kind).toBe('blocked');
+    if (outcome?.kind !== 'blocked') return;
+    expect(outcome.reason).toContain('sh:js (');
+    expect(outcome.reason).toContain('sh:expression (');
+  });
+});

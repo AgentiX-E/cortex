@@ -255,10 +255,20 @@ export function sparqlOverText(
 
 type Prepared = { readonly ok: true; readonly query: string; readonly quads: readonly Quad[] };
 
-/** Find the opening brace of the WHERE group of a SELECT/ASK/CONSTRUCT, skipping literals and comments. */
-function whereBraceOf(query: string): number | undefined {
-  let firstBrace = -1;
-  let whereBrace = -1;
+/**
+ * Every group graph pattern's opening brace, in source order, skipping literals, comments and IRIs.
+ *
+ * Pre-binding reaches every basic graph pattern in the query, subqueries included (SHACL-SPARQL
+ * appendix A replaces each pattern with a join against the pre-binding), so the join has to be
+ * injected into every group rather than only into the outermost one. The braces of a subselect --
+ * `{ SELECT ... }` -- are not a group that can hold a triple pattern (the SPARQL grammar allows a
+ * subselect to be the only element of its braces), so they are skipped; the subselect's own WHERE
+ * group carries the join. When the query writes `WHERE`, only braces after that keyword count, so
+ * a `CONSTRUCT` template is never touched.
+ */
+function groupBracesOf(query: string): readonly number[] {
+  const braces: number[] = [];
+  let whereAt = -1;
   let i = 0;
   const word = (ch: string | undefined): boolean => ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
   const tripleDouble = '"'.repeat(3);
@@ -297,16 +307,15 @@ function whereBraceOf(query: string): number | undefined {
       !word(query[i - 1]) &&
       !word(query[i + 5])
     ) {
-      let j = i + 5;
-      while (j < query.length && /\s/.test(query[j] as string)) j += 1;
-      if (query[j] === '{' && whereBrace === -1) whereBrace = j;
-      i = j;
+      if (whereAt === -1) whereAt = i;
+      i += 5;
       continue;
     }
-    if (ch === '{' && firstBrace === -1) firstBrace = i;
+    if (ch === '{') braces.push(i);
     i += 1;
   }
-  return whereBrace === -1 ? (firstBrace === -1 ? undefined : firstBrace) : whereBrace;
+  const afterWhere = whereAt === -1 ? braces : braces.filter((at) => at > whereAt);
+  return afterWhere.filter((at) => !/^\{\s*SELECT\b/i.test(query.slice(at)));
 }
 
 /**
@@ -347,15 +356,19 @@ export function injectBindings(
     });
     patterns.push(`?${PREBOUND_VAR} <${PREBOUND_NS}${name}> ?${name} .`);
   }
-  const brace = whereBraceOf(query);
-  if (brace === undefined) {
+  const braces = groupBracesOf(query);
+  if (braces.length === 0) {
     return {
       ok: false,
       code: 'bindings',
       detail: 'the query has no group pattern to carry pre-bindings',
     };
   }
-  const rewritten = `${query.slice(0, brace + 1)} ${patterns.join(' ')} ${query.slice(brace + 1)}`;
+  // Insert from the end so every earlier offset stays valid.
+  let rewritten = query;
+  for (const brace of [...braces].reverse()) {
+    rewritten = `${rewritten.slice(0, brace + 1)} ${patterns.join(' ')} ${rewritten.slice(brace + 1)}`;
+  }
   return { ok: true, query: rewritten, quads: [...data, ...extra] };
 }
 
