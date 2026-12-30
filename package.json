@@ -107,7 +107,7 @@
     ],
     "overrides": {
       "cross-spawn": "^7.1.0",
-      "minimatch": "^11.0.7"
+      "minimatch": "^11.0.25"
     }
   },
   "packageManager": "pnpm@9.15.0"
