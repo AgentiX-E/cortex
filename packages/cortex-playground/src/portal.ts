@@ -15,10 +15,12 @@ import type { CapabilityTile } from './capability-map.js';
 import type { CardConflict, CardProblem, CardReplica, MergeOutcome, MemoryCard } from './cards.js';
 import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
+import type { TreeNode } from './components.js';
 import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning } from './reasoning.js';
+import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
 import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
 import { rifComponent } from './rif-view.js';
@@ -562,9 +564,10 @@ export function renderQaPage(answer: QaAnswer, corpus?: ChunksReading): string {
 }
 
 /**
- * Render the no-script ontology reasoning form: one JSON document box or an uploaded JSON file.
- * The document carries `id`, `classes` (`{id, subClassOf}`) and `properties` (`{id, kind, domain,
- * range}`); the form posts to `/reasoning`, which answers with {@link renderReasoningPage}.
+ * Render the no-script ontology reasoning form: one JSON document box, an uploaded JSON file or an
+ * ontology file in any RDF/OWL syntax the registry decodes. The JSON document carries `id`,
+ * `classes` (`{id, subClassOf}`) and `properties` (`{id, kind, domain, range}`); the form posts to
+ * `/reasoning`, which answers with {@link renderReasoningPage}.
  */
 export function renderReasoningFormPage(): string {
   const body =
@@ -572,13 +575,17 @@ export function renderReasoningFormPage(): string {
     '<h1>Ontology reasoning</h1>' +
     '<p class="pg-notes">Classify one ontology document: the subclass closure, inherited ' +
     'properties, undeclared references and subclass cycles, computed without a script and without ' +
-    'storing the document.</p>' +
+    'storing the document. Send either a JSON document or an ontology file in any RDF/OWL syntax ' +
+    'the registry decodes (Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL ' +
+    'Functional, OWL/XML); an ontology file is mapped onto the same document and its import ' +
+    'summary names the format, the triple count and every axiom the mapping left out.</p>' +
     '<section class="pg-panel">' +
     '<form method="post" action="/reasoning" enctype="multipart/form-data">' +
     '<p><label>Ontology document <textarea name="document" rows="10" cols="80" ' +
     'placeholder=\'{"id":"animals","classes":[{"id":"Dog","subClassOf":["Animal"]}],"properties":[]}\'>' +
     '</textarea></label></p>' +
     '<p><label>Document file (optional, JSON) <input type="file" name="file"></label></p>' +
+    '<p><label>Ontology file (optional, RDF/OWL) <input type="file" name="ontology"></label></p>' +
     '<p><button type="submit">Reason over ontology</button></p>' +
     '</form>' +
     '</section>' +
@@ -587,17 +594,50 @@ export function renderReasoningFormPage(): string {
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 
+/** The import summary panel: the decoded format, the triple count and what the mapping left out. */
+function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
+  return {
+    kind: 'panel',
+    props: { title: 'Imported ontology' },
+    children: [
+      { kind: 'metric', props: { label: 'format', value: source.formatId } },
+      { kind: 'metric', props: { label: 'triples', value: String(source.triples) } },
+      { kind: 'metric', props: { label: 'ignored', value: String(source.ignored) } },
+      {
+        kind: 'metric',
+        props: { label: 'dropped properties', value: String(source.droppedProperties) },
+      },
+    ],
+  };
+}
+
 /**
- * Render one ontology reasoning reading to HTML: the summary panel, the warnings, the classes with
- * their ancestor chains and inherited properties, then the property table. Every model name is
- * escaped as text; only counts go through the component tree.
+ * Render one ontology reasoning reading to HTML: the import summary when the document came from an
+ * RDF/OWL upload, the reasoning summary panel, the warnings, the classes with their ancestor chains
+ * and inherited properties, then the property table. Every model name is escaped as text; only
+ * counts go through the component tree.
  */
-export function renderReasoningPage(reasoning: OntologyReasoning): string {
+export function renderReasoningPage(
+  reasoning: OntologyReasoning,
+  source?: OntologySourceSummary,
+): string {
   const view = renderComponent(reasoningComponent(reasoning));
   if (!view.ok) {
     throw new Error(
       `portal refused the reasoning view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
     );
+  }
+  let sourceHtml = '';
+  if (source !== undefined) {
+    const sourceView = renderComponent(ontologySourceComponent(source));
+    if (!sourceView.ok) {
+      throw new Error(
+        `portal refused the ontology source view: ${sourceView.refusals
+          .map((refusal) => refusal.path)
+          .join(', ')}`,
+      );
+    }
+    sourceHtml = `<section class="pg-source">${sourceView.html}</section>`;
   }
   const cyclic =
     reasoning.cyclic.length === 0
@@ -636,7 +676,7 @@ export function renderReasoningPage(reasoning: OntologyReasoning): string {
               `<span class="pg-range">${escapeHtml(property.range)}</span></li>`,
           )
           .join('')}</ul>`;
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${view.html}${cyclic}${undeclared}${classes}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${cyclic}${undeclared}${classes}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

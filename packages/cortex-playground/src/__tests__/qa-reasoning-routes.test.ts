@@ -109,6 +109,8 @@ describe('question and reasoning routes', () => {
     );
     expect(reasoningHtml).toContain('name="document"');
     expect(reasoningHtml).toContain('name="file"');
+    expect(reasoningHtml).toContain('name="ontology"');
+    expect(reasoningHtml).toContain('OWL Functional');
     expect(reasoningHtml).not.toContain('<script');
   });
 
@@ -214,6 +216,144 @@ describe('question and reasoning routes', () => {
     );
     expect(duplicateFiles.status).toBe(400);
     expect(((await duplicateFiles.json()) as { error: string }).error).toContain('more than one');
+  });
+
+  it('imports an uploaded RDF/OWL ontology, prints its summary and reasons over it', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Animals a owl:Ontology .
+ex:Animal a owl:Class .
+ex:Dog a owl:Class ; rdfs:subClassOf ex:Animal .
+ex:Owner a owl:Class ; rdfs:subClassOf ex:Agent .
+ex:name a owl:DatatypeProperty ; rdfs:domain ex:Animal ; rdfs:range xsd:string .
+ex:loose a owl:ObjectProperty ; rdfs:domain ex:Owner .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('document', ''), rawPart('ontology', turtle, 'animals.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>Ontology reasoning</h1>');
+    expect(html).toContain('class="pg-source"');
+    expect(html).toContain('<h2>Imported ontology</h2>');
+    expect(html).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">turtle</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">dropped properties</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain('<span class="pg-metric-label">ontology</span>');
+    expect(html).toContain('http://example.org/Animals');
+    expect(html).toContain('<code>http://example.org/Dog</code>');
+    expect(html).toContain('http://example.org/Animal');
+    expect(html).toContain('<li class="pg-property"><code>http://example.org/name</code>');
+    expect(html).toContain('Undeclared references: http://example.org/Agent');
+    expect(html).not.toContain('<script');
+  });
+
+  it('accepts OWL Functional and RDF/XML ontology uploads through the same field', async () => {
+    const server = await serve();
+    const functional = `Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/animals>
+ Declaration(Class(:Animal))
+ Declaration(Class(:Dog))
+ SubClassOf(:Dog :Animal)
+ Declaration(ObjectProperty(:hasPet))
+ ObjectPropertyDomain(:hasPet :Dog)
+ ObjectPropertyRange(:hasPet :Animal)
+)
+`;
+    const ofn = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', functional, 'animals.ofn')),
+    );
+    expect(ofn.status).toBe(200);
+    const ofnHtml = await ofn.text();
+    expect(ofnHtml).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">owl-functional</strong>',
+    );
+    expect(ofnHtml).toContain('<code>http://example.org/Dog</code>');
+
+    const rdfxml = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="http://example.org/Dog">
+    <rdfs:subClassOf rdf:resource="http://example.org/Animal"/>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/Animal"/>
+</rdf:RDF>
+`;
+    const xml = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', rdfxml, 'animals.rdf')),
+    );
+    expect(xml.status).toBe(200);
+    const xmlHtml = await xml.text();
+    expect(xmlHtml).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">rdfxml</strong>',
+    );
+    expect(xmlHtml).toContain('<code>http://example.org/Dog</code>');
+  });
+
+  it('refuses an ambiguous, repeated, undecodable or classless ontology upload', async () => {
+    const server = await serve();
+    const ambiguous = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(
+        rawPart('document', DOCUMENT),
+        rawPart('ontology', '@prefix ex: <http://example.org/> .\n', 'animals.ttl'),
+      ),
+    );
+    expect(ambiguous.status).toBe(400);
+    expect(((await ambiguous.json()) as { error: string }).error).toContain('not both');
+
+    const repeated = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(
+        rawPart('ontology', '@prefix ex: <http://example.org/> .\n', 'one.ttl'),
+        rawPart('ontology', '@prefix ex: <http://example.org/> .\n', 'two.ttl'),
+      ),
+    );
+    expect(repeated.status).toBe(400);
+    expect(((await repeated.json()) as { error: string }).error).toContain(
+      'more than one ontology',
+    );
+
+    const undecodable = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', '', 'empty.ttl')),
+    );
+    expect(undecodable.status).toBe(400);
+    expect(((await undecodable.json()) as { error: string }).error).toContain(
+      'the ontology was refused',
+    );
+
+    const notTriples = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', '# Notes\n\nNothing here.\n', 'notes.md')),
+    );
+    expect(notTriples.status).toBe(400);
+    expect(((await notTriples.json()) as { error: string }).error).toContain('no-triples');
+
+    const classless = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(
+        rawPart(
+          'ontology',
+          '@prefix ex: <http://example.org/> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\nex:a rdfs:label "alpha" .\n',
+          'data.ttl',
+        ),
+      ),
+    );
+    expect(classless.status).toBe(400);
+    expect(((await classless.json()) as { error: string }).error).toContain('no-classes');
   });
 
   it('refuses a question form that carries more than one passage file', async () => {

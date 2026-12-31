@@ -143,9 +143,10 @@ const question = 'When will the invoice for the bicycle repair be settled?';
 // a colder machine. One throwaway question at a tenth of the size would not be comparable, so the warm-up is
 // the same size as the measurement -- it costs one extra read and one extra assembly.
 const timed = async (fn) => {
-  const started = process.hrtime.bigint();
+  const started = process.cpuUsage();
   const value = await fn();
-  return { ms: Number(process.hrtime.bigint() - started) / 1e6, value };
+  const used = process.cpuUsage(started);
+  return { ms: (used.user + used.system) / 1000, value };
 };
 const warmRead = await timed(() => corpus.sessions());
 await memory.askStored(question);
@@ -196,10 +197,9 @@ async function fastest(fn) {
   let best = Number.POSITIVE_INFINITY;
   let value;
   for (let attempt = 0; attempt < REPS; attempt += 1) {
-    const started = process.hrtime.bigint();
-    value = await fn();
-    const elapsed = Number(process.hrtime.bigint() - started) / 1e6;
-    if (elapsed < best) best = elapsed;
+    const timedRun = await timed(fn);
+    value = timedRun.value;
+    if (timedRun.ms < best) best = timedRun.ms;
   }
   return { ms: best, value };
 }
@@ -215,13 +215,17 @@ const readSessions = read.value;
 /**
  * The decomposition pair, measured in the same repetitions rather than one after the other.
  *
- * `stored` runs `read` and `assemble` together, so its time cannot be below the assembly it contains.
+ * `stored` runs `read` and `assemble` together, so its work cannot be below the assembly it contains.
  * Two separate `fastest` passes can still invert that ordering: the assembly pass warms the JIT for the
  * stored pass that follows it, and a loaded machine's minimum drifts with it. Measured in the full suite on
  * 2026-12-31: `stored` 1860.5 ms against `assemble` 1902.61 ms, 2.2% inverted on a clause that is an
- * identity. Alternating the two calls inside every repetition and ordering them oppositely on odd attempts
- * gives both paths the same warm-up and the same load, so the minimum of each is taken from a comparable
- * machine state. The stored arm is still the product's public `askStored()`, not a derived sum.
+ * identity; alternating the two calls inside every repetition fixed that pair, yet the next full-suite run
+ * inverted again at 1845.21 ms against 1986.82 ms, because scheduler preemption on a busy host adds wall time
+ * to whichever arm catches the spike. The decomposition is an identity of work, so every timing is process
+ * CPU time (`process.cpuUsage`) rather than wall time: contention on other processes does not enter the
+ * reading, and the read's own work stays visible above the assembly it is added to. Alternating the order
+ * inside every repetition still gives both paths the same JIT warmth. The stored arm is still the product's
+ * public `askStored()`, not a derived sum.
  */
 async function pairedFastest(first, second) {
   let firstBest = Number.POSITIVE_INFINITY;
@@ -252,9 +256,12 @@ rmSync(dir, { recursive: true, force: true });
 const census = {
   $comment:
     'Written by tools/corpus-read-census.mjs. A corpus of 10^5 turns in a real SQLite file, then three ' +
-    'timings: the read (`corpus.sessions()`), the assembly (`answerSessions` over the same array with a stub ' +
-    'reader at the registered 48k room), and the two together through `askStored()`. Each is the fastest of ' +
-    `${String(REPS)} runs, because load only adds time and the gate compares two of them. The ratio is the ` +
+    'timings in process CPU milliseconds: the read (`corpus.sessions()`), the assembly (`answerSessions` ' +
+    'over the same array with a stub reader at the registered 48k room), and the two together through ' +
+    '`askStored()`. Each is the fastest of ' +
+    `${String(REPS)} runs, because load only adds time and the gate compares two of them; CPU time keeps ` +
+    'other processes on a busy host out of the decomposition `stored >= assemble`, which is an identity of ' +
+    'work. The ratio is the ' +
     'registered falsifiable clause: above 2.0 the read-amplification design does not hold and `askStored` is ' +
     'withdrawn in favour of `remember` alone.',
   dataset: `${String(turns)} turns, ${String(SESSIONS)} sessions x ${String(TURNS_PER_SESSION)}, one SQLite file`,

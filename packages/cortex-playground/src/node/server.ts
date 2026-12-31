@@ -167,6 +167,7 @@ import type { MergedValidationArchive, MergedValidationReportExport } from '../v
 import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import type { ChunksReading } from '../chunks.js';
+import { readOntologySource } from '../ontology-source.js';
 import {
   decideProposalBook,
   proposalCard,
@@ -567,7 +568,17 @@ async function corpusPassages(
  * when present; the chosen source is parsed here so a syntax error is a 400 naming the parse
  * problem rather than an unhandled failure. An empty file input is treated as absent.
  */
-async function readReasoningForm(req: IncomingMessage): Promise<unknown> {
+type ReasoningFormInput =
+  | { readonly kind: 'document'; readonly document: unknown }
+  | { readonly kind: 'ontology'; readonly fileName: string; readonly bytes: Uint8Array };
+
+/**
+ * Read the reasoning form: a `document` JSON box, an optional JSON `file` or an optional `ontology`
+ * file in any RDF/OWL syntax the registry decodes. A JSON source and an ontology file in one post
+ * are refused as ambiguous, a repeated `ontology` part is refused like a repeated `file`, and an
+ * empty file input (a blank filename) is absent.
+ */
+async function readReasoningForm(req: IncomingMessage): Promise<ReasoningFormInput> {
   const parsed: MultipartReading = parseMultipart(
     req.headers['content-type'],
     new Uint8Array(await readBody(req)),
@@ -575,6 +586,7 @@ async function readReasoningForm(req: IncomingMessage): Promise<unknown> {
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   let pasted = '';
   let file: MultipartPart | undefined;
+  let ontology: MultipartPart | undefined;
   for (const part of parsed.parts) {
     if (part.name === 'document') {
       pasted = new TextDecoder('utf-8').decode(part.bytes).trim();
@@ -582,7 +594,20 @@ async function readReasoningForm(req: IncomingMessage): Promise<unknown> {
       if (file !== undefined)
         throw new HttpProblem(400, 'the form carries more than one file field');
       if (part.fileName !== undefined && part.fileName.trim() !== '') file = part;
+    } else if (part.name === 'ontology') {
+      if (ontology !== undefined)
+        throw new HttpProblem(400, 'the form carries more than one ontology field');
+      if (part.fileName !== undefined && part.fileName.trim() !== '') ontology = part;
     }
+  }
+  if (ontology !== undefined) {
+    if (pasted !== '' || file !== undefined) {
+      throw new HttpProblem(
+        400,
+        'the reasoning form takes either a JSON document or an ontology file, not both',
+      );
+    }
+    return { kind: 'ontology', fileName: ontology.fileName as string, bytes: ontology.bytes };
   }
   const source =
     pasted !== ''
@@ -594,7 +619,7 @@ async function readReasoningForm(req: IncomingMessage): Promise<unknown> {
     throw new HttpProblem(400, 'the reasoning form needs a "document" field or a JSON "file"');
   }
   try {
-    return JSON.parse(source);
+    return { kind: 'document', document: JSON.parse(source) };
   } catch (error) {
     throw new HttpProblem(
       400,
@@ -1962,14 +1987,32 @@ export function createPlaygroundHandler(
       return;
     }
     if (method === 'POST' && path === '/reasoning') {
-      const document = await readReasoningForm(req);
+      const form = await readReasoningForm(req);
       let reasoning: OntologyReasoning;
+      if (form.kind === 'document') {
+        try {
+          reasoning = reasonOntology(form.document);
+        } catch (error) {
+          throw new HttpProblem(400, (error as Error).message);
+        }
+        sendHtml(res, renderReasoningPage(reasoning));
+        return;
+      }
+      const imported = await readOntologySource(form.fileName, form.bytes, tenant);
+      if (!imported.ok) {
+        throw new HttpProblem(
+          400,
+          `the ontology was refused: ${imported.refusals
+            .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+            .join('; ')}`,
+        );
+      }
       try {
-        reasoning = reasonOntology(document);
+        reasoning = reasonOntology(imported.document);
       } catch (error) {
         throw new HttpProblem(400, (error as Error).message);
       }
-      sendHtml(res, renderReasoningPage(reasoning));
+      sendHtml(res, renderReasoningPage(reasoning, imported));
       return;
     }
     if (method === 'GET' && path === '/api/capabilities') {

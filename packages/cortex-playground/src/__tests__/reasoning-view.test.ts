@@ -115,6 +115,43 @@ describe('renderReasoningPage', () => {
     expect(empty).not.toContain('<p class="pg-warning">');
   });
 
+  it('draws the import summary before the reasoning panel when the document came from a file', () => {
+    const html = renderReasoningPage(model(), {
+      formatId: 'turtle',
+      triples: 14,
+      ignored: 2,
+      droppedProperties: 1,
+    });
+    const sourceAt = html.indexOf('<section class="pg-source">');
+    const panelAt = html.indexOf('class="pg-panel"');
+    expect(sourceAt).toBeGreaterThan(-1);
+    expect(panelAt).toBeGreaterThan(sourceAt);
+    expect(html).toContain('<h2>Imported ontology</h2>');
+    expect(html).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">turtle</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">triples</span><strong class="pg-metric-value">14</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">ignored</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">dropped properties</span><strong class="pg-metric-value">1</strong>',
+    );
+  });
+
+  it('refuses to print an import summary the catalogue refuses', () => {
+    expect(() =>
+      renderReasoningPage(model(), {
+        formatId: 'bad<x>',
+        triples: 1,
+        ignored: 0,
+        droppedProperties: 0,
+      }),
+    ).toThrow(/portal refused the ontology source view/);
+  });
+
   it('refuses to print a page around a summary the catalogue refuses', () => {
     const unsafe = reasonOntology({ id: 'bad<x>', classes: [], properties: [] });
     expect(() => renderReasoningPage(unsafe)).toThrow(

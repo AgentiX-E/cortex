@@ -1209,18 +1209,22 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not (updated round 236).** No tenant isolation on the routes beyond the opt-in
+**What this is still not (updated round 237).** No tenant isolation on the routes beyond the opt-in
 HTTP Basic gate of round 205, no streaming before a run's terminal event, no browser-side persistence
 of the approval queue (the in-tab app keeps its demo state in memory), and no corpus-level document
 version filter (a superseded document in an upload is ranked like any other chunk). The question
-form `/qa` now answers over a decoded corpus in one step: a `corpus` part goes through `readChunks`
-and every non-blank chunk is cited as `chunk:<chunk id>`, alongside pasted and file passages; the
-ontology-reasoning form `/reasoning` takes one declared JSON document (no OWL/RDF upload is mapped
-onto the reasoning document yet), the JSON routes `POST /api/qa` and `POST /api/reasoning` are
-unchanged, and the live page of round 234 runs `askKnowledge` in the browser over its own cards.
-The in-tab card replica is persisted to IndexedDB on the live page (`GET /live`, round 233), while
-the standalone `./node` card store persists the server replica and the in-tab app still keeps cards
-in memory.
+form `/qa` answers over a decoded corpus in one step: a `corpus` part goes through `readChunks` and
+every non-blank chunk is cited as `chunk:<chunk id>`, alongside pasted and file passages. The
+ontology-reasoning form `/reasoning` now also takes an `ontology` file in any RDF/OWL syntax the
+registry decodes (Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional,
+OWL/XML) and maps the decoded triples onto the same document `reasonOntology` reads, printing an
+import summary (format, triples, ignored, dropped properties); it does not reason over blank-node
+class expressions or restrictions, equivalent classes or property characteristics — those axioms
+are counted as `ignored` rather than interpreted. The JSON routes `POST /api/qa` and
+`POST /api/reasoning` are unchanged, and the live page of round 234 runs `askKnowledge` in the
+browser over its own cards. The in-tab card replica is persisted to IndexedDB on the live page
+(`GET /live`, round 233), while the standalone `./node` card store persists the server replica and
+the in-tab app still keeps cards in memory.
 
 ### 7.5 Memory cards and the dual-store sync, as wired in round 179
 
@@ -3949,3 +3953,54 @@ question is the portal's floor until the LLM proposer path is wired.
   `cortex-io` unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`). SOTA position unchanged
   (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 /
   Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).
+
+## 42. Status after round 237
+
+- The ontology reasoning page now imports an RDF/OWL upload. `GET /reasoning` gained an optional
+  `ontology` file input beside the JSON `document` box and JSON `file`; on `POST /reasoning` an
+  `ontology` part goes through `readChunks` (the registry's own decoders, no syntax-specific
+  branch) and `readOntologySource` maps every decoded chunk whose labels name a resolved subject,
+  predicate and object onto the reasoning document: `rdf:type owl:Class` / `rdf:type rdfs:Class`
+  declares a class, a named `rdfs:subClassOf` states a parent and declares its subject,
+  `rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property and a named
+  `rdfs:domain` / `rdfs:range` states its ends. An `owl:Ontology` subject names the document,
+  otherwise the file stem does. Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL
+  Functional and OWL/XML therefore reach the reasoner through one mapping.
+- `renderReasoningPage(reasoning, source?)` draws an `Imported ontology` panel (format, triples,
+  ignored, dropped properties) before the reasoning summary. `ignored` counts every triple outside
+  the declaration subset (labels, individuals, blank-node restrictions, equivalences); a property
+  that does not end with exactly one domain and one range is left out of the document and counted
+  in `droppedProperties`, so both counts are printed instead of hiding the gap. Refusals are named:
+  a source the registry refuses keeps its refusals, a decode with per-unit refusals is refused
+  rather than mapped from a partial graph (`decode-failed`), a decoded upload with no triple-shaped
+  chunk is `no-triples` and a graph with no class is `no-classes`; a JSON document and an ontology
+  file in one post are a 400 (`not both`) and a repeated `ontology` part is a 400.
+- Tests: `ontology-source.test.ts` (new, 8 tests: Turtle mapping and reasoner acceptance, file-stem
+  document id, path stripping, no-extension name, JSON-LD/N-Triples/OWL Functional syntaxes,
+  statement-order determinism, ignored axioms and dropped properties, refusals) with 100% statement,
+  branch, function and line coverage of the module; `qa-reasoning-routes.test.ts` is 14 tests
+  (Turtle upload with summary panel and class/property/warning output, OWL Functional and RDF/XML
+  through the same field, ambiguous/repeated/undecodable/non-triple/classless refusals) and
+  `reasoning-view.test.ts` is 8 tests (summary panel order, refused summary view); the package is
+  935 tests in 84 files (+13 tests, +1 file).
+- Gates: export census 3,901 exports / 2,334 with a non-test caller / 1,567 orphans in 36 groups —
+  `readOntologySource` and `OntologySourceSummary` carry callers while the document and reading
+  types stay module-private, so no orphan is added. Release-candidate evidence re-emitted and
+  matching (8 packages, 31 gates, publishable; `cortex-playground` 234 files / 2,685,950 B /
+  `3175297e6da2a…`; `cortex-io` unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`). SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).
+- `tools/corpus-read-census.mjs` now times every reading in process CPU milliseconds
+  (`process.cpuUsage`) instead of wall time. The decomposition clause `stored >= assemble` is an identity
+  of work, yet the full suite inverted it a second time (1845.21 ms stored against 1986.82 ms assemble)
+  because scheduler preemption on a busy host adds wall time to whichever arm catches the spike; CPU time
+  excludes other processes, and the standalone reading is read 347.4 ms / assemble 1854.9 ms / stored
+  2564.36 ms / ratio 0.19x with the ordering holding by a wide margin. Alternating the pair inside each
+  repetition stays.
+- Full gate: `pnpm check` exit 0 (17m20s); 13,038 tests in 718 files (core 2,962/124,
+  io 1,123/77, ai 529/30, memory 2,629/189, eval 4,652/198, storage 195/15, playground 935/84,
+  otel 13/1); tools pytest 4,948 passed / 54 skipped / 331 subtests; `coverage:gate` 534 files on
+  4 dimensions, 31 exempt, 0 ratcheted; `guard:entry` and `guard:bundle` all `+0`; `guard:install`
+  8 packages, 1,719 files, 6,837 KiB (playground 234 / 616 KiB, io 360 / 956 KiB); `manual:check`
+  12 pages / 114 examples / 97/97 contract options / 24 specifiers; `docs:crosscheck` 84 of 85 with
+  1 skipped over 415 documents.

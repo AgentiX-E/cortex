@@ -523,10 +523,25 @@ or an object `range`. All lists are sorted by code point, so the result does not
 order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (four
 counts and a `cyclic` or `closed` badge) and `renderReasoningPage` prints the escaped classes,
 properties and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The
-portal routes are `GET /reasoning` (the no-script form: a JSON `document` box and an optional JSON
-`file`) and `POST /reasoning` (multipart reasoning page; pasted text wins over the file; malformed
-JSON and a document the reasoner rejects are 400s naming the problem), and the studio navigation
-links to `/reasoning`:
+portal routes are `GET /reasoning` (the no-script form: a JSON `document` box, an optional JSON
+`file` and an optional RDF/OWL `ontology` file) and `POST /reasoning` (multipart reasoning page;
+pasted text wins over the JSON file; malformed JSON and a document the reasoner rejects are 400s
+naming the problem), and the studio navigation links to `/reasoning`.
+
+An `ontology` upload is decoded by the built-in registry (`readChunks`) and mapped onto the same
+document: a decoded chunk whose labels name a resolved subject, predicate and object is one triple;
+`rdf:type owl:Class` / `rdf:type rdfs:Class` declares a class, a named `rdfs:subClassOf` states a
+parent (and declares its subject), `rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty`
+declares a property and a named `rdfs:domain` / `rdfs:range` states its ends. An `owl:Ontology`
+subject names the document, otherwise the file stem does. So Turtle, N-Triples, N-Quads, TriG,
+RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all become reasoner input through one
+mapping. The answer page prints an `Imported ontology` panel (format, triples, ignored, dropped
+properties) before the reasoning summary: `ignored` counts every triple outside that subset
+(labels, individuals, blank-node restrictions, equivalences) and `droppedProperties` counts
+properties that do not end with exactly one domain and one range. A JSON document and an ontology
+file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
+decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple
+shaped chunk is `no-triples` and a graph that declares no class is `no-classes`:
 
 ```ts
 import { reasonOntology, reasoningComponent, renderReasoningPage } from '@agentix-e/cortex-playground';
