@@ -166,6 +166,7 @@ import {
 import type { MergedValidationArchive, MergedValidationReportExport } from '../validation.js';
 import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
+import type { ChunksReading } from '../chunks.js';
 import {
   decideProposalBook,
   proposalCard,
@@ -467,16 +468,20 @@ async function readValidationUploads(
 }
 
 /**
- * Read the question form: a required `question` field, an optional `passages` text box and an
- * optional text `file` part. A pasted line that starts with `id: ` (letters, digits, dash or
- * underscore) names its passage and other non-blank pasted lines are numbered `pasted-N` by their
- * line position; non-blank file lines are numbered `file-N`. Pasted passages come before file
- * passages, so the ranking input order is deterministic. An empty file input (a browser sends a
- * blank filename when nothing was chosen) is treated as absent.
+ * Read the question form: a required `question` field, an optional `passages` text box, an
+ * optional text `file` part and an optional `corpus` part in any format the built-in registry
+ * decodes. A pasted line that starts with `id: ` (letters, digits, dash or underscore) names its
+ * passage and other non-blank pasted lines are numbered `pasted-N` by their line position;
+ * non-blank file lines are numbered `file-N`. Pasted passages come before file passages, so the
+ * ranking input order is deterministic; a corpus is decoded by the route and its chunks are
+ * appended last. An empty file input (a browser sends a blank filename when nothing was chosen)
+ * is treated as absent for both file fields.
  */
-async function readQaForm(
-  req: IncomingMessage,
-): Promise<{ question: string; passages: readonly Passage[] }> {
+async function readQaForm(req: IncomingMessage): Promise<{
+  question: string;
+  passages: readonly Passage[];
+  corpus?: { fileName: string; bytes: Uint8Array };
+}> {
   const parsed: MultipartReading = parseMultipart(
     req.headers['content-type'],
     new Uint8Array(await readBody(req)),
@@ -485,6 +490,7 @@ async function readQaForm(
   let question = '';
   let pasted = '';
   let file: MultipartPart | undefined;
+  let corpus: { fileName: string; bytes: Uint8Array } | undefined;
   for (const part of parsed.parts) {
     if (part.name === 'question') {
       question = new TextDecoder('utf-8').decode(part.bytes).trim();
@@ -494,6 +500,12 @@ async function readQaForm(
       if (file !== undefined)
         throw new HttpProblem(400, 'the form carries more than one file field');
       if (part.fileName !== undefined && part.fileName.trim() !== '') file = part;
+    } else if (part.name === 'corpus') {
+      if (corpus !== undefined)
+        throw new HttpProblem(400, 'the form carries more than one corpus field');
+      if (part.fileName !== undefined && part.fileName.trim() !== '') {
+        corpus = { fileName: part.fileName, bytes: part.bytes };
+      }
     }
   }
   if (question === '') {
@@ -522,7 +534,32 @@ async function readQaForm(
       passages.push({ id: `file-${String(index)}`, text });
     }
   }
-  return { question, passages };
+  return { question, passages, ...(corpus === undefined ? {} : { corpus }) };
+}
+
+/**
+ * Decode one corpus part into passages: each non-blank chunk becomes `chunk:<chunk id>` with its
+ * trimmed text, so the answer's citation names the chunk the decoder emitted. A source the
+ * registry cannot decode is a 400 naming the refusals rather than an empty answer.
+ */
+async function corpusPassages(
+  corpus: { fileName: string; bytes: Uint8Array },
+  tenant: string,
+): Promise<{ reading: ChunksReading; passages: readonly Passage[] }> {
+  const reading = await readChunks(corpus.fileName, corpus.bytes, tenant);
+  if (!reading.ok) {
+    const detail = reading.refusals
+      .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+      .join('; ');
+    throw new HttpProblem(400, `the corpus did not decode: ${detail}`);
+  }
+  const passages: Passage[] = [];
+  for (const chunk of reading.chunks) {
+    const text = chunk.text.trim();
+    if (text === '') continue;
+    passages.push({ id: `chunk:${chunk.id}`, text });
+  }
+  return { reading, passages };
 }
 
 /**
@@ -1910,7 +1947,14 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/qa') {
       const form = await readQaForm(req);
-      sendHtml(res, renderQaPage(askKnowledge(form.question, form.passages)));
+      const passages: Passage[] = [...form.passages];
+      let corpus: ChunksReading | undefined;
+      if (form.corpus !== undefined) {
+        const decoded = await corpusPassages(form.corpus, tenant);
+        passages.push(...decoded.passages);
+        corpus = decoded.reading;
+      }
+      sendHtml(res, renderQaPage(askKnowledge(form.question, passages), corpus));
       return;
     }
     if (method === 'GET' && path === '/reasoning') {

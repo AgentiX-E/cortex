@@ -1209,16 +1209,18 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not (updated round 235).** No tenant isolation on the routes beyond the opt-in
+**What this is still not (updated round 236).** No tenant isolation on the routes beyond the opt-in
 HTTP Basic gate of round 205, no streaming before a run's terminal event, no browser-side persistence
-of the approval queue (the in-tab app keeps its demo state in memory), and no portal route beyond
-`/qa` and `/reasoning` that exposes the reasoning component over an uploaded corpus (the question
-form `/qa` and the ontology-reasoning form `/reasoning` now exist, as do the JSON routes `POST
-/api/qa` and `POST /api/reasoning`, and the live page of round 234 runs `askKnowledge` in the
-browser over its own cards; what remains open is a route that answers over the chunks of an upload
-in one step instead of a pasted or uploaded passage list). The in-tab card replica is now
-persisted to IndexedDB on the live page (`GET /live`, round 233), while the standalone `./node` card
-store persists the server replica and the in-tab app still keeps cards in memory.
+of the approval queue (the in-tab app keeps its demo state in memory), and no corpus-level document
+version filter (a superseded document in an upload is ranked like any other chunk). The question
+form `/qa` now answers over a decoded corpus in one step: a `corpus` part goes through `readChunks`
+and every non-blank chunk is cited as `chunk:<chunk id>`, alongside pasted and file passages; the
+ontology-reasoning form `/reasoning` takes one declared JSON document (no OWL/RDF upload is mapped
+onto the reasoning document yet), the JSON routes `POST /api/qa` and `POST /api/reasoning` are
+unchanged, and the live page of round 234 runs `askKnowledge` in the browser over its own cards.
+The in-tab card replica is persisted to IndexedDB on the live page (`GET /live`, round 233), while
+the standalone `./node` card store persists the server replica and the in-tab app still keeps cards
+in memory.
 
 ### 7.5 Memory cards and the dual-store sync, as wired in round 179
 
@@ -3920,3 +3922,30 @@ question is the portal's floor until the LLM proposer path is wired.
   the full suite (1860.5 ms stored against 1902.61 ms assemble) because the stored pass inherited a
   warmer JIT from the assembly pass; the paired estimator takes both minima from the same machine
   state while still timing the public `askStored()` method rather than deriving a sum.
+
+## 41. Status after round 236
+
+- The question page now reads a corpus in any format the built-in registry decodes. `GET /qa` gained
+  an optional `corpus` file input beside the text `file`; on `POST /qa` a `corpus` part is decoded by
+  `readChunks` (the same call the chunk inspector makes) and every non-blank chunk becomes one
+  passage with its trimmed text and the id `chunk:<chunk id>`, so a Markdown section, a CSV row or a
+  Turtle triple is cited by the unit the decoder emitted. Passage order is pasted lines, then the
+  passage file, then the corpus chunks, so a tied term-frequency score still keeps the earlier
+  input. A corpus the registry refuses is a 400 naming the refusals (`the corpus did not decode:
+  reason: detail`); a repeated `corpus` part is a 400 like a repeated `file`; an empty file input
+  stays absent.
+- `renderQaPage(answer, corpus?)` draws the decoded corpus reading (`chunksComponent`: format,
+  chunks, anchors, kind badges, refusals) above the question, prints an explicit `Citations:` line
+  and names `no-passages` in its own sentence ("No passage was offered for this question.") rather
+  than the no-match wording. Question, answer and passage ids stay escaped text; only counts enter
+  the component tree. `qa-reasoning-routes.test.ts` is 11 tests (Markdown corpus cited as
+  `chunk:section-0` with the corpus panel, CSV and Turtle corpora, pasted passage ahead of a tied
+  chunk passage, refused and repeated corpus) and `qa-view.test.ts` is 7 tests (citations line,
+  no-passages sentence, corpus panel drawn before the question, refused corpus view); the package
+  is 922 tests in 83 files.
+- Gates: export census 3,899 exports / 2,332 with a non-test caller / 1,567 orphans in 36 groups
+  (no new export, no caller change); release-candidate evidence re-emitted and matching (8
+  packages, 31 gates, publishable; `cortex-playground` 231 files / 2,644,704 B / `887f2e71702cc…`;
+  `cortex-io` unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`). SOTA position unchanged
+  (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 /
+  Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).

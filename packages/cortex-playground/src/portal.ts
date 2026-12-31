@@ -472,16 +472,20 @@ export function renderCardMergePage(merge: MergeOutcome, fileName: string): stri
 
 /**
  * Render the no-script question form: one question box, one passages box (a line may start with
- * `id: ` to name the passage, other lines are numbered `pasted-N`) and an optional text file. The
- * form posts to `/qa`, which answers with {@link renderQaPage}.
+ * `id: ` to name the passage, other lines are numbered `pasted-N`), an optional text file and an
+ * optional corpus file in any format the built-in registry decodes. The corpus is decoded into
+ * chunks and every non-blank chunk becomes a passage cited as `chunk:<chunk id>`, so a document
+ * that was extracted by `cortex-io` can be asked about without copying its text. The form posts
+ * to `/qa`, which answers with {@link renderQaPage}.
  */
 export function renderQaFormPage(): string {
   const body =
     '<main class="pg-portal">' +
     '<h1>Knowledge questions</h1>' +
-    '<p class="pg-notes">Ask a question over passages you paste or upload as text. The answer is ' +
-    'one extractive sentence from the best-scoring passage, with the passage id as its citation; ' +
-    'no model runs and no script executes.</p>' +
+    '<p class="pg-notes">Ask a question over passages you paste or upload as text, or over a ' +
+    'corpus document in any format the built-in registry decodes. The answer is one extractive ' +
+    'sentence from the best-scoring passage, with the passage id as its citation; no model runs ' +
+    'and no script executes.</p>' +
     '<section class="pg-panel">' +
     '<form method="post" action="/qa" enctype="multipart/form-data">' +
     '<p><label>Question <textarea name="question" rows="2" cols="80" required></textarea></label></p>' +
@@ -490,6 +494,11 @@ export function renderQaFormPage(): string {
     'digits, dash or underscore) to name the passage; other lines are numbered ' +
     '<code>pasted-N</code> by their line position.</p>' +
     '<p><label>Passage file (optional, text) <input type="file" name="file"></label></p>' +
+    '<p><label>Corpus file (optional, any supported format) ' +
+    '<input type="file" name="corpus"></label></p>' +
+    '<p class="pg-notes">A corpus is decoded by the built-in registry; each non-blank chunk ' +
+    'becomes one passage cited as <code>chunk:&lt;chunk id&gt;</code>. Pasted passages come ' +
+    'first, then the passage file, then the corpus chunks.</p>' +
     '<p><button type="submit">Ask</button></p>' +
     '</form>' +
     '</section>' +
@@ -499,22 +508,42 @@ export function renderQaFormPage(): string {
 }
 
 /**
- * Render one knowledge answer to HTML: the summary panel, then the question, the extractive answer
- * and the ranked hits. Question, answer and passages are escaped as text; only counts go through
- * the component tree.
+ * Render one knowledge answer to HTML: the summary panel, the corpus reading when a corpus was
+ * decoded, then the question, the extractive answer, the citations and the ranked hits. Question,
+ * answer and passage ids are escaped as text; only counts go through the component tree.
  */
-export function renderQaPage(answer: QaAnswer): string {
+export function renderQaPage(answer: QaAnswer, corpus?: ChunksReading): string {
   const view = renderComponent(qaComponent(answer));
   if (!view.ok) {
     throw new Error(
       `portal refused the question view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
     );
   }
+  let corpusHtml = '';
+  if (corpus !== undefined) {
+    const corpusView = renderComponent(chunksComponent(corpus));
+    if (!corpusView.ok) {
+      throw new Error(
+        `portal refused the corpus view: ${corpusView.refusals
+          .map((refusal) => refusal.path)
+          .join(', ')}`,
+      );
+    }
+    corpusHtml = `<section class="pg-corpus">${corpusView.html}</section>`;
+  }
   const question = `<p class="pg-question">${escapeHtml(answer.question)}</p>`;
   const verdict =
     answer.answer === null
-      ? `<p class="pg-empty">No passage matched the question.</p>`
+      ? answer.outcome === 'no-passages'
+        ? '<p class="pg-empty">No passage was offered for this question.</p>'
+        : '<p class="pg-empty">No passage matched the question.</p>'
       : `<p class="pg-answer">${escapeHtml(answer.answer)}</p>`;
+  const citations =
+    answer.citations.length === 0
+      ? ''
+      : `<p class="pg-citations">Citations: ${answer.citations
+          .map((id) => `<code>${escapeHtml(id)}</code>`)
+          .join(', ')}</p>`;
   const hits =
     answer.hits.length === 0
       ? ''
@@ -526,7 +555,9 @@ export function renderQaPage(answer: QaAnswer): string {
               `<span class="pg-terms">${hit.matched.map((term) => escapeHtml(term)).join(', ')}</span></li>`,
           )
           .join('')}</ol>`;
-  const body = `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${question}${verdict}${hits}</main>`;
+  const body =
+    `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${corpusHtml}` +
+    `${question}${verdict}${citations}${hits}</main>`;
   return documentOf('Cortex playground — knowledge question', body);
 }
 

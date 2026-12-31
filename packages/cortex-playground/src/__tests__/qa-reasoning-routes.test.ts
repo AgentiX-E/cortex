@@ -1,7 +1,9 @@
 /**
  * The question and reasoning page routes over a real socket: the no-script forms, a question
- * answered from pasted passages with named and numbered lines, an uploaded passage file, the
- * no-passages outcome, a blank-question refusal, an ontology document pasted and uploaded, and
+ * answered from pasted passages with named and numbered lines, an uploaded passage file, a corpus
+ * in Markdown, CSV or Turtle decoded into chunks and cited as `chunk:<id>` with its reading drawn
+ * above the question, pasted passages ahead of chunk passages on a tie, the no-passages outcome,
+ * a blank-question refusal, the corpus refusals, an ontology document pasted and uploaded, and
  * the refusals for missing documents, malformed JSON and a document the reasoner rejects.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -95,6 +97,8 @@ describe('question and reasoning routes', () => {
     expect(questionHtml).toContain('name="question"');
     expect(questionHtml).toContain('name="passages"');
     expect(questionHtml).toContain('name="file"');
+    expect(questionHtml).toContain('name="corpus"');
+    expect(questionHtml).toContain('chunk:&lt;chunk id&gt;');
     expect(questionHtml).not.toContain('<script');
 
     const reasoningForm = await fetch(`${server.url}/reasoning`);
@@ -224,5 +228,103 @@ describe('question and reasoning routes', () => {
     );
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toContain('more than one');
+  });
+
+  it('answers from a decoded corpus and cites the chunk the answer came from', async () => {
+    const server = await serve();
+    const corpus =
+      '# Cache\n\nThe cache keeps hot entries.\n\n## Archive\n\nArchive notes run at noon.\n';
+    const response = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'what keeps hot entries?'),
+        rawPart('corpus', corpus, 'guide.md'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<p class="pg-answer">The cache keeps hot entries.</p>');
+    expect(html).toContain('<p class="pg-citations">Citations: <code>chunk:section-0</code></p>');
+    expect(html).toContain('<li class="pg-hit"><code>chunk:section-0</code>');
+    expect(html).toContain('class="pg-corpus"');
+    expect(html).toContain('<h2>Chunks</h2>');
+    expect(html).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">markdown</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">chunks</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).not.toContain('<script');
+  });
+
+  it('keeps pasted passages ahead of corpus chunks on a tied score', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'turbo marker'),
+        rawPart('passages', 'note: Turbo marker in the pasted line.'),
+        rawPart('corpus', '# Note\n\nTurbo marker in the corpus chunk.\n', 'tie.md'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<p class="pg-answer">Turbo marker in the pasted line.</p>');
+    expect(html).toContain(
+      '<p class="pg-citations">Citations: <code>note</code>, <code>chunk:section-0</code></p>',
+    );
+  });
+
+  it('answers from a CSV or Turtle corpus through the same route', async () => {
+    const server = await serve();
+    const csv = await postRaw(
+      `${server.url}/qa`,
+      rawForm(rawPart('question', 'alice'), rawPart('corpus', 'name,qty\nalice,1\n', 'rows.csv')),
+    );
+    expect(csv.status).toBe(200);
+    const csvHtml = await csv.text();
+    expect(csvHtml).toContain('<p class="pg-answer">alice,1</p>');
+    expect(csvHtml).toContain('<p class="pg-citations">Citations: <code>chunk:row-2</code></p>');
+    expect(csvHtml).toContain(
+      '<span class="pg-metric-label">format</span><strong class="pg-metric-value">csv</strong>',
+    );
+
+    const ttl = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'hot cache'),
+        rawPart(
+          'corpus',
+          '@prefix ex: <http://example.org/> .\nex:a ex:b "hot cache" .\n',
+          'graph.ttl',
+        ),
+      ),
+    );
+    expect(ttl.status).toBe(200);
+    const ttlHtml = await ttl.text();
+    expect(ttlHtml).toContain('<p class="pg-answer">ex:a ex:b');
+    expect(ttlHtml).toContain('<code>chunk:triple-1</code>');
+    expect(ttlHtml).toContain('turtle');
+  });
+
+  it('refuses a corpus that does not decode and a repeated corpus field', async () => {
+    const server = await serve();
+    const refused = await postRaw(
+      `${server.url}/qa`,
+      rawForm(rawPart('question', 'anything?'), rawPart('corpus', '', 'empty.md')),
+    );
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain('did not decode');
+
+    const repeated = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'anything?'),
+        rawPart('corpus', '# A\n\nAlpha.\n', 'one.md'),
+        rawPart('corpus', '# B\n\nBeta.\n', 'two.md'),
+      ),
+    );
+    expect(repeated.status).toBe(400);
+    expect(((await repeated.json()) as { error: string }).error).toContain('more than one corpus');
   });
 });

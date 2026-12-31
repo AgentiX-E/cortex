@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { askKnowledge, qaComponent, renderQaPage } from '../index.js';
-import type { Passage, QaAnswer, QaOutcome } from '../index.js';
+import type { ChunksReading, Passage, QaAnswer, QaOutcome } from '../index.js';
 
 const PASSAGES: Passage[] = [
   { id: 'doc-1', text: 'a < b cache keeps vectors near the query' },
@@ -74,6 +74,57 @@ describe('renderQaPage', () => {
     } as QaAnswer;
     expect(() => renderQaPage(broken)).toThrow(
       /portal refused the question view: root\.children\[3\]\.props\.text/,
+    );
+  });
+
+  it('prints the citations and names an empty passage source', () => {
+    const answered = renderQaPage(askKnowledge('cache vectors', PASSAGES));
+    expect(answered).toContain(
+      '<p class="pg-citations">Citations: <code>doc-1</code>, <code>doc&lt;2</code></p>',
+    );
+    const empty = askKnowledge('cache vectors', []);
+    expect(empty.outcome).toBe('no-passages');
+    expect(renderQaPage(empty)).toContain('No passage was offered for this question.');
+  });
+
+  it('draws a decoded corpus above the question and refuses a corpus view the catalogue refuses', () => {
+    const corpus: ChunksReading = {
+      ok: true,
+      fileName: 'guide.md',
+      tenant: 'portal',
+      formatId: 'markdown',
+      formatVersion: '1.0.0',
+      sourceHash: 'a'.repeat(64),
+      anchors: 1,
+      chunks: [
+        {
+          id: 'section-0',
+          kind: 'block',
+          start: 0,
+          end: 20,
+          text: 'The cache keeps hot entries.',
+          labels: [{ key: 'heading', value: 'Cache' }],
+          cells: [],
+        },
+      ],
+      refusals: [],
+    };
+    const html = renderQaPage(askKnowledge('cache entries', PASSAGES), corpus);
+    expect(html).toContain('<section class="pg-corpus">');
+    expect(html).toContain('<h2>Chunks</h2>');
+    expect(html).toContain('markdown');
+    expect(html.indexOf('pg-corpus')).toBeLessThan(html.indexOf('pg-question'));
+
+    const broken: ChunksReading = {
+      ok: false,
+      fileName: 'x.bin',
+      refusals: Array.from({ length: 70 }, (_, index) => ({
+        reason: 'unsupported',
+        detail: `row ${String(index)}`,
+      })),
+    };
+    expect(() => renderQaPage(askKnowledge('cache entries', PASSAGES), broken)).toThrow(
+      /portal refused the corpus view: root\.children/,
     );
   });
 });

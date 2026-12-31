@@ -486,14 +486,21 @@ in them (ties keep passage order), cites the top three ids and returns the sente
 passage that carries the most term occurrences. The answer is always a substring of a cited
 passage — there is no model call — so the same question over the same passages always returns the
 same answer. `qaComponent` is the closed summary of an answer (term, hit and citation counts plus
-an outcome badge) and `renderQaPage` prints the question, the answer and the hits escaped outside
-the tree; `POST /api/qa` takes `{question, passages}` and answers `{answer}`. The portal routes are
-`GET /qa` (the no-script form: a `question` box, a `passages` box and an optional text `file`) and
-`POST /qa` (multipart answer page). One passage per line: a line that starts with `id: ` (letters,
-digits, dash or underscore) names its passage, other non-blank pasted lines are numbered
-`pasted-N` by line position and non-blank file lines are numbered `file-N`; a blank question is a
-400 naming the field and an empty passage source is the page's `no-passages` outcome; the studio
-navigation links to `/qa`:
+an outcome badge) and `renderQaPage` prints the question, the answer, the citation list and the
+hits escaped outside the tree; when a corpus was decoded it also draws the corpus reading (format,
+chunks, anchors, refusals) above the question; `POST /api/qa` takes `{question, passages}` and
+answers `{answer}`. The portal routes are `GET /qa` (the no-script form: a `question` box, a
+`passages` box, an optional text `file` and an optional `corpus` file in any format the built-in
+registry decodes) and `POST /qa` (multipart answer page). One passage per line: a line that starts
+with `id: ` (letters, digits, dash or underscore) names its passage, other non-blank pasted lines
+are numbered `pasted-N` by line position and non-blank file lines are numbered `file-N`. A corpus
+is decoded with `readChunks` over the same registry the chunk inspector uses and every non-blank
+chunk becomes one passage with the trimmed chunk text and the id `chunk:<chunk id>`, so the answer
+cites the exact decoded unit (a Markdown section, a CSV row, a Turtle triple); pasted passages come
+first, then the passage file, then the corpus chunks, so a tied score keeps the earlier passage. A
+blank question and a corpus the registry refuses are 400s naming the field or the refusals, a
+repeated `file` or `corpus` part is 400, an empty passage source is the page's `no-passages`
+outcome, and the studio navigation links to `/qa`:
 
 ```ts
 import { askKnowledge, renderQaPage } from '@agentix-e/cortex-playground';
@@ -865,7 +872,8 @@ pairs, every value escaped and no chunk text inside the component tree. At most 
 (200) rows are drawn and the page states how many were left out. The portal routes are
 `GET`/`POST /chunks` (no-script form and multipart page) and `POST /api/chunks?name=` (raw bytes
 capped at 1 MiB, `{ reading }`, a missing or blank name is 400 `chunks needs a non-blank name query
-parameter`); the studio navigation links to `/chunks`.
+parameter`); the studio navigation links to `/chunks`. The question page reads the same chunks: a
+`corpus` part on `POST /qa` is decoded here and its chunks become the passages `askKnowledge` ranks.
 
 ## Graph editor
 
