@@ -45,9 +45,11 @@ def test_the_live_page_pins_its_script_and_keeps_network_same_origin(tmp_path: P
     html = page.read_text(encoding="utf-8")
     assert "wrote" in stdout and "script bytes, SHA-256" in stdout
 
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.DOTALL | re.IGNORECASE)
-    assert len(scripts) == 1
-    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    lowered = html.lower()
+    assert lowered.count("<script>") == 1 and lowered.count("</script>") == 1
+    script = html[html.index("<script>") + len("<script>") : html.rindex("</script>")]
+    assert "</script" not in script.lower()
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
     csp = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', html)
     assert csp is not None
     policy = csp.group(1)
@@ -56,7 +58,6 @@ def test_the_live_page_pins_its_script_and_keeps_network_same_origin(tmp_path: P
     assert "connect-src 'self'" in policy
     assert "form-action 'none'" in policy
     assert "unsafe-eval" not in policy
-    assert html.lower().count("<script") == 1
 
     for element in (
         'id="card-form"',
