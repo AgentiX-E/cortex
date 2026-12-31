@@ -104,6 +104,11 @@ const WIRED: Readonly<Record<string, readonly string[]>> = {
   deriveSupersedes: ['semantic-facts.ts'],
   reviseLedger: ['semantic-facts.ts'],
   assemble: ['semantic-facts.ts'],
+  // Core's FSRS/Hebbian consolidation found its production seam in `consolidation.ts` (see
+  // `AUDIT-CONSOLIDATION-CLOCK.md` §8 and `docs/AUDIT-SEMANTIC-REACH.md` §3 row 13): the store
+  // and its graph are the host's, and `consolidateMemoryStore` is the call that runs one batch.
+  consolidate: ['consolidation.ts'],
+  MemoryGraph: ['consolidation.ts'],
 };
 
 /**
@@ -118,6 +123,7 @@ const WIRED_VALUES = [
   'deriveSupersedes',
   'reviseLedger',
   'assemble',
+  'consolidate',
 ] as const;
 
 /** Every `.ts` file under a directory, excluding tests. */

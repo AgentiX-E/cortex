@@ -506,6 +506,7 @@ export {
 
 // composition
 export { CortexMemory } from './memory.js';
+export { consolidateMemoryStore, type MemoryConsolidationOptions } from './consolidation.js';
 
 /**
  * The transcript the product holds, and the two arguments it becomes.

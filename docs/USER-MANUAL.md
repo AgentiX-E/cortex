@@ -805,6 +805,14 @@ The fixed-slot recurrent archive and stream-consistency check live in the core p
 building blocks (`RecurrentArchive`, `softmaxDistribution`, `kullbackLeibler`,
 `streamConsistency`).
 
+Core's FSRS/Hebbian consolidation is reachable through one host-facing call,
+`consolidateMemoryStore(memories, graph, accesses, { now, forgettingThreshold?, decay? })`. It applies
+a batch of access records to the `Map<string, MemoryValue>` and `MemoryGraph` the host already owns —
+FSRS update, co-activation strengthening, threshold forgetting and edge decay all stay in core — and
+with `telemetry` records one `cortex.memory.consolidate` span carrying `cortex.items.in/out`,
+`cortex.accesses`, `cortex.strengthened`, `cortex.forgotten`, `cortex.edges.decayed` and
+`cortex.outcome`; absent, it allocates no span.
+
 ### 6.1.3 The extraction path, which was measured and withdrawn
 
 Every number this repository publishes is produced by **rendering turns** — the text a person wrote, cut to a

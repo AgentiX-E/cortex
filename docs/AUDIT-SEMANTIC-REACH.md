@@ -70,7 +70,7 @@ positive control in the test, because an assertion that passes on an empty impor
 | 10 | Revision: supersede, stale cascade, plan lifecycle | `knowledge/revision.ts:128`, cascade at `:264` | `semantic-facts.ts` (§11) and `assumption-ablation.ts:536` | **P** |
 | 11 | Answer-side exit: the four questions, `asOf` hard filter | `context/assemble.ts:198` | `semantic-facts.ts` (§11) and `assumption-ablation.ts:680` | **P** |
 | 12 | Contradiction: log-odds fusion over a slot | `contradiction/resolve.ts:21` | **none — Declined**, `DECISION-SEMANTIC-LAYER-ROUTE.md` §6.1 | **I** |
-| 13 | Consolidation / forgetting (FSRS) | `consolidation/consolidate.ts:40` | **none — Declined**, `DECISION-SEMANTIC-LAYER-ROUTE.md` §6.2 (§13 here) | **I** |
+| 13 | Consolidation / forgetting (FSRS) | `consolidation/consolidate.ts:40` | `consolidateMemoryStore` in `cortex-memory/src/consolidation.ts` (§236.430, `AUDIT-CONSOLIDATION-CLOCK.md` §8) — the host-facing seam; absent from the answer path by design | **P** |
 | 14 | Disclosure governance: 12 rules, cards, proposals, echo guard | `triage/*`, `disclosure/session.ts` | product | **P** |
 | 15 | Storage: one KV table | `cortex-storage/src/storage/sql.ts:60` | product | **P** |
 | 16 | Semantic gates K0–K3 / V1 / T1–T4 over a 17-case set | `cortex-eval/src/acceptance.ts:259` | arm | **E** |
@@ -80,11 +80,14 @@ positive control in the test, because an assertion that passes on an empty impor
 
 **At `b0fe73f` P is 5 of 19, and three of the five are the semantic ones that survived** (§14, §18, §19:
 disclosure, supersession, aggregation). §10 moves one more — the edge layer — and §11 moves five: the fact
-source's ledger, its revision and the answer-side exit. **P is now 13 of 19**, after §236.275 moved rows 1 and 9: `knowledge-graph.ts` recomputes every span through `locate` and validates every unit through `buildKnowledgeUnit` in strict mode, and `DisclosureSession.knowledge()` (reached from `assemble.ts`) is the product caller. Row 2 stays `I` for a sharper reason than before: the lexical table produces six of the nine types (`decision`, `preference`, `constraint`, `goal`, `event`, `state`), while `attribute`, `evaluation` and `relation` remain proposer-only — one member of a set being reachable is still not the set. What has *not* moved is as
+source's ledger, its revision and the answer-side exit. **P is now 14 of 19**, after §236.275 moved rows 1 and 9 and §236.430 moved row 13 (`consolidateMemoryStore`
+is the product side of core's consolidation: the store and graph stay the host's, and the call adds
+observation, not a second forgetting rule): `knowledge-graph.ts` recomputes every span through `locate` and validates every unit through `buildKnowledgeUnit` in strict mode, and `DisclosureSession.knowledge()` (reached from `assemble.ts`) is the product caller. Row 2 stays `I` for a sharper reason than before: the lexical table produces six of the nine types (`decision`, `preference`, `constraint`, `goal`, `event`, `state`), while `attribute`, `evaluation` and `relation` remain proposer-only — one member of a set being reachable is still not the set. What has *not* moved is as
 deliberate as what has: rows 2, 5 and 7 stay `I`/`T` because one member of a closed set being written is not
 the closed set being reachable, no alias registry exists, and the two-axis `Fact` still has zero constructors;
-rows 12 and 13 are recorded declines rather than pending ones — and row 13's decline is a statement about its *inputs* (one clock, one instant) rather than about its cost. The audit's summary — "a mechanism the shipping path never calls is
-decoration with a test suite", quoted from `context/assemble.ts:9` itself — applies to eleven of the
+row 12 is a recorded decline rather than a pending one, and row 13 left the decline list when `cortex-memory`
+grew the host-facing seam it had been named as the sole owner of. The audit's summary — "a mechanism the shipping path never calls is
+decoration with a test suite", quoted from `context/assemble.ts:9` itself — applies to ten of the
 nineteen rows.
 
 The kernel's size at this commit: **2,899 lines** (`knowledge/*` 2,089 + `context/assemble.ts` 382 +
@@ -195,9 +198,10 @@ row 1's precondition, because a typed-fact store's whole point is that some memo
 
 `cortex-memory/src/index.ts:1-7` says the package exists because "`decideWrite`, `decideRetrieval`,
 `consolidate` and `resolveContradiction` had zero production callers". Four named, two wired: `decideWrite`
-(through `admitTurns`) and `decideRetrieval` (through `provider.ts`). `consolidate` and
-`resolveContradiction` are still at zero — `consolidate`'s only would-be caller is `MemoryGraph`, and
-`MemoryGraph` has no caller either.
+(through `admitTurns`) and `decideRetrieval` (through `provider.ts`). `consolidate` (since §236.430, through `consolidateMemoryStore`) and
+`resolveContradiction` (still at zero, declined in `DECISION-SEMANTIC-LAYER-ROUTE.md` §5) were the other
+two. `consolidate`'s seam is host-facing by design: the store is the caller's `Map<string, MemoryValue>`
+and its `MemoryGraph`, so the package composes the call without inventing a second store on the answer path.
 
 That is not a new finding; it is the package's stated purpose, half-unmet, documented in its own header for
 as long as the header has existed. It is the cleanest evidence that the audit's thesis is right in spirit:

@@ -22,7 +22,7 @@ import {
 import type { CitationVerdict, RetrievalCensus } from './envelope.js';
 
 /** The closed validation surfaces the memory pipeline can report. */
-export type MemoryValidationSurface = 'scope' | 'citation' | 'reply' | 'learning';
+export type MemoryValidationSurface = 'scope' | 'citation' | 'reply' | 'learning' | 'shacl';
 
 export type MemoryObserver = {
   readonly telemetry: CortexTelemetry;
@@ -191,6 +191,7 @@ export const MEMORY_SIGNALS: Readonly<{
   admitSpan: string;
   writeGateSpan: string;
   consolidateSpan: string;
+  shaclSpan: string;
   rememberSpan: string;
   disclosureSpan: string;
   writesMetric: string;
@@ -207,6 +208,7 @@ export const MEMORY_SIGNALS: Readonly<{
   admitSpan: 'cortex.memory.admit',
   writeGateSpan: 'cortex.memory.write.gate',
   consolidateSpan: 'cortex.memory.consolidate',
+  shaclSpan: 'cortex.shacl.validate',
   rememberSpan: 'cortex.memory.remember',
   disclosureSpan: 'cortex.memory.disclosure',
   writesMetric: 'cortex.memory.writes',

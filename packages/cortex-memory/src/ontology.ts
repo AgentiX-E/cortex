@@ -159,6 +159,59 @@ import {
   type ToolDomainProblem,
   type ToolListing,
 } from '@agentix-e/cortex-core/ontology';
+import type { CortexTelemetry } from '@agentix-e/cortex-core/observability';
+import {
+  createMemoryObserver,
+  errorTypeOf,
+  MEMORY_SIGNALS,
+  type MemoryObserver,
+} from './observe.js';
+
+/**
+ * Structured observation for `cortex.shacl.validate`.
+ *
+ * One span per validation, carrying only counts and a boolean: how many shapes were read, how many
+ * quads were checked, how many results came back and whether the data conformed. A conformant run
+ * ends `ok`; a non-conformant run still ends `ok` (the validation itself succeeded) and increments
+ * `cortex.validation.failures` with the closed reason `non-conformant`. A thrown run is the error
+ * path: `cortex.outcome=error`, the error class name, and the reason `validate-failed`.
+ *
+ * Kept as a callback over a pure kernel for the same reason as the memory stages: `validateShapes`
+ * stays a function of its arguments, and a caller that never passes `telemetry` pays for no span.
+ */
+function observeValidation(
+  observer: MemoryObserver,
+  shapeCount: number,
+  data: readonly Quad[],
+  run: () => ValidationReport,
+): ValidationReport {
+  const span = observer.span(MEMORY_SIGNALS.shaclSpan, {
+    'cortex.shapes': shapeCount,
+    'cortex.data': data.length,
+  });
+  try {
+    const report = run();
+    span.setAttribute('cortex.violations', report.results.length);
+    span.setAttribute('cortex.conforms', report.conforms);
+    span.setStatus('ok');
+    if (!report.conforms) observer.validation('shacl', 'non-conformant');
+    return report;
+  } catch (error) {
+    span.setAttribute('cortex.outcome', 'error');
+    span.setAttribute('error.type', errorTypeOf(error));
+    span.setStatus('error', 'shacl-validate-failed');
+    observer.validation('shacl', 'validate-failed');
+    throw error;
+  } finally {
+    span.end();
+  }
+}
+
+/** Options for {@link createOntologyGate}: nothing but the observation hook. */
+export type OntologyGateOptions = {
+  /** Structured observation; absent means the shared no-op and no span allocation. */
+  readonly telemetry?: CortexTelemetry;
+};
 
 /**
  * The review API, re-exported so a caller reaches the whole path through one import.
@@ -337,16 +390,23 @@ function documentOf(source: OntologyDocument | Proposal): OntologyDocument {
  * for the shapes once. The projections are computed here too, because they are what the fingerprint
  * is over and a fingerprint that had to be recomputed per call would be a cache key nobody uses.
  */
-export function createOntologyGate(source: OntologyDocument | Proposal): OntologyGate {
+export function createOntologyGate(
+  source: OntologyDocument | Proposal,
+  options: OntologyGateOptions = {},
+): OntologyGate {
   const document = documentOf(source);
   const compiled: CompiledOntology = compileOntology(document);
   const owl = exportOWL(compiled.document);
   const shacl = exportSHACL(compiled.document);
+  const observer = createMemoryObserver(options.telemetry);
   return {
     fingerprint: compiled.fingerprint,
     stable: projectionsAgree(document),
     shapes: compiled.shapes,
-    validate: (data: readonly Quad[]) => validateShapes(data, compiled.shapes),
+    validate: (data: readonly Quad[]) =>
+      observeValidation(observer, compiled.shapes.shapes.length, data, () =>
+        validateShapes(data, compiled.shapes),
+      ),
     score: (actual: ValidationReport, expected: ValidationReport) =>
       compareReports(actual, expected),
     normalize: (report: ValidationReport) => normalizeReportForFullCompliance(report),
@@ -390,6 +450,12 @@ export type ShapesGate = {
   validate(data: readonly Quad[]): ValidationReport;
 };
 
+/** Options for {@link createShapesGate}: the N-Triples reader's options plus the observation hook. */
+export type ShapesGateOptions = NTriplesOptions & {
+  /** Structured observation; absent means the shared no-op and no span allocation. */
+  readonly telemetry?: CortexTelemetry;
+};
+
 /**
  * Reads a shapes graph — from N-Triples text or from quads already in memory.
  *
@@ -400,14 +466,16 @@ export type ShapesGate = {
  */
 export function createShapesGate(
   source: string | ShapesGraph,
-  options: NTriplesOptions = {},
+  options: ShapesGateOptions = {},
 ): ShapesGate {
   const shapes =
     typeof source === 'string' ? readShapesGraph(parseNTriples(source, options)) : source;
+  const observer = createMemoryObserver(options.telemetry);
   return {
     shapes,
     ignored: shapes.ignored,
-    validate: (data: readonly Quad[]) => validateShapes(data, shapes),
+    validate: (data: readonly Quad[]) =>
+      observeValidation(observer, shapes.shapes.length, data, () => validateShapes(data, shapes)),
   };
 }
 
