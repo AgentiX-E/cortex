@@ -93,6 +93,59 @@ describe('markdown adapter', () => {
       { reason: 'empty', detail: 'markdown source has no content' },
     ]);
   });
+  it('reads ATX headings with indentation, closing hashes and empty content', () => {
+    const text = '  ###   indented  ###\nbody\n##\n# foo#\n#foo\n';
+    const outcome = decoder.decode(blobOf(text), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks.map((chunk) => chunk.labels)).toEqual([
+      { heading: 'indented', level: '3' },
+      { heading: '', level: '2' },
+      { heading: 'foo#', level: '1' },
+    ]);
+    expect(outcome.chunks[0]?.text).toBe('  ###   indented  ###\nbody');
+  });
+
+  it('reads setext headings and leaves container lines as paragraph text', () => {
+    const text = 'Title\n=====\nbody\n\nSub\n---\ntail\n';
+    const outcome = decoder.decode(blobOf(text), ctx);
+    expect(outcome.chunks.map((chunk) => chunk.labels)).toEqual([
+      { heading: 'Title', level: '1' },
+      { heading: 'Sub', level: '2' },
+    ]);
+    expect(outcome.chunks[0]?.text).toBe('Title\n=====\nbody');
+
+    for (const notHeading of [
+      '> quote\n---',
+      '    indented code\n---',
+      '- item\n---',
+      '***\n---',
+      '[ref]: /url\n===',
+      '\n---',
+    ]) {
+      const blocked = decoder.decode(blobOf(notHeading), ctx);
+      expect(blocked.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    }
+  });
+
+  it('ignores heading markers inside fenced code blocks', () => {
+    const text = '```\n# not a heading\n```\n# Real\nbody\n\n~~~\n## also not\n~~~~\n# Next\n';
+    const outcome = decoder.decode(blobOf(text), ctx);
+    expect(outcome.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Real', level: '1' },
+      { heading: 'Next', level: '1' },
+    ]);
+    // A backtick fence whose info string contains a backtick is not a fence opener.
+    const info = decoder.decode(blobOf('``` a`b\n# Heading\n'), ctx);
+    expect(info.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Heading', level: '1' },
+    ]);
+    // An unclosed fence runs to the end of the document; a short closing run does not end it.
+    const unclosed = decoder.decode(blobOf('```\n# one\n``\n# two\n'), ctx);
+    expect(unclosed.chunks.map((chunk) => chunk.labels)).toEqual([{ region: 'preamble' }]);
+    expect(unclosed.chunks[0]?.text).toContain('# two');
+  });
 });
 
 describe('csv adapter', () => {

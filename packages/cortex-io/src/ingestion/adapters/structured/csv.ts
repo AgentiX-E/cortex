@@ -27,4 +27,5 @@ export const csvAdapter: AdapterEntry = createDelimitedAdapter({
   formatId: 'csv',
   delimiter: ',',
   extensions: ['.csv'],
+  quoting: true,
 });

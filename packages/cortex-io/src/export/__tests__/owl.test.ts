@@ -193,7 +193,11 @@ describe('OWL Functional-Style rendering', () => {
     expect(text).toContain(`  AsymmetricObjectProperty(<${EX}hasPart>)`);
     expect(text).toContain(`  ReflexiveObjectProperty(<${EX}hasPart>)`);
     expect(text).toContain(`  IrreflexiveObjectProperty(<${EX}hasPart>)`);
-    expect(text).toContain(`  Declaration(DatatypeProperty(<${EX}age>))`);
+    expect(text).toContain(`  Declaration(AnnotationProperty(<${RDFS}comment>))`);
+    expect(text).toContain(`  Declaration(AnnotationProperty(<${RDFS}label>))`);
+    expect(text).toContain(`  Declaration(AnnotationProperty(<${OWL}versionInfo>))`);
+    expect(text).toContain(`  Declaration(DataProperty(<${EX}age>))`);
+    expect(text).not.toContain('Declaration(DatatypeProperty');
     expect(text).toContain(`  DataPropertyRange(<${EX}age> <${XSD}integer>)`);
     expect(text).toContain(`  FunctionalDataProperty(<${EX}age>)`);
     expect(text).toContain(`  Declaration(AnnotationProperty(<${EX}note>))`);
@@ -254,13 +258,15 @@ describe('OWL/XML rendering', () => {
     expect(text).toContain(
       `<TransitiveObjectProperty><ObjectProperty IRI="${EX}hasPart"/></TransitiveObjectProperty>`,
     );
-    expect(text).toContain(`<Declaration><DatatypeProperty IRI="${EX}age"/></Declaration>`);
+    expect(text).toContain(`<Declaration><AnnotationProperty IRI="${RDFS}label"/></Declaration>`);
+    expect(text).toContain(`<Declaration><DataProperty IRI="${EX}age"/></Declaration>`);
     expect(text).toContain(
-      `<DataPropertyRange><DatatypeProperty IRI="${EX}age"/><Datatype IRI="${XSD}integer"/></DataPropertyRange>`,
+      `<DataPropertyRange><DataProperty IRI="${EX}age"/><Datatype IRI="${XSD}integer"/></DataPropertyRange>`,
     );
     expect(text).toContain(
-      `<FunctionalDataProperty><DatatypeProperty IRI="${EX}age"/></FunctionalDataProperty>`,
+      `<FunctionalDataProperty><DataProperty IRI="${EX}age"/></FunctionalDataProperty>`,
     );
+    expect(text).not.toContain('DatatypeProperty');
     expect(text).toContain(`<Declaration><AnnotationProperty IRI="${EX}note"/></Declaration>`);
     expect(text).toContain(
       `<SubAnnotationPropertyOf><AnnotationProperty IRI="${EX}note"/><AnnotationProperty IRI="${EX}label"/></SubAnnotationPropertyOf>`,
@@ -312,6 +318,8 @@ describe('Manchester rendering', () => {
       `DataProperty: <${EX}age>\n  Characteristics: Functional\n  Range: <${XSD}integer>`,
     );
     expect(text).toContain(`AnnotationProperty: <${EX}note>`);
+    expect(text).toContain(`AnnotationProperty: <${RDFS}label>`);
+    expect(text).toContain(`AnnotationProperty: <${OWL}versionInfo>`);
     expect(text).toContain(
       `Individual: <${EX}felix>\n  Annotations: <${RDFS}label> "Felix"@en\n  Types: <${EX}Cat>`,
     );

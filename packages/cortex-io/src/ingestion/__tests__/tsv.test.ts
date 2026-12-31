@@ -46,12 +46,13 @@ describe('tsv adapter', () => {
     expect(detector.probe(bytesOf('  \n'), {})).toMatchObject({ ok: false });
   });
 
-  it('decodes header and rows with cells and names blank columns', () => {
+  it('decodes header and rows, keeping quotes and unescaping control characters', () => {
     const { decoder } = entry();
-    const text = 'name\t\tnote\nAda\t1\t"a\tb"\n\nBob\t2\t"say ""hi"""\n';
+    const text =
+      'name\t\tnote\nAda\t1\ta\\tb\n\nBob\t2\tsay "hi"\nCid\t3\tline\\nbreak back\\\\slash trail\\\nDee\t4\tx\\ty unknown\\q\nEve\t5\tcr\\rhere\n';
     const outcome = decoder.decode(blobOf(text), ctx);
     expect(outcome.refusals).toEqual([]);
-    expect(outcome.chunks).toHaveLength(3);
+    expect(outcome.chunks).toHaveLength(6);
     expect(outcome.chunks[0]).toEqual({
       id: 'header',
       kind: 'block',
@@ -61,21 +62,32 @@ describe('tsv adapter', () => {
     });
     expect(outcome.chunks[1]?.cells).toEqual({ name: 'Ada', 'column-2': '1', note: 'a\tb' });
     expect(outcome.chunks[2]?.cells).toEqual({ name: 'Bob', 'column-2': '2', note: 'say "hi"' });
-    expect(outcome.chunks[2]?.text).toBe('Bob\t2\t"say ""hi"""');
+    expect(outcome.chunks[3]?.cells).toEqual({
+      name: 'Cid',
+      'column-2': '3',
+      note: 'line\nbreak back\\slash trail\\',
+    });
+    expect(outcome.chunks[4]?.cells).toEqual({
+      name: 'Dee',
+      'column-2': '4',
+      note: 'x\ty unknown\\q',
+    });
+    expect(outcome.chunks[5]?.cells).toEqual({
+      name: 'Eve',
+      'column-2': '5',
+      note: 'cr\rhere',
+    });
   });
 
-  it('refuses empty sources, unclosed quotes and rows of the wrong width', () => {
+  it('refuses empty sources and rows of the wrong width', () => {
     const { decoder } = entry();
     expect(decoder.decode(blobOf('\n\n'), ctx).refusals).toEqual([
       { reason: 'empty', detail: 'tsv source has no rows' },
     ]);
-    expect(decoder.decode(blobOf('a\t"b\n1\t2'), ctx).refusals).toEqual([
-      { reason: 'decode-failed', detail: 'line 1: unclosed quote in header' },
-    ]);
-    const outcome = decoder.decode(blobOf('a\tb\n1\t"2\n3\t4\t5\n6\t7'), ctx);
+    const outcome = decoder.decode(blobOf('a\tb\n1\n3\t4\t5\n6\t7'), ctx);
     expect(outcome.chunks).toHaveLength(2);
     expect(outcome.refusals).toEqual([
-      { reason: 'decode-failed', detail: 'line 2: unclosed quote' },
+      { reason: 'decode-failed', detail: 'line 2: expected 2 fields, found 1' },
       { reason: 'decode-failed', detail: 'line 3: expected 2 fields, found 3' },
     ]);
   });

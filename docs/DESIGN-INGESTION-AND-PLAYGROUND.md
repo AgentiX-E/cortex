@@ -3771,3 +3771,44 @@ question is the portal's floor until the LLM proposer path is wired.
 - SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
   `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
   ¥1,090.109243).
+
+## 37. Status after round 232
+
+- `cortex-io` full-spectrum gaps closed: `tools/export-oracle.py` checks the eight export formats
+  against independent readers (`evidence/export-acceptance.json` in `cortex-docs`) and
+  `tools/__tests__/test_input_interop.py` supplies foreign-producer bytes for the ten input
+  formats; `evidence/io-spectrum.json` now reads 42 inputs / 42 with an external basis and 21
+  exports / 21 with an external basis, both gap lists empty.
+- Export oracle: OWL API 5.5.0 parses the Functional-Style, OWL/XML and Manchester exports of the
+  reference ontology and returns the same 21-axiom summary for all three; rdflib 7.6 finds the SKOS
+  export isomorphic (15 triples); pySHACL 0.40.2 accepts a conforming graph and reports two named
+  violations (`email`, `name`) on a violating one; Python `csv` reads the CSV export (5×3, CRLF);
+  an independent unescaper reads the TSV escape sequences; and the OBO Graphs JSON passes the
+  official Draft-4 schema (`tools/fixtures/obographs-schema/obographs-schema.json`, sha256
+  `7a47a7fc…`). `tools/owlapi-oracle/OWLOracle.java` is the in-repo oracle, compiled against OWL
+  API 5.5.0 and its 37-jar closure through `OWLAPI_LIBS`; `tools/__tests__/test_export_oracle.py`
+  has 9 tests (7 always on, 2 live under `CORTEX_OWLAPI_LIVE=1`).
+- Real defects found and fixed: (1) the Functional-Style and OWL/XML OWL writers used
+  `DatatypeProperty` / `<DatatypeProperty>` instead of the OWL 2 keyword `DataProperty` /
+  `<DataProperty>`; (2) OWL/XML filled annotation-property domains with `<Class>` instead of
+  `<IRI>`; (3) the Manchester writer wrote `Annotations:` for predicates it never declared as
+  `AnnotationProperty`, which OWL API rejects — all three syntaxes now declare used-but-undeclared
+  annotation predicates; (4) the Markdown adapter ignored Setext headings, treated indented and
+  closed ATX headings inconsistently and saw `#` inside fenced code as headings — ATX/Setext/fence
+  rules follow CommonMark 0.31.2, measured on its 652-example corpus (645 agree, 7 headings inside
+  block quotes or list items pinned as known limitations at indices 93, 228, 229, 230, 232, 278,
+  300); (5) the TSV adapter applied CSV quoting instead of TSV backslash escaping, corrupting
+  quoted cells and not reversing the exporter's escapes — `DelimitedFormat.quoting` now selects the
+  parser and `unescapeTsvField` reverses `\t`, `\n`, `\r`, `\\`.
+- Gates: `tools` pytest 4,945 passed / 54 skipped / 331 subtests; `cortex-io` 1,120 tests in 77
+  files (whole repository 13,009 tests in 716 files); `owl.ts`, `markdown.ts`, `delimited.ts` at
+  100/100/100/100; `coverage:gate` 533 files over four dimensions (31 exempt, 0 ratcheted); export
+  census unchanged at 3,897 exports / 2,327 with a non-test caller / 1,570 orphans in 36 groups;
+  `entry-guard` holds the playground root at 64 files / 710,196 B and `./node` at 73 files /
+  831,345 B; `bundle-guard` 0 increment; `install-smoke` 8 packages 1,716 files / 6,814 KiB
+  (`cortex-io` 360 files / 949 KiB); `manual:check` 12 pages / 114 examples; release-candidate
+  evidence re-emitted and matching (8 packages, 31 gates, publishable; `cortex-io` 360 files /
+  4,049,607 B / `48d498dddd18…`).
+- SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
+  `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
+  ¥1,090.109243).

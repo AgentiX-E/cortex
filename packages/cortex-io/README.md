@@ -878,6 +878,45 @@ publishes none — the KIF dialect, strings, modules and typed variables are con
 `cl-imports` is recorded and not fetched, and the four upstream authoring-error files (8 refusals)
 and two unbalanced-parenthesis files are kept and disclosed as corpus defects.
 
+`tools/export-oracle.py` exercises the exporters against independent readers for the eight formats
+the spectrum audit previously recorded as self-referential (`evidence/export-acceptance.json` in
+`cortex-docs`): OWL API 5.5.0 parses the Functional-Style, OWL/XML and Manchester exports of one
+reference ontology and reports the same 21-axiom summary for all three (3 classes, 1 object
+property, 1 data property, 3 annotation properties, 1 individual, 1 subclass, 1 disjoint, 3
+annotation assertions, 1 functional object property, 1 functional data property, 1 object
+domain/range, 1 data domain/range, 1 class assertion); rdflib 7.6 finds the SKOS Turtle export
+isomorphic to the expected 15-triple graph; pySHACL 0.40.2 accepts a conforming data graph and
+reports the two named violations (`email`, `name`) for a violating one; Python's `csv` reads the CSV
+export (5 rows, 3 columns, CRLF); an independent TSV unescaper round-trips tab, newline and
+backslash cells; and the OBO Graphs JSON validates against the official `obographs-schema.json`
+(Draft-4, 3 nodes, 2 edges). Building this oracle exposed three real export defects, all fixed: the
+Functional-Style and OWL/XML writers emitted `DatatypeProperty` / `<DatatypeProperty>` where OWL 2
+uses `DataProperty` / `<DataProperty>`, the OWL/XML writer filled annotation-property domains with
+`<Class>` instead of `<IRI>`, and the Manchester writer did not declare annotation predicates used
+in `Annotations:` lines (OWL API requires an `AnnotationProperty:` declaration), so all three
+syntaxes now emit declarations for used-but-undeclared annotation predicates.
+`tools/owlapi-oracle/OWLOracle.java` is the in-repo oracle (compiled against OWL API 5.5.0 and its
+37-jar dependency closure, located through `OWLAPI_LIBS`); `tools/__tests__/test_export_oracle.py`
+has 9 tests (7 always on, 2 live under `CORTEX_OWLAPI_LIVE=1`).
+
+`tools/__tests__/test_input_interop.py` supplies foreign-producer bytes for the ten input formats
+the audit previously recorded as in-repo only: Python `csv`, `tsv`, `email`, `json` and
+`ElementTree` plus python-markdown write CSV, TSV, EML, JSONL, XML and HTML documents that decode
+to the expected cells and blocks; OBO text matches the obonet writer, a transcript carries four
+roles, and OWL API writes an OWL/XML document for the opt-in live check. Markdown is measured
+against the 652-example CommonMark 0.31.2 specification corpus (`tools/fixtures/commonmark/spec.json`,
+sha256 `d431b29d…`, CC-BY-SA-4.0): 645 cases agree, and the 7 that do not (indices 93, 228, 229,
+230, 232, 278, 300) are headings inside block quotes or list items, which the line-oriented section
+builder does not model and the suite pins by index as a known limitation. The Markdown adapter now
+implements CommonMark ATX headings (0–3 indent, optional closing `#` run, empty headings) and
+Setext headings, skips container/thematic/link-definition/indented-code lines as Setext candidates,
+and ignores heading markers inside fenced code blocks (including backtick info strings containing a
+backtick). The TSV adapter now follows TSV rather than CSV quoting: fields are split on the tab and
+only `\t`, `\n`, `\r` and `\\` are backslash-escaped (`\x` for any other `x` stays literal), matching
+the exporter and making export-to-read round trips lossless. `tools/io-spectrum-audit.py` now
+records an external basis for all 42 inputs and all 21 exports — `inputsExternal` 42,
+`exportsExternal` 21, both gap lists empty (`evidence/io-spectrum.json`).
+
 ### Boundaries
 
 This package is a writer, not a validator or a reasoner: its writers do not expand JSON-LD

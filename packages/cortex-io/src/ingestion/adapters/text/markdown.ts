@@ -27,7 +27,58 @@ import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
 const FORMAT_ID = 'markdown';
 const VERSION = '1';
 const EXTENSIONS = ['.md', '.markdown'];
-const HEADING = /^(#{1,6})\s+(.+?)\s*$/;
+const ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
+const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const BLOCK_QUOTE = /^ {0,3}>/;
+const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:/;
+const INDENTED_CODE = /^(?: {4}|\t)/;
+
+/**
+ * Whether a line can be the paragraph a setext underline turns into a heading. A block quote, list
+ * item, indented code line, thematic break, underline or link reference definition cannot: those
+ * lines introduce or belong to other blocks, so an underline after them is a thematic break or part
+ * of that block, not a heading.
+ */
+function plainParagraphLine(line: string): boolean {
+  if (line.trim() === '') return false;
+  if (INDENTED_CODE.test(line) || BLOCK_QUOTE.test(line) || LIST_ITEM.test(line)) return false;
+  if (THEMATIC_BREAK.test(line) || SETEXT_UNDERLINE.test(line)) return false;
+  return !LINK_DEFINITION.test(line);
+}
+
+type Fence = { readonly char: string; readonly length: number };
+
+type AtxHeading = { readonly level: number; readonly heading: string };
+
+/** A CommonMark ATX heading: up to three spaces of indent, 1-6 `#`, then space or end of line. */
+function atxHeading(line: string): AtxHeading | undefined {
+  const match = ATX_HEADING.exec(line);
+  if (match === null) return undefined;
+  const level = (match[1] as string).length;
+  let content = match[2] ?? '';
+  const closing = /(?:^|[ \t])#+[ \t]*$/.exec(content);
+  if (closing !== null) content = content.slice(0, closing.index);
+  return { level, heading: content.trim() };
+}
+
+/** A fence opener line: three or more backticks or tildes; an info string cannot hold a backtick. */
+function fenceOpener(line: string): Fence | undefined {
+  const match = FENCE_OPEN.exec(line);
+  if (match === null) return undefined;
+  const run = match[1] as string;
+  if (run.startsWith('`') && line.slice(run.length).includes('`')) return undefined;
+  return { char: run[0] as string, length: run.length };
+}
+
+function closesFence(line: string, fence: Fence): boolean {
+  const remainder = line.replace(/^ {0,3}/, '');
+  let index = 0;
+  while (index < remainder.length && remainder[index] === fence.char) index += 1;
+  return index >= fence.length && remainder.slice(index).trim() === '';
+}
 
 type Section =
   | { readonly kind: 'preamble'; readonly first: Line; readonly lines: Line[] }
@@ -41,7 +92,7 @@ type Section =
 
 function looksLikeMarkdown(text: string): boolean {
   const first = splitLines(text).find((line) => line.text.trim() !== '');
-  return first !== undefined && HEADING.test(first.text);
+  return first !== undefined && atxHeading(first.text) !== undefined;
 }
 
 const detector: FormatDetector = {
@@ -55,28 +106,66 @@ const detector: FormatDetector = {
   },
 };
 
-/** Collect lines into heading-delimited sections, keeping any preamble. */
+/**
+ * Collect lines into heading-delimited sections, keeping any preamble.
+ *
+ * Headings follow CommonMark's ATX and setext forms: up to three spaces of indent, an optional
+ * closing run of `#` characters, an empty ATX heading, and a paragraph line followed by `===` (level
+ * one) or `---` (level two). Lines inside a fenced code block are section body, never headings — a
+ * `# comment` in a shell snippet is not a section title.
+ */
 function buildSections(lines: readonly Line[]): Section[] {
   const sections: Section[] = [];
   let open: Section | undefined;
-  for (const line of lines) {
-    const match = HEADING.exec(line.text);
-    if (match !== null) {
-      open = {
-        kind: 'heading',
-        first: line,
-        lines: [line],
-        level: (match[1] as string).length,
-        heading: match[2] as string,
-      };
-      sections.push(open);
-      continue;
-    }
+  let fence: Fence | undefined;
+  const append = (line: Line): void => {
     if (open === undefined) {
       open = { kind: 'preamble', first: line, lines: [] };
       sections.push(open);
     }
     open.lines.push(line);
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] as Line;
+    if (fence !== undefined) {
+      append(line);
+      if (closesFence(line.text, fence)) fence = undefined;
+      continue;
+    }
+    const opener = fenceOpener(line.text);
+    if (opener !== undefined) {
+      fence = opener;
+      append(line);
+      continue;
+    }
+    const atx = atxHeading(line.text);
+    if (atx !== undefined) {
+      open = {
+        kind: 'heading',
+        first: line,
+        lines: [line],
+        level: atx.level,
+        heading: atx.heading,
+      };
+      sections.push(open);
+      continue;
+    }
+    const next = lines[index + 1];
+    const underline = next === undefined ? null : SETEXT_UNDERLINE.exec(next.text);
+    if (plainParagraphLine(line.text) && underline !== null) {
+      const marker = underline[1] as string;
+      open = {
+        kind: 'heading',
+        first: line,
+        lines: [line, next as Line],
+        level: marker.startsWith('=') ? 1 : 2,
+        heading: line.text.trim(),
+      };
+      sections.push(open);
+      index += 1;
+      continue;
+    }
+    append(line);
   }
   return sections;
 }

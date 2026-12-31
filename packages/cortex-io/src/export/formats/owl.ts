@@ -307,6 +307,35 @@ const RANGE_AXIOM: Record<OwlPropertyKind, string> = {
   AnnotationProperty: 'AnnotationPropertyRange',
 };
 
+/**
+ * The keyword each property kind takes in Functional Syntax and OWL/XML. The RDF type that
+ * declares a data property is `owl:DatatypeProperty`, but the structural syntaxes name it
+ * `DataProperty`; writing the RDF type name there produces documents OWL API rejects.
+ */
+const PROPERTY_KEYWORD: Record<OwlPropertyKind, string> = {
+  ObjectProperty: 'ObjectProperty',
+  DatatypeProperty: 'DataProperty',
+  AnnotationProperty: 'AnnotationProperty',
+};
+
+/** Annotation predicates the model uses that no property of kind AnnotationProperty declares. */
+function undeclaredAnnotationPredicates(model: OwlModel): string[] {
+  const declared = new Set(
+    model.properties
+      .filter((entry) => entry.kind === 'AnnotationProperty')
+      .map((entry) => entry.iri),
+  );
+  const used = new Set<string>();
+  const record = (annotations: readonly OwlAnnotation[]): void => {
+    for (const annotation of annotations) used.add(annotation.predicate);
+  };
+  record(model.ontologyAnnotations);
+  for (const entry of model.classes) record(entry.annotations);
+  for (const entry of model.properties) record(entry.annotations);
+  for (const entry of model.individuals) record(entry.annotations);
+  return [...used].filter((iri) => !declared.has(iri)).sort(codePointCompare);
+}
+
 const CHARACTERISTIC_AXIOM: Record<Characteristic, string> = {
   Functional: 'FunctionalObjectProperty',
   InverseFunctional: 'InverseFunctionalObjectProperty',
@@ -323,6 +352,9 @@ export function renderOwlFunctional(model: OwlModel): string {
   for (const imported of model.imports) body.push(`  Import(<${imported}>)`);
   for (const annotation of model.ontologyAnnotations)
     body.push(`  ${functionalAnnotation(annotation)}`);
+  for (const predicate of undeclaredAnnotationPredicates(model)) {
+    body.push(`  Declaration(AnnotationProperty(<${predicate}>))`);
+  }
 
   const disjointSeen = new Set<string>();
   for (const entry of model.classes) {
@@ -341,7 +373,7 @@ export function renderOwlFunctional(model: OwlModel): string {
     }
   }
   for (const entry of model.properties) {
-    body.push(`  Declaration(${entry.kind}(<${entry.iri}>))`);
+    body.push(`  Declaration(${PROPERTY_KEYWORD[entry.kind]}(<${entry.iri}>))`);
     for (const annotation of entry.annotations)
       body.push(`  ${functionalAnnotation(annotation, entry.iri)}`);
     for (const parent of entry.subPropertyOf) {
@@ -401,6 +433,9 @@ export function renderOwlXml(model: OwlModel): string {
       `  <Annotation>${element('AnnotationProperty', 'IRI', annotation.predicate)}${owlXmlLiteral(annotation)}</Annotation>`,
     );
   }
+  for (const predicate of undeclaredAnnotationPredicates(model)) {
+    lines.push(`  <Declaration>${element('AnnotationProperty', 'IRI', predicate)}</Declaration>`);
+  }
 
   const disjointSeen = new Set<string>();
   for (const entry of model.classes) {
@@ -430,12 +465,7 @@ export function renderOwlXml(model: OwlModel): string {
     }
   }
   for (const entry of model.properties) {
-    const propertyName =
-      entry.kind === 'DatatypeProperty'
-        ? 'DatatypeProperty'
-        : entry.kind === 'AnnotationProperty'
-          ? 'AnnotationProperty'
-          : 'ObjectProperty';
+    const propertyName = PROPERTY_KEYWORD[entry.kind];
     lines.push(`  <Declaration>${element(propertyName, 'IRI', entry.iri)}</Declaration>`);
     for (const annotation of entry.annotations) {
       lines.push(
@@ -447,26 +477,23 @@ export function renderOwlXml(model: OwlModel): string {
         `  <${SUB_PROPERTY_AXIOM[entry.kind]}>${element(propertyName, 'IRI', entry.iri)}${element(propertyName, 'IRI', parent)}</${SUB_PROPERTY_AXIOM[entry.kind]}>`,
       );
     }
-    const fillerName =
+    const filler = (name: string, iri: string): string =>
+      name === 'IRI' ? `<IRI>${xmlEscape(iri)}</IRI>` : element(name, 'IRI', iri);
+    const domainName = entry.kind === 'AnnotationProperty' ? 'IRI' : 'Class';
+    const rangeName =
       entry.kind === 'DatatypeProperty'
         ? 'Datatype'
         : entry.kind === 'AnnotationProperty'
           ? 'IRI'
           : 'Class';
     for (const domain of entry.domain) {
-      const filler =
-        fillerName === 'IRI'
-          ? `<IRI>${xmlEscape(domain)}</IRI>`
-          : element(fillerName, 'IRI', domain);
       lines.push(
-        `  <${DOMAIN_AXIOM[entry.kind]}>${element(propertyName, 'IRI', entry.iri)}${filler}</${DOMAIN_AXIOM[entry.kind]}>`,
+        `  <${DOMAIN_AXIOM[entry.kind]}>${element(propertyName, 'IRI', entry.iri)}${filler(domainName, domain)}</${DOMAIN_AXIOM[entry.kind]}>`,
       );
     }
     for (const range of entry.range) {
-      const filler =
-        fillerName === 'IRI' ? `<IRI>${xmlEscape(range)}</IRI>` : element(fillerName, 'IRI', range);
       lines.push(
-        `  <${RANGE_AXIOM[entry.kind]}>${element(propertyName, 'IRI', entry.iri)}${filler}</${RANGE_AXIOM[entry.kind]}>`,
+        `  <${RANGE_AXIOM[entry.kind]}>${element(propertyName, 'IRI', entry.iri)}${filler(rangeName, range)}</${RANGE_AXIOM[entry.kind]}>`,
       );
     }
     for (const characteristic of entry.characteristics) {
@@ -519,6 +546,10 @@ export function renderOwlManchester(model: OwlModel): string {
   for (const imported of model.imports) lines.push(`  Import: <${imported}>`);
   const ontologyAnnotations = manchesterAnnotations(model.ontologyAnnotations);
   if (ontologyAnnotations !== undefined) lines.push(`  Annotations: ${ontologyAnnotations}`);
+  for (const predicate of undeclaredAnnotationPredicates(model)) {
+    lines.push('');
+    lines.push(`AnnotationProperty: <${predicate}>`);
+  }
 
   const frame = (keyword: string, iri: string, rows: readonly string[]): void => {
     lines.push('');
@@ -549,13 +580,7 @@ export function renderOwlManchester(model: OwlModel): string {
     if (entry.domain.length > 0)
       rows.push(`Domain: ${entry.domain.map((v) => `<${v}>`).join(', ')}`);
     if (entry.range.length > 0) rows.push(`Range: ${entry.range.map((v) => `<${v}>`).join(', ')}`);
-    const keyword =
-      entry.kind === 'DatatypeProperty'
-        ? 'DataProperty'
-        : entry.kind === 'AnnotationProperty'
-          ? 'AnnotationProperty'
-          : 'ObjectProperty';
-    frame(keyword, entry.iri, rows);
+    frame(PROPERTY_KEYWORD[entry.kind], entry.iri, rows);
   }
   for (const entry of model.individuals) {
     const rows: string[] = [];

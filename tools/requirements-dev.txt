@@ -56,3 +56,12 @@ pyoxigraph>=0.5,<0.6
 # rather than asserting our own text shape. Declared, not skipped, for the same reason as the
 # writers above.
 obonet>=1.4,<2
+
+# External producers and validators for `tools/__tests__/test_input_interop.py` and
+# `tools/__tests__/test_export_oracle.py`. `markdown` (python-markdown) renders the CommonMark
+# corpus that the Markdown adapter is measured against, `pyshacl` validates the SHACL export,
+# and `jsonschema` checks the OBO Graphs export against the official schema with a Draft-4
+# validator. Declared, not skipped, for the same reason as the writers above.
+markdown>=3,<4
+pyshacl>=0.40,<1
+jsonschema>=4,<5

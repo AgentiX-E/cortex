@@ -37,32 +37,12 @@ def test_committed_reading_classifies_every_format() -> None:
     totals = reading['totals']
     assert totals['inputs'] == 42
     assert totals['exports'] == 21
-    assert totals['inputsExternal'] == 32
-    assert totals['exportsExternal'] == 13
+    assert totals['inputsExternal'] == 42
+    assert totals['exportsExternal'] == 21
     assert len(totals['inputGaps']) == totals['inputs'] - totals['inputsExternal']
     assert len(totals['exportGaps']) == totals['exports'] - totals['exportsExternal']
-    assert totals['inputGaps'] == [
-        'csv',
-        'eml',
-        'html',
-        'jsonl',
-        'markdown',
-        'obo',
-        'owl-xml',
-        'transcript',
-        'tsv',
-        'xml',
-    ]
-    assert totals['exportGaps'] == [
-        'owl-functional',
-        'owl-xml',
-        'manchester',
-        'skos',
-        'shacl',
-        'csv',
-        'tsv',
-        'obo-graphs-json',
-    ]
+    assert totals['inputGaps'] == []
+    assert totals['exportGaps'] == []
     for section in ('inputs', 'exports'):
         assert len(reading[section]) == totals[section]
         for row in reading[section]:

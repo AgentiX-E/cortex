@@ -1,0 +1,13 @@
+{
+ "source": "CommonMark 0.31.2 spec examples",
+ "url": "https://spec.commonmark.org/0.31.2/spec.json",
+ "license": "CC-BY-SA-4.0",
+ "note": "The 652 examples of the CommonMark specification, each with its expected HTML; the markdown adapter's heading extraction is judged against the expected headings.",
+ "files": [
+  {
+   "file": "spec.json",
+   "bytes": 140487,
+   "sha256": "d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20"
+  }
+ ]
+}

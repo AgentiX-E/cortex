@@ -1,16 +1,18 @@
 /**
  * Shared machinery for the tabular text formats: one line of fields into cells, and a content sniff.
  *
- * ## Why csv and tsv are one implementation
+ * ## Why csv and tsv are one implementation with one difference
  *
- * The two formats differ by their delimiter and nothing else: they quote the same way, a row is a
- * line, a field count that disagrees with the header is refused the same way, and the chunk they
- * emit carries the same cells. Writing the row loop twice would let a fix to one format miss the
- * other the way the two parsers in a pipeline usually do, so `createDelimitedAdapter` is the single
- * implementation and a format declaration is data: its name, its delimiter and the extensions that
- * hint at it.
+ * The two formats share the row loop: a row is one line, a field count that disagrees with the
+ * header is refused the same way, and the chunk they emit carries the same cells. They differ in
+ * how a field is spelled. Csv quotes a field per RFC 4180 (`"a,b"`). Tsv has no quoting at all — a
+ * double quote is data — and escapes the tab, line feed, carriage return and backslash with a
+ * backslash (`\t`, `\n`, `\r`, `\\`), the convention the tsv exporter writes. Treating quotes as
+ * delimiters in tsv was a defect: a cell containing `"hi"` decoded back as `hi`, and an exported
+ * `\t` decoded as two characters, so an exported table did not round-trip. `quoting` in the format
+ * declaration selects the field reader; everything else stays one loop.
  *
- * ## Why a quoted field cannot span lines
+ * ## Why a quoted csv field cannot span lines
  *
  * A multi-line quoted field would make a "row" a range of lines, and the cell-to-source mapping
  * would need a position inside a quoted value — none of which this decoder claims. A quote left
@@ -36,6 +38,8 @@ export type DelimitedFormat = {
   readonly formatId: string;
   readonly delimiter: string;
   readonly extensions: readonly string[];
+  /** `true` for RFC 4180 quoting (csv); `false` for tab fields with backslash escapes (tsv). */
+  readonly quoting: boolean;
 };
 
 /** Split one delimited line into fields, returning undefined when a quote is left open. */
@@ -70,15 +74,51 @@ export function parseDelimitedLine(line: string, delimiter: string): string[] | 
   return fields;
 }
 
+/** Decode one escaped tsv field: `\t`, `\n`, `\r` and `\\`; any other backslash stays literal. */
+function unescapeTsvField(field: string): string {
+  let out = '';
+  for (let index = 0; index < field.length; index += 1) {
+    const character = field.charAt(index);
+    if (character !== '\\' || index + 1 >= field.length) {
+      out += character;
+      continue;
+    }
+    const next = field.charAt(index + 1);
+    const mapped =
+      next === 't'
+        ? '\t'
+        : next === 'n'
+          ? '\n'
+          : next === 'r'
+            ? '\r'
+            : next === '\\'
+              ? '\\'
+              : undefined;
+    if (mapped === undefined) {
+      out += character;
+      continue;
+    }
+    out += mapped;
+    index += 1;
+  }
+  return out;
+}
+
+/** Read one line's fields in the format's own spelling. */
+function parseFields(line: string, format: DelimitedFormat): string[] | undefined {
+  if (format.quoting) return parseDelimitedLine(line, format.delimiter);
+  return line.split(format.delimiter).map(unescapeTsvField);
+}
+
 /** Content sniff: a header of at least two fields, and the first rows agreeing on that width. */
-export function sniffDelimited(text: string, delimiter: string): boolean {
+export function sniffDelimited(text: string, format: DelimitedFormat): boolean {
   const lines = splitLines(text).filter((line) => line.text.trim() !== '');
   const [head] = lines;
   if (head === undefined) return false;
-  const header = parseDelimitedLine(head.text, delimiter);
+  const header = parseFields(head.text, format);
   if (header === undefined || header.length < 2) return false;
   return lines.slice(0, 3).every((line) => {
-    const fields = parseDelimitedLine(line.text, delimiter);
+    const fields = parseFields(line.text, format);
     return fields !== undefined && fields.length === header.length;
   });
 }
@@ -92,14 +132,14 @@ export function sniffDelimited(text: string, delimiter: string): boolean {
  * cannot overwrite each other's cell.
  */
 export function createDelimitedAdapter(format: DelimitedFormat): AdapterEntry {
-  const { formatId, delimiter, extensions } = format;
+  const { formatId, extensions } = format;
   const detector: FormatDetector = {
     id: `${formatId}-detector`,
     version: VERSION,
     probe(bytes, hint) {
       if (bytes.length === 0) return emptyProbe();
       if (hintSays(hint, formatId, extensions)) return accept(formatId, VERSION, 0.95);
-      if (sniffDelimited(utf8Text(bytes), delimiter)) return accept(formatId, VERSION, 0.7);
+      if (sniffDelimited(utf8Text(bytes), format)) return accept(formatId, VERSION, 0.7);
       return mismatch(formatId);
     },
   };
@@ -116,7 +156,7 @@ export function createDelimitedAdapter(format: DelimitedFormat): AdapterEntry {
       if (headerLine === undefined) {
         return { chunks, refusals: [refuse('empty', `${formatId} source has no rows`)] };
       }
-      const header = parseDelimitedLine(headerLine.text, delimiter);
+      const header = parseFields(headerLine.text, format);
       if (header === undefined) {
         return {
           chunks,
@@ -136,7 +176,7 @@ export function createDelimitedAdapter(format: DelimitedFormat): AdapterEntry {
         name.trim() === '' ? `column-${index + 1}` : name.trim(),
       );
       for (const line of dataLines) {
-        const fields = parseDelimitedLine(line.text, delimiter);
+        const fields = parseFields(line.text, format);
         if (fields === undefined) {
           refusals.push(refuse('decode-failed', `line ${line.index + 1}: unclosed quote`));
           continue;
