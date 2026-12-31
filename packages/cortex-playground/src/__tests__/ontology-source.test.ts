@@ -102,6 +102,7 @@ describe('readOntologySource', () => {
       id: 'http://example.org/Dog',
       ancestors: ['http://example.org/Animal'],
       inherited: ['http://example.org/name'],
+      equivalents: [],
     });
   });
 
@@ -224,6 +225,79 @@ ex:owner a owl:ObjectProperty ; rdfs:domain [ ] ; rdfs:range ex:Dog .
     ]);
     expect(reading.droppedProperties).toBe(1);
     expect(reading.ignored).toBeGreaterThan(0);
+  });
+
+  it('maps equivalentClass, disjointWith and subPropertyOf onto the document and reasoner', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class .
+ex:Human a owl:Class ; owl:equivalentClass ex:Person .
+ex:Alien a owl:Class ; owl:disjointWith ex:Human ; rdfs:subClassOf ex:Being, ex:Person .
+ex:Being a owl:Class .
+ex:name a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string .
+ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string ; rdfs:subPropertyOf ex:name .
+`;
+    const reading = await readOntologySource('axioms.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(15);
+    expect(reading.ignored).toBe(0);
+    expect(reading.droppedProperties).toBe(0);
+    expect(reading.document).toEqual({
+      id: 'axioms',
+      classes: [
+        {
+          id: 'http://example.org/Alien',
+          subClassOf: ['http://example.org/Being', 'http://example.org/Person'],
+          disjointWith: ['http://example.org/Human'],
+        },
+        { id: 'http://example.org/Being' },
+        {
+          id: 'http://example.org/Human',
+          equivalentClass: ['http://example.org/Person'],
+          disjointWith: ['http://example.org/Alien'],
+        },
+        { id: 'http://example.org/Person', equivalentClass: ['http://example.org/Human'] },
+      ],
+      properties: [
+        {
+          id: 'http://example.org/fullName',
+          kind: 'datatype',
+          domain: 'http://example.org/Person',
+          range: 'http://www.w3.org/2001/XMLSchema#string',
+          subPropertyOf: ['http://example.org/name'],
+        },
+        {
+          id: 'http://example.org/name',
+          kind: 'datatype',
+          domain: 'http://example.org/Person',
+          range: 'http://www.w3.org/2001/XMLSchema#string',
+        },
+      ],
+    });
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.contradictions).toEqual([
+      {
+        class: 'http://example.org/Alien',
+        disjoint: ['http://example.org/Alien', 'http://example.org/Human'],
+      },
+    ]);
+    expect(reasoning.classes.find((entry) => entry.id === 'http://example.org/Alien')).toEqual({
+      id: 'http://example.org/Alien',
+      ancestors: [
+        'http://example.org/Being',
+        'http://example.org/Human',
+        'http://example.org/Person',
+      ],
+      inherited: ['http://example.org/fullName', 'http://example.org/name'],
+      equivalents: [],
+    });
+    expect(
+      reasoning.properties.find((property) => property.id === 'http://example.org/fullName')
+        ?.superProperties,
+    ).toEqual(['http://example.org/name']);
   });
 
   it('refuses an undecodable format, a partial decode, a non-triple upload and a classless graph', async () => {

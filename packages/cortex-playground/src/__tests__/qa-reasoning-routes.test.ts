@@ -302,6 +302,40 @@ Ontology(<http://example.org/animals>
     expect(xmlHtml).toContain('<code>http://example.org/Dog</code>');
   });
 
+  it('reasons over equivalent, disjoint and sub-property axioms from an ontology upload', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class .
+ex:Human a owl:Class ; owl:equivalentClass ex:Person .
+ex:Alien a owl:Class ; owl:disjointWith ex:Human ; rdfs:subClassOf ex:Person, ex:Human .
+ex:name a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string .
+ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string ; rdfs:subPropertyOf ex:name .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('document', ''), rawPart('ontology', turtle, 'aliens.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<span class="pg-equivalents">≡ http://example.org/Human</span>');
+    expect(html).toContain('<span class="pg-super-properties">⊑ http://example.org/name</span>');
+    expect(html).toContain(
+      '<li class="pg-contradiction"><code>http://example.org/Alien</code> is both ' +
+        '<code>http://example.org/Alien</code> and <code>http://example.org/Human</code></li>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">equivalents</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">contradictions</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain('<span class="pg-badge pg-badge-gap">contradicted</span>');
+    expect(html).not.toContain('<script');
+  });
+
   it('refuses an ambiguous, repeated, undecodable or classless ontology upload', async () => {
     const server = await serve();
     const ambiguous = await postRaw(

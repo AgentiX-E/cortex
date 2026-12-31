@@ -29,7 +29,10 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'properties', value: '2' } },
         { kind: 'metric', props: { label: 'links', value: '3' } },
         { kind: 'metric', props: { label: 'undeclared', value: '2' } },
+        { kind: 'metric', props: { label: 'equivalents', value: '0' } },
+        { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
+        { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
     });
     expect(JSON.stringify(tree)).not.toContain('hidden-class-marker');
@@ -51,9 +54,29 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'properties', value: '0' } },
         { kind: 'metric', props: { label: 'links', value: '2' } },
         { kind: 'metric', props: { label: 'undeclared', value: '0' } },
+        { kind: 'metric', props: { label: 'equivalents', value: '0' } },
+        { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
+        { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
     });
+  });
+
+  it('counts equivalent pairs once and marks a contradicted model with the gap badge', () => {
+    const reasoning = reasonOntology({
+      id: 'conflict',
+      classes: [{ id: 'A', equivalentClass: ['B'], disjointWith: ['B'] }, { id: 'B' }],
+      properties: [],
+    });
+    const tree = reasoningComponent(reasoning);
+    expect(tree.children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'equivalents', value: '1' } },
+        { kind: 'metric', props: { label: 'contradictions', value: '2' } },
+        { kind: 'badge', props: { text: 'closed', tone: 'product' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
   });
 });
 
@@ -150,6 +173,38 @@ describe('renderReasoningPage', () => {
         droppedProperties: 0,
       }),
     ).toThrow(/portal refused the ontology source view/);
+  });
+
+  it('renders equivalents, super-properties and contradiction lines with escaped text', () => {
+    const reasoning = reasonOntology({
+      id: 'extra',
+      classes: [
+        { id: 'A', equivalentClass: ['B'] },
+        { id: 'B' },
+        { id: 'C', disjointWith: ['A'] },
+        { id: 'D', subClassOf: ['A', 'C'] },
+        { id: 'E', disjointWith: ['E'] },
+      ],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', subPropertyOf: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'B' },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain('<span class="pg-equivalents">≡ B</span>');
+    expect(html).toContain('<span class="pg-super-properties">⊑ q</span>');
+    expect(html).toContain(
+      '<li class="pg-contradiction"><code>D</code> is both <code>A</code> and <code>C</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-contradiction"><code>E</code> is disjoint with itself</li>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">equivalents</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">contradictions</span><strong class="pg-metric-value">2</strong>',
+    );
   });
 
   it('refuses to print a page around a summary the catalogue refuses', () => {

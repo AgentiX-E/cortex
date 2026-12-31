@@ -4,8 +4,8 @@ The portal over `cortex-io` and the kernel: a closed component catalogue, the ca
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
-person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, a batch convert page and a batch validation page, a stored ZIP archive download for a batch conversion, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
+person extracted, an ontology reasoning view (subclass closure, property inheritance, equivalent classes,
+disjoint contradictions and open-model warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, a batch convert page and a batch validation page, a stored ZIP archive download for a batch conversion, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
 ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, the chunk reading, upload conversion
@@ -83,12 +83,12 @@ void replay;
 
 ## The component catalogue
 
-| kind | props (all required) | children |
-| --- | --- | --- |
-| `panel` | `title: string` | many |
-| `metric` | `label: string`, `value: string` | none |
-| `badge` | `text: string`, `tone: product \| instrument \| blocked \| gap` | none |
-| `action` | `id: string`, `label: string`, `enabled: boolean` | none |
+| kind     | props (all required)                                            | children |
+| -------- | --------------------------------------------------------------- | -------- |
+| `panel`  | `title: string`                                                 | many     |
+| `metric` | `label: string`, `value: string`                                | none     |
+| `badge`  | `text: string`, `tone: product \| instrument \| blocked \| gap` | none     |
+| `action` | `id: string`, `label: string`, `enabled: boolean`               | none     |
 
 `validateComponent` collects every refusal in one verdict; `renderComponent` returns those refusals
 and no HTML when the tree fails, and otherwise emits script-free HTML with every interpolation
@@ -144,9 +144,7 @@ const pending = interruptsOf(paused);
 const answer = validateResume(
   {
     threadId: 'thread-1',
-    resume: [
-      { interruptId: 'approval-1', status: 'resolved', payload: { approved: true } },
-    ],
+    resume: [{ interruptId: 'approval-1', status: 'resolved', payload: { approved: true } }],
   },
   { threadId: 'thread-1', interrupts: pending },
   '2026-12-26T12:00:00Z',
@@ -300,7 +298,6 @@ map drawn from the ledger, an upload card that runs the decoders in the tab, and
 that pauses, resumes and records a decision once. The script is the package's own compiled modules
 bundled for the browser and pinned in the Content Security Policy by its SHA-256 digest, so the page
 runs exactly that bundle: no inline handler, no external origin and no network permission.
-
 
 ## Memory cards and the dual-store sync
 
@@ -515,36 +512,51 @@ void renderQaPage(answer);
 
 ## Ontology reasoning
 
-`reasonOntology(document)` reads a declared ontology — classes with optional `subClassOf` and
-properties with `kind`, `domain` and `range` — and returns each class's transitive `ancestors`
-(never itself, cycles reported in `cyclic`), the `inherited` properties whose domain is the class or
-an ancestor, the `links` total and the `undeclared` class names referenced by `subClassOf`, `domain`
-or an object `range`. All lists are sorted by code point, so the result does not depend on input
-order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (four
-counts and a `cyclic` or `closed` badge) and `renderReasoningPage` prints the escaped classes,
-properties and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The
-portal routes are `GET /reasoning` (the no-script form: a JSON `document` box, an optional JSON
-`file` and an optional RDF/OWL `ontology` file) and `POST /reasoning` (multipart reasoning page;
-pasted text wins over the JSON file; malformed JSON and a document the reasoner rejects are 400s
-naming the problem), and the studio navigation links to `/reasoning`.
+`reasonOntology(document)` reads a declared ontology — classes with optional `subClassOf`,
+`equivalentClass` and `disjointWith`, properties with `kind`, `domain`, `range` and optional
+`subPropertyOf` — and returns each class's transitive `ancestors` (never itself or its equivalent
+group, cycles reported in `cyclic`), the `inherited` properties, the `equivalents` group members,
+the `contradictions` (a class whose closure holds both ends of a `disjointWith` pair), the `links`
+total and the `undeclared` class names referenced by `subClassOf`, `equivalentClass`,
+`disjointWith`, `domain` or an object `range`. Equivalent classes are merged into one group for
+every calculation (a merge is not a cycle; the cycle predicate runs on the quotient graph of
+groups); `subPropertyOf` narrows the domain licence, because using a sub-property entails using
+every super-property, so a class inherits a property only when the property's own domain and every
+declared super-property domain hold for that class; the transitive super-property chain is reported
+as `superProperties`. All lists are sorted by code point, so the result does not depend on input
+order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (six
+counts, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge) and
+`renderReasoningPage` prints the escaped classes, equivalents, super-properties, contradiction
+lines and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The portal
+routes are `GET /reasoning` (the no-script form: a JSON `document` box, an optional JSON `file` and
+an optional RDF/OWL `ontology` file) and `POST /reasoning` (multipart reasoning page; pasted text
+wins over the JSON file; malformed JSON and a document the reasoner rejects are 400s naming the
+problem), and the studio navigation links to `/reasoning`.
 
 An `ontology` upload is decoded by the built-in registry (`readChunks`) and mapped onto the same
 document: a decoded chunk whose labels name a resolved subject, predicate and object is one triple;
 `rdf:type owl:Class` / `rdf:type rdfs:Class` declares a class, a named `rdfs:subClassOf` states a
-parent (and declares its subject), `rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty`
-declares a property and a named `rdfs:domain` / `rdfs:range` states its ends. An `owl:Ontology`
-subject names the document, otherwise the file stem does. So Turtle, N-Triples, N-Quads, TriG,
-RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all become reasoner input through one
-mapping. The answer page prints an `Imported ontology` panel (format, triples, ignored, dropped
-properties) before the reasoning summary: `ignored` counts every triple outside that subset
-(labels, individuals, blank-node restrictions, equivalences) and `droppedProperties` counts
-properties that do not end with exactly one domain and one range. A JSON document and an ontology
+parent (and declares its subject), a named `owl:equivalentClass` and a named `owl:disjointWith`
+state a symmetric equivalence or disjointness (both directions are written into the document),
+`rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property, a named
+`rdfs:subPropertyOf` states a property parent and a named `rdfs:domain` / `rdfs:range` states a
+property's ends. An `owl:Ontology` subject names the document, otherwise the file stem does. So
+Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
+become reasoner input through one mapping. The answer page prints an `Imported ontology` panel
+(format, triples, ignored, dropped properties) before the reasoning summary: `ignored` counts every
+triple outside that subset (labels, individuals, blank-node restrictions, class expressions,
+`owl:AllDisjointClasses` lists) and `droppedProperties` counts properties that do not end with
+exactly one domain and one range. A JSON document and an ontology
 file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
 decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple
 shaped chunk is `no-triples` and a graph that declares no class is `no-classes`:
 
 ```ts
-import { reasonOntology, reasoningComponent, renderReasoningPage } from '@agentix-e/cortex-playground';
+import {
+  reasonOntology,
+  reasoningComponent,
+  renderReasoningPage,
+} from '@agentix-e/cortex-playground';
 
 const reasoning = reasonOntology({
   id: 'shop',
@@ -735,7 +747,6 @@ states (`No BioPAX entity was decoded.`, `The file did not decode.`). The portal
 `GET`/`POST /biopax` (multipart `file`) and `POST /api/biopax?name=` (raw bytes, blank name 400);
 the studio navigation links to `/biopax`. The page projects the decoded entities only — it does not
 run BioPAX semantic validation, resolve `owl:imports`, or execute pathway logic.
-
 
 ## RuleML rules inspection
 
@@ -1186,7 +1197,6 @@ never share a file and no label escapes the directory. `QueueStore.forTenant(ten
 `CardStore.forTenant(tenant)` open that file through the same readers, and the server resolves
 the authenticated identity's tenant once per request, so every card and approval route reads and
 writes that tenant's file and a decision on another tenant's ask answers 404.
-
 
 ## SPARQL workbench and the QueryPort binding
 

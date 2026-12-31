@@ -4,20 +4,38 @@
  * Class ids, ancestor chains and property ids are model text written by a person and may contain
  * markup characters, so they never enter the tree: the catalogue refuses markup on strings, and a
  * reasoning page that refused to render a class named `a<b` would be a view that cannot show the
- * model it exists for. The tree carries counts and the cycle badge only; `renderReasoningPage` in
- * `portal.ts` prints the class, ancestor and property lists with `escapeHtml` outside the tree, the
- * same split the question and card pages use.
+ * model it exists for. The tree carries counts and the two verdict badges only; `renderReasoningPage`
+ * in `portal.ts` prints the class, ancestor, equivalent, super-property and contradiction lists with
+ * `escapeHtml` outside the tree, the same split the question and card pages use.
  */
 
+import { codePointCompare } from '@agentix-e/cortex-core/ontology';
+
 import type { TreeNode } from './components.js';
-import type { OntologyReasoning } from './reasoning.js';
+import type { ReasoningClass, OntologyReasoning } from './reasoning.js';
+
+/** The number of unordered equivalent-class pairs, including pairs named once by one side. */
+function equivalencePairCount(classes: readonly ReasoningClass[]): number {
+  const pairs = new Set<string>();
+  for (const entry of classes) {
+    for (const other of entry.equivalents) {
+      const key =
+        codePointCompare(entry.id, other) <= 0
+          ? `${entry.id}\u0000${other}`
+          : `${other}\u0000${entry.id}`;
+      pairs.add(key);
+    }
+  }
+  return pairs.size;
+}
 
 /**
- * The reasoning summary tree: one panel with the class, property, closure-link and undeclared
- * counts and a badge that names the cycle state.
+ * The reasoning summary tree: one panel with the class, property, closure-link, undeclared,
+ * equivalent-pair and contradiction counts and two badges naming the cycle and contradiction state.
  */
 export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
   const cyclic = reasoning.cyclic.length > 0;
+  const contradicted = reasoning.contradictions.length > 0;
   return {
     kind: 'panel',
     props: { title: 'Ontology reasoning' },
@@ -34,8 +52,23 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
         props: { label: 'undeclared', value: String(reasoning.undeclared.length) },
       },
       {
+        kind: 'metric',
+        props: { label: 'equivalents', value: String(equivalencePairCount(reasoning.classes)) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'contradictions', value: String(reasoning.contradictions.length) },
+      },
+      {
         kind: 'badge',
         props: { text: cyclic ? 'cyclic' : 'closed', tone: cyclic ? 'gap' : 'product' },
+      },
+      {
+        kind: 'badge',
+        props: {
+          text: contradicted ? 'contradicted' : 'consistent',
+          tone: contradicted ? 'gap' : 'product',
+        },
       },
     ],
   };

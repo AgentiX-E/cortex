@@ -19,7 +19,7 @@ import type { TreeNode } from './components.js';
 import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
-import type { OntologyReasoning } from './reasoning.js';
+import type { OntologyReasoning, ReasoningContradiction } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
 import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
@@ -173,8 +173,10 @@ export const PORTAL_STYLE =
   '.pg-hit{margin:.25rem 0}' +
   '.pg-classes,.pg-properties{list-style:none;padding:0}' +
   '.pg-class,.pg-property{margin:.25rem 0}' +
-  '.pg-ancestors,.pg-inherited,.pg-kind{color:#57606a}' +
+  '.pg-ancestors,.pg-inherited,.pg-kind,.pg-equivalents,.pg-super-properties{color:#57606a}' +
   '.pg-warning{color:#cf222e}' +
+  '.pg-contradictions{list-style:none;padding:0}' +
+  '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
   '.pg-scheme,.pg-collection,.pg-concept,.pg-shape{margin:.25rem 0}' +
   '.pg-title,.pg-definition,.pg-scope-note,.pg-alt-label,.pg-hidden-label,.pg-notation,' +
@@ -617,6 +619,20 @@ function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
  * and inherited properties, then the property table. Every model name is escaped as text; only
  * counts go through the component tree.
  */
+/**
+ * One contradiction line: the class whose closure holds both disjoint ends. Both ends equal means
+ * the class's closure reaches a class that is disjoint with itself, which is printed as its own
+ * sentence rather than "both A and A".
+ */
+function contradictionItem(entry: ReasoningContradiction): string {
+  const subject = `<code>${escapeHtml(entry.class)}</code>`;
+  const [first, second] = entry.disjoint;
+  if (first === second) {
+    return `<li class="pg-contradiction">${subject} is disjoint with itself</li>`;
+  }
+  return `<li class="pg-contradiction">${subject} is both <code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code></li>`;
+}
+
 export function renderReasoningPage(
   reasoning: OntologyReasoning,
   source?: OntologySourceSummary,
@@ -639,6 +655,10 @@ export function renderReasoningPage(
     }
     sourceHtml = `<section class="pg-source">${sourceView.html}</section>`;
   }
+  const contradictions =
+    reasoning.contradictions.length === 0
+      ? ''
+      : `<ul class="pg-contradictions">${reasoning.contradictions.map(contradictionItem).join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
       ? ''
@@ -653,11 +673,15 @@ export function renderReasoningPage(
         entry.ancestors.length === 0
           ? ''
           : ` <span class="pg-ancestors">${entry.ancestors.map((id) => escapeHtml(id)).join(' → ')}</span>`;
+      const equivalents =
+        entry.equivalents.length === 0
+          ? ''
+          : ` <span class="pg-equivalents">≡ ${entry.equivalents.map((id) => escapeHtml(id)).join(', ')}</span>`;
       const inherited =
         entry.inherited.length === 0
           ? ''
           : ` <span class="pg-inherited">${entry.inherited.map((id) => escapeHtml(id)).join(', ')}</span>`;
-      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${inherited}</li>`;
+      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${equivalents}${inherited}</li>`;
     })
     .join('');
   const classes =
@@ -668,15 +692,20 @@ export function renderReasoningPage(
     reasoning.properties.length === 0
       ? ''
       : `<ul class="pg-properties">${reasoning.properties
-          .map(
-            (property) =>
+          .map((property) => {
+            const supers =
+              property.superProperties.length === 0
+                ? ''
+                : ` <span class="pg-super-properties">⊑ ${property.superProperties.map((id) => escapeHtml(id)).join(', ')}</span>`;
+            return (
               `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
               `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
               `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
-              `<span class="pg-range">${escapeHtml(property.range)}</span></li>`,
-          )
+              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}</li>`
+            );
+          })
           .join('')}</ul>`;
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${cyclic}${undeclared}${classes}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${contradictions}${cyclic}${undeclared}${classes}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

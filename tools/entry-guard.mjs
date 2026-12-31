@@ -222,11 +222,16 @@ const PLAN = {
     // and outcome carried on each event): 55 files, 607,989 B (594 KiB); 594 x 1.08 = 641.5 KiB,
     // recorded as 641. Round 233 added the bounded telemetry buffer and the no-script observation
     // page (`observability.ts`, `observability-view.ts`) exported from the root: 61 files, 678,166
-    // B (662 KiB); 662 x 1.08 = 715.0 KiB, recorded as 715.
+    // B (662 KiB); 662 x 1.08 = 715.0 KiB, recorded as 715. Round 238 added the equivalence
+    // classes, property hierarchy and disjointness axioms to the reasoning reading (`reasoning.ts`
+    // union-find groups, `superProperties` chains and the `contradictions` list, the
+    // `equivalencePairCount`/`contradictionItem` views and the three import mappings): 65 files,
+    // 742,123 B (724.7 KiB); 724.7 x 1.08 = 782.7 KiB, recorded as 782 so the budget stays under
+    // its own arithmetic.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 715 * 1024,
+      budget: 782 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

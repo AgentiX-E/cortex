@@ -13,14 +13,18 @@
  *
  * ## What the mapping takes and what it reports
  *
- * The document holds `classes` (`{id, subClassOf}`) and `properties` (`{id, kind, domain, range}`)
- * — the subset `reasonOntology` computes a closure over. The mapping reads four axioms:
- * `rdf:type owl:Class` / `rdf:type rdfs:Class` declares a class, a named `rdfs:subClassOf` states a
- * parent (and declares its subject, since RDFS gives a subclass axiom a class subject),
- * `rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property, and a named
- * `rdfs:domain` / `rdfs:range` states its ends. An `rdf:type owl:Ontology` subject names the
- * document; without one the document is named after the file stem. Every other triple — labels,
- * comments, blank-node restrictions, equivalences — is counted in `ignored`, never silently
+ * The document holds `classes` (`{id, subClassOf, equivalentClass, disjointWith}`) and `properties`
+ * (`{id, kind, domain, range, subPropertyOf}`) — the subset `reasonOntology` computes over. The
+ * mapping reads seven axiom shapes: `rdf:type owl:Class` / `rdf:type rdfs:Class` declares a class,
+ * a named `rdfs:subClassOf` states a parent (and declares its subject, since RDFS gives a subclass
+ * axiom a class subject), a named `owl:equivalentClass` states a symmetric equivalence (both
+ * directions are written, because OWL's axiom is symmetric while the document lists one class per
+ * entry), a named `owl:disjointWith` states a symmetric disjointness, `rdf:type
+ * owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property, a named
+ * `rdfs:subPropertyOf` states a property parent, and a named `rdfs:domain` / `rdfs:range` states a
+ * property's ends. An `rdf:type owl:Ontology` subject names the document; without one the document
+ * is named after the file stem. Every other triple — labels, comments, blank-node restrictions,
+ * class expressions, `owl:AllDisjointClasses` lists — is counted in `ignored`, never silently
  * dropped. A property that does not end with exactly one domain and one range cannot be written as
  * a `ReasoningProperty`, so it is left out of the document and counted in `droppedProperties`; the
  * page prints both counts so an incomplete model is never presented as a complete one.
@@ -45,11 +49,14 @@ const RDFS_SUBCLASS = 'http://www.w3.org/2000/01/rdf-schema#subClassOf';
 const RDFS_DOMAIN = 'http://www.w3.org/2000/01/rdf-schema#domain';
 const RDFS_RANGE = 'http://www.w3.org/2000/01/rdf-schema#range';
 const RDFS_CLASS = 'http://www.w3.org/2000/01/rdf-schema#Class';
+const RDFS_SUBPROPERTY = 'http://www.w3.org/2000/01/rdf-schema#subPropertyOf';
 const OWL_NAMESPACE = 'http://www.w3.org/2002/07/owl#';
 const OWL_CLASS = `${OWL_NAMESPACE}Class`;
 const OWL_ONTOLOGY = `${OWL_NAMESPACE}Ontology`;
 const OWL_OBJECT_PROPERTY = `${OWL_NAMESPACE}ObjectProperty`;
 const OWL_DATATYPE_PROPERTY = `${OWL_NAMESPACE}DatatypeProperty`;
+const OWL_EQUIVALENT_CLASS = `${OWL_NAMESPACE}equivalentClass`;
+const OWL_DISJOINT_WITH = `${OWL_NAMESPACE}disjointWith`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -63,6 +70,8 @@ type Triple = {
 type ImportedClass = {
   readonly id: string;
   readonly subClassOf?: readonly string[];
+  readonly equivalentClass?: readonly string[];
+  readonly disjointWith?: readonly string[];
 };
 
 /** One property in the imported document, with the single domain and range the reasoner reads. */
@@ -71,6 +80,7 @@ type ImportedProperty = {
   readonly kind: 'object' | 'datatype';
   readonly domain: string;
   readonly range: string;
+  readonly subPropertyOf?: readonly string[];
 };
 
 /** The document the reasoner reasons over, as the import produces it. */
@@ -170,6 +180,9 @@ export async function readOntologySource(
   let ontologyIri: string | undefined;
   const classIds = new Set<string>();
   const parents = new Map<string, Set<string>>();
+  const equivalents = new Map<string, Set<string>>();
+  const disjoints = new Map<string, Set<string>>();
+  const superProperties = new Map<string, Set<string>>();
   const propertyKinds = new Map<string, 'object' | 'datatype'>();
   const domains = new Map<string, Set<string>>();
   const ranges = new Map<string, Set<string>>();
@@ -209,6 +222,34 @@ export async function readOntologySource(
       addTo(parents, triple.subject, triple.object);
       supported = true;
     } else if (
+      triple.predicate === OWL_EQUIVALENT_CLASS &&
+      triple.objectKind === 'iri' &&
+      isNamed(triple.subject) &&
+      isNamed(triple.object)
+    ) {
+      classIds.add(triple.subject);
+      addTo(equivalents, triple.subject, triple.object);
+      addTo(equivalents, triple.object, triple.subject);
+      supported = true;
+    } else if (
+      triple.predicate === OWL_DISJOINT_WITH &&
+      triple.objectKind === 'iri' &&
+      isNamed(triple.subject) &&
+      isNamed(triple.object)
+    ) {
+      classIds.add(triple.subject);
+      addTo(disjoints, triple.subject, triple.object);
+      addTo(disjoints, triple.object, triple.subject);
+      supported = true;
+    } else if (
+      triple.predicate === RDFS_SUBPROPERTY &&
+      triple.objectKind === 'iri' &&
+      isNamed(triple.subject) &&
+      isNamed(triple.object)
+    ) {
+      addTo(superProperties, triple.subject, triple.object);
+      supported = true;
+    } else if (
       (triple.predicate === RDFS_DOMAIN || triple.predicate === RDFS_RANGE) &&
       triple.objectKind === 'iri' &&
       isNamed(triple.subject) &&
@@ -234,8 +275,16 @@ export async function readOntologySource(
   }
   const classes: ImportedClass[] = [...classIds].sort(codePointCompare).map((id) => {
     const stated = parents.get(id);
-    if (stated === undefined) return { id };
-    return { id, subClassOf: [...stated].sort(codePointCompare) };
+    const equivalent = equivalents.get(id);
+    const disjoint = disjoints.get(id);
+    return {
+      id,
+      ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
+      ...(equivalent === undefined
+        ? {}
+        : { equivalentClass: [...equivalent].sort(codePointCompare) }),
+      ...(disjoint === undefined ? {} : { disjointWith: [...disjoint].sort(codePointCompare) }),
+    };
   });
   const properties: ImportedProperty[] = [];
   let droppedProperties = 0;
@@ -252,11 +301,13 @@ export async function readOntologySource(
       droppedProperties += 1;
       continue;
     }
+    const supers = superProperties.get(id);
     properties.push({
       id,
       kind,
       domain: declaredDomains.values().next().value as string,
       range: declaredRanges.values().next().value as string,
+      ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
     });
   }
   return {

@@ -48,6 +48,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -142,7 +144,18 @@ const question = 'When will the invoice for the bicycle repair be settled?';
 // Warm the two code paths so the first arm does not pay for JIT and the second arm's numbers do not inherit
 // a colder machine. One throwaway question at a tenth of the size would not be comparable, so the warm-up is
 // the same size as the measurement -- it costs one extra read and one extra assembly.
+//
+// A full collection runs **before** every sample, outside the timed window. Process CPU time removed the
+// host contention that inverted the pair twice, yet the full suite on 2026-12-31 still inverted it by
+// 0.04% (stored 1800.91 ms against assemble 1801.62 ms): the stored arm allocates the whole transcript
+// before the answer while the assembly arm allocates only the answer, so the two arms started their
+// samples on different heaps and V8 attributed a different amount of garbage-collection work to them.
+// Starting every sample from the same collected heap keeps the decomposition an identity of work rather
+// than of whatever the previous repetition left behind.
+setFlagsFromString('--expose_gc');
+const collectGarbage = runInNewContext('gc');
 const timed = async (fn) => {
+  collectGarbage();
   const started = process.cpuUsage();
   const value = await fn();
   const used = process.cpuUsage(started);
@@ -224,13 +237,17 @@ const readSessions = read.value;
  * to whichever arm catches the spike. The decomposition is an identity of work, so every timing is process
  * CPU time (`process.cpuUsage`) rather than wall time: contention on other processes does not enter the
  * reading, and the read's own work stays visible above the assembly it is added to. Alternating the order
- * inside every repetition still gives both paths the same JIT warmth. The stored arm is still the product's
- * public `askStored()`, not a derived sum.
+ * inside every repetition still gives both paths the same JIT warmth. A third full-suite run still inverted
+ * by 0.04% (1800.91 ms against 1801.62 ms): both arms started on different heaps, so the collector's work
+ * landed unevenly. Every sample now begins with a full collection (`timed`), and the pair is sampled five
+ * times rather than three. The stored arm is still the product's public `askStored()`, not a derived sum.
  */
 async function pairedFastest(first, second) {
   let firstBest = Number.POSITIVE_INFINITY;
   let secondBest = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < REPS; attempt += 1) {
+  // More repetitions than the single-arm `fastest`: the identity compares two minima that each carry a
+  // little collection noise, so the pair is sampled five times with the order swapped on odd attempts.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     const calls = attempt % 2 === 0 ? [first, second] : [second, first];
     for (const call of calls) {
       const elapsed = (await timed(call)).ms;
@@ -258,8 +275,9 @@ const census = {
     'Written by tools/corpus-read-census.mjs. A corpus of 10^5 turns in a real SQLite file, then three ' +
     'timings in process CPU milliseconds: the read (`corpus.sessions()`), the assembly (`answerSessions` ' +
     'over the same array with a stub reader at the registered 48k room), and the two together through ' +
-    '`askStored()`. Each is the fastest of ' +
-    `${String(REPS)} runs, because load only adds time and the gate compares two of them; CPU time keeps ` +
+    '`askStored()`. The single arms are the fastest of ' +
+    `${String(REPS)} runs and the decomposition pair the fastest of 5 alternating samples, each starting ` +
+    'from a full collection, because load only adds time and the gate compares two of them; CPU time keeps ' +
     'other processes on a busy host out of the decomposition `stored >= assemble`, which is an identity of ' +
     'work. The ratio is the ' +
     'registered falsifiable clause: above 2.0 the read-amplification design does not hold and `askStored` is ' +

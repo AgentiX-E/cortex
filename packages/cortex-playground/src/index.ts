@@ -168,7 +168,12 @@ export { renderOpenUi } from './openui.js';
 export type { OpenUiProblem, OpenUiRender } from './openui.js';
 
 export { reasonOntology } from './reasoning.js';
-export type { OntologyReasoning, ReasoningClass, ReasoningProperty } from './reasoning.js';
+export type {
+  OntologyReasoning,
+  ReasoningClass,
+  ReasoningProperty,
+  ReasoningContradiction,
+} from './reasoning.js';
 export { reasoningComponent } from './reasoning-view.js';
 
 export { okfOf, readOkf } from './okf.js';

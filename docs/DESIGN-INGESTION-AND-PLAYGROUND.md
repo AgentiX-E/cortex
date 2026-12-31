@@ -1209,22 +1209,23 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not (updated round 237).** No tenant isolation on the routes beyond the opt-in
+**What this is still not (updated round 238).** No tenant isolation on the routes beyond the opt-in
 HTTP Basic gate of round 205, no streaming before a run's terminal event, no browser-side persistence
 of the approval queue (the in-tab app keeps its demo state in memory), and no corpus-level document
 version filter (a superseded document in an upload is ranked like any other chunk). The question
 form `/qa` answers over a decoded corpus in one step: a `corpus` part goes through `readChunks` and
 every non-blank chunk is cited as `chunk:<chunk id>`, alongside pasted and file passages. The
-ontology-reasoning form `/reasoning` now also takes an `ontology` file in any RDF/OWL syntax the
-registry decodes (Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional,
-OWL/XML) and maps the decoded triples onto the same document `reasonOntology` reads, printing an
-import summary (format, triples, ignored, dropped properties); it does not reason over blank-node
-class expressions or restrictions, equivalent classes or property characteristics — those axioms
-are counted as `ignored` rather than interpreted. The JSON routes `POST /api/qa` and
-`POST /api/reasoning` are unchanged, and the live page of round 234 runs `askKnowledge` in the
-browser over its own cards. The in-tab card replica is persisted to IndexedDB on the live page
-(`GET /live`, round 233), while the standalone `./node` card store persists the server replica and
-the in-tab app still keeps cards in memory.
+ontology-reasoning form `/reasoning` takes an `ontology` file in any RDF/OWL syntax the registry
+decodes (Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional, OWL/XML) and maps
+the decoded triples onto the same document `reasonOntology` reads — including named
+`owl:equivalentClass`, `owl:disjointWith` and `rdfs:subPropertyOf` — printing an import summary
+(format, triples, ignored, dropped properties); it still does not reason over blank-node class
+expressions, restrictions or property characteristics — those axioms are counted as `ignored`
+rather than interpreted. The JSON routes `POST /api/qa` and `POST /api/reasoning` are unchanged,
+and the live page of round 234 runs `askKnowledge` in the browser over its own cards. The in-tab
+card replica is persisted to IndexedDB on the live page (`GET /live`, round 233), while the
+standalone `./node` card store persists the server replica and the in-tab app still keeps cards in
+memory.
 
 ### 7.5 Memory cards and the dual-store sync, as wired in round 179
 
@@ -1346,9 +1347,30 @@ throws `portal refused the reasoning view: …`. `POST /api/reasoning` takes `{ 
 semantics (W3C); OWL 2 RL; Protégé's classification view as the interface reference. None is a
 conformance suite here.
 
-**What this is still not.** No OWL RL rule engine or external reasoner call, no disjointness or
-cardinality checks, no individuals, no explanation of why a link was derived, and no page for a
-host's own ontology beyond the JSON route.
+**What this is still not.** No OWL DL reasoner call, no cardinality checks, no blank-node class
+expressions or restrictions, no property characteristics, no individuals, no explanation trace of
+why a link was derived, and no page for a host's own ontology beyond the JSON route.
+
+**Round 238 extension: equivalence, property hierarchy and disjointness.** Three OWL axioms are
+read on top of the tree without becoming a reasoner. `equivalentClass` between named classes
+merges them into one group for every calculation — shared ancestors, inherited properties and
+disjointness — while `equivalents` names the other group members so the merge is visible. A merge
+is not a cycle: the cycle predicate runs on the quotient graph of groups, a group-internal
+`subClassOf` edge is dropped from the ancestor walk, and only a self-parent (`A subClassOf A`) or a
+path between groups is reported in `cyclic`. `subPropertyOf` narrows the domain licence rather than
+widening it: using a sub-property entails using every super-property (OWL 2 RL `prp-spo1`), so a
+class inherits a property only when the property's own domain and every declared super-property
+domain hold for that class; the transitive super-property chain is reported as `superProperties`.
+`disjointWith` between named classes contradicts any class whose closure (itself, its equivalent
+group and its ancestors) contains both ends, reported in `contradictions` as `{ class, disjoint }`
+with the pair sorted by code point. `undeclared` additionally counts classes referenced only by an
+`equivalentClass` or `disjointWith`. The summary panel now carries `equivalents` (unordered pairs
+counted once) and `contradictions` metrics and a `contradicted` (gap) or `consistent` (product)
+badge beside the cycle badge; the page prints `≡` equivalents per class, `⊑` super-properties per
+property and escaped contradiction lines. On the import side `owl:equivalentClass`, `owl:disjointWith`
+and `rdfs:subPropertyOf` between named IRIs are mapped (the two symmetric axioms are written in both
+directions, because the document lists one class per entry); class expressions and
+`owl:AllDisjointClasses` lists stay counted in `ignored`.
 
 ### 7.8 Browser card vault and the persistence probe, as wired in rounds 182–183
 
@@ -4004,3 +4026,64 @@ question is the portal's floor until the LLM proposer path is wired.
   8 packages, 1,719 files, 6,837 KiB (playground 234 / 616 KiB, io 360 / 956 KiB); `manual:check`
   12 pages / 114 examples / 97/97 contract options / 24 specifiers; `docs:crosscheck` 84 of 85 with
   1 skipped over 415 documents.
+
+## 43. Status after round 238
+
+- The reasoning reading now evaluates three more OWL 2 axioms. Named `owl:equivalentClass` merges
+  classes into an equivalence group with a union-find whose root is the smallest code point, so
+  the grouping does not depend on statement order; every member shares the group's ancestors, its
+  inherited properties and its disjointness, and each class lists the other members in
+  `equivalents`. A merge is not reported as a cycle: cycle detection runs on the quotient graph of
+  groups, so only `A subClassOf A` or a group-to-group path back to the same group is `cyclic`.
+- `rdfs:subPropertyOf` is read in the direction OWL 2 RL gives it (`prp-spo1`): using a
+  sub-property entails each declared super-property, so a sub-property tightens rather than widens
+  domain admission. A class inherits a property when the property's own domain and every declared
+  super-property's domain are in the class closure; `superProperties` reports the transitive chain
+  above each property (never the property itself).
+- `owl:disjointWith` is symmetric, de-duplicated and ordered by code point; a class whose closure
+  (itself, its equivalence group and every ancestor) holds both ends of a pair is unsatisfiable and
+  is listed in `contradictions` as `{ class, disjoint: [first, second] }`; a class disjoint with
+  itself reports the same id twice.
+- `ontology-source.ts` maps the three axioms from decoded chunks: named `owl:equivalentClass` and
+  `owl:disjointWith` are written on both subjects because the document holds one record per class,
+  and `rdfs:subPropertyOf` is written on the sub-property. Class expressions,
+  `owl:AllDisjointClasses` lists and blank-node restrictions stay in `ignored`; a class referenced
+  only by `equivalentClass` or `disjointWith` counts as undeclared like a missing parent or domain.
+- `reasoningComponent` reports seven metrics — ontology, classes, properties, links, undeclared,
+  equivalents (unordered pairs counted once) and contradictions — and two badges, `cyclic|closed`
+  and `contradicted|consistent`; `renderReasoningPage` lists each contradiction in red (`X is both A
+  and B`, or `X is disjoint with itself`) and prints `≡` equivalents and `⊑` super-properties beside
+  each class and property.
+- Tests: `reasoning.test.ts` 10→16 tests (equivalence grouping with shared ancestors and inherited
+  properties, quotient-graph cycle detection, sub-property tightening with a four-deep chain,
+  disjoint contradictions including self-disjointness, reversed/duplicate/undeclared references and
+  five refusal messages), `reasoning-view.test.ts` 8→10, `ontology-source.test.ts` 8→9 (the three
+  axioms mapped and reasoned over: 15 triples, nothing ignored, nothing dropped),
+  `qa-reasoning-routes.test.ts` 14→15 (an ontology upload shows `≡`, `⊑`, a contradiction line and
+  the `contradicted` badge, with no script tag) and `server.test.ts` carries the two new fields;
+  `reasoning.ts` is at 100% statement, branch, function and line coverage. The package is 945 tests
+  in 84 files (+10 tests, same file count), 13,048 in 718 files across the workspace.
+- Gates: export census 3,902 exports / 2,336 with a non-test caller / 1,566 orphans in 36 groups —
+  `ReasoningContradiction` is a new read export and `ReasoningClass` gained a caller in
+  `reasoning-view.ts`, so the `playground-surface` group falls from 211 to 210 declaration sites and
+  no orphan is added. Release-candidate evidence re-emitted and matching (8 packages, 31 gates,
+  publishable; `cortex-playground` 234 files / 2,730,925 B / `9078448a44fe8f…`; `cortex-io`
+  unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`). `guard:entry` crossed its recorded
+  budget (65 files, 742,123 B = 724.7 KiB against the 715 KiB recorded in round 233), re-derived by
+  the same 1.08 rule to 782 KiB. A second full-suite run then failed the corpus read census with
+  `stored` 1800.91 ms against `assemble` 1801.62 ms: process CPU time had removed the host
+  contention, but the two arms still started their samples on different heaps (the stored arm
+  allocates the whole transcript before the answer), so the collector's work landed unevenly.
+  `tools/corpus-read-census.mjs` now runs a full collection before every timed sample and samples
+  the decomposition pair five times instead of three; `test_corpus_read_census.py` passes in 110 s.
+  Full gate: `pnpm check` exit 0 (13m28s); 13,048 tests in 718 files (core 2,962/124,
+  io 1,123/77, ai 529/30, memory 2,629/189, eval 4,652/198, storage 195/15, playground 945/84,
+  otel 13/1); tools pytest 4,948 passed / 54 skipped / 331 subtests; `coverage:gate` 534 files on
+  4 dimensions, 31 exempt, 0 ratcheted (playground 75 files at 99.79/99.45/99.66/99.87);
+  `guard:bundle` every bundle `+0`; `guard:install` 8 packages, 1,719 files, 6,847 KiB
+  (playground 234 / 626 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples /
+  97/97 contract options / 24 specifiers; `corpus:census` read 323.38 ms / assemble 1926.15 ms /
+  stored 2310.24 ms / ratio 0.17x; `docs:crosscheck` 84 of 85 with 1 skipped over 415 documents.
+  SOTA position unchanged (`S1` 94.55%
+  vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400,
+  DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).

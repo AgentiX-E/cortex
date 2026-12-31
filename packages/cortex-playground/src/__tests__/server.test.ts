@@ -952,11 +952,12 @@ describe('ontology reasoning route', () => {
     const body = (await response.json()) as { reasoning: OntologyReasoning };
     expect(body.reasoning.id).toBe('shop');
     expect(body.reasoning.classes).toEqual([
-      { id: 'Agent', ancestors: [], inherited: ['name'] },
-      { id: 'Customer', ancestors: ['Agent'], inherited: ['name'] },
+      { id: 'Agent', ancestors: [], inherited: ['name'], equivalents: [] },
+      { id: 'Customer', ancestors: ['Agent'], inherited: ['name'], equivalents: [] },
     ]);
     expect(body.reasoning.links).toBe(1);
     expect(body.reasoning.cyclic).toEqual([]);
+    expect(body.reasoning.contradictions).toEqual([]);
   });
 
   it('refuses a malformed reasoning request by name', async () => {
