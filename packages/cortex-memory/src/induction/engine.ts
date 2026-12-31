@@ -16,8 +16,15 @@
  *   - **No second retriever.** Nodes live in `InductionGraph`, never in the typed
  *     retrieval edge set that `expandTyped` walks.
  */
+import type { CortexSpan, CortexTelemetry } from '@agentix-e/cortex-core/observability';
 import { InductionGraph, type InductionNode } from './graph.js';
 import { clusterTwoStage, dualSpaceCollisions, type CollisionCandidate } from './clusters.js';
+import {
+  createMemoryObserver,
+  errorTypeOf,
+  MEMORY_SIGNALS,
+  type MemoryObserver,
+} from '../observe.js';
 
 /** One fact offered to the nightly engine. */
 export type InductionFact = {
@@ -44,6 +51,8 @@ export type NightlyInductionOptions = {
   readonly behavioralThreshold?: number;
   /** Semantic dissimilarity threshold. Default 0.40. */
   readonly semanticThreshold?: number;
+  /** Structured observation; absent means the shared no-op and no span allocation. */
+  readonly telemetry?: CortexTelemetry;
 };
 
 /** Input to one nightly run. */
@@ -109,6 +118,7 @@ function validateFacts(facts: readonly InductionFact[]): void {
 /** Nightly System 2 engine. */
 export class NightlyInduction {
   readonly #graph: InductionGraph;
+  readonly #observer: MemoryObserver;
   readonly #epsilon1: number;
   readonly #epsilon2: number;
   readonly #minSamples: number;
@@ -120,6 +130,7 @@ export class NightlyInduction {
 
   constructor(options: NightlyInductionOptions = {}) {
     this.#graph = options.graph ?? new InductionGraph();
+    this.#observer = createMemoryObserver(options.telemetry);
     this.#epsilon1 = options.epsilon1 === undefined ? 0.35 : options.epsilon1;
     this.#epsilon2 = options.epsilon2 === undefined ? 0.25 : options.epsilon2;
     const minSamples = options.minSamples === undefined ? 3 : options.minSamples;
@@ -162,6 +173,26 @@ export class NightlyInduction {
 
   /** One nightly pass over `facts` at injected time `now`. */
   run(input: InductionRunInput): InductionCensus {
+    const span = this.#observer.span(MEMORY_SIGNALS.consolidateSpan, {
+      'cortex.items.in': input.facts.length,
+    });
+    try {
+      const result = this.#runObserved(input, span);
+      span.setAttribute('cortex.outcome', 'ok');
+      span.setStatus('ok');
+      return result;
+    } catch (error) {
+      span.setAttribute('cortex.outcome', 'error');
+      span.setAttribute('error.type', errorTypeOf(error));
+      span.setStatus('error', 'consolidate-failed');
+      throw error;
+    } finally {
+      span.end();
+    }
+  }
+
+  /** The body of {@link run}, below the `cortex.memory.consolidate` span. */
+  #runObserved(input: InductionRunInput, span: CortexSpan): InductionCensus {
     if (!Number.isFinite(input.now)) {
       throw new Error('induction: now must be a finite epoch millisecond');
     }
@@ -172,11 +203,18 @@ export class NightlyInduction {
     this.#runs += 1;
     this.#lastRunAt = now;
     this.#collisions = 0;
+    span.setAttribute('cortex.items.out', active.length);
+    span.setAttribute('cortex.removed', input.facts.length - active.length);
+    span.setAttribute('cortex.merged', 0);
     if (active.length === 0) return this.census();
 
     const clustered = clusterTwoStage(
       active.map((fact) => ({ id: fact.id, vector: fact.vector })),
       { epsilon1: this.#epsilon1, epsilon2: this.#epsilon2, minSamples: this.#minSamples },
+    );
+    span.setAttribute(
+      'cortex.merged',
+      clustered.clusters.reduce((total, cluster) => total + cluster.members.length - 1, 0),
     );
     const byId = new Map(active.map((fact) => [fact.id, fact]));
     const schemaFacts: {

@@ -1596,10 +1596,34 @@ export class CortexMemory implements SessionAwareMemorySystem {
       text: turn.text,
       at: turn.at,
     }));
-    const scoped = applyScope(candidates, options.scope, {
-      ...(options.policy === undefined ? {} : { policy: options.policy }),
-      ...(options.visibilityOf === undefined ? {} : { visibilityOf: options.visibilityOf }),
-    });
+    const filterSpan = this.#observer.span(
+      MEMORY_SIGNALS.retrieveFilterSpan,
+      {
+        'cortex.candidates.in': candidates.length,
+        'cortex.visibility.scope': options.scope === undefined ? 'absent' : 'provided',
+        'cortex.visibility.policy': options.policy === undefined ? 'none' : 'port',
+      },
+      scope,
+      span.context,
+    );
+    let scoped: ReturnType<typeof applyScope>;
+    try {
+      scoped = applyScope(candidates, options.scope, {
+        ...(options.policy === undefined ? {} : { policy: options.policy }),
+        ...(options.visibilityOf === undefined ? {} : { visibilityOf: options.visibilityOf }),
+      });
+      filterSpan.setAttribute('cortex.candidates.out', scoped.ok ? scoped.admitted.length : 0);
+      filterSpan.setAttribute('cortex.outcome', scoped.ok ? 'ok' : scoped.refusal);
+      if (scoped.ok) filterSpan.setStatus('ok');
+      else filterSpan.setStatus('error', scoped.refusal);
+    } catch (error) {
+      filterSpan.setAttribute('cortex.outcome', 'error');
+      filterSpan.setAttribute('error.type', errorTypeOf(error));
+      filterSpan.setStatus('error', 'filter-failed');
+      throw error;
+    } finally {
+      filterSpan.end();
+    }
     if (!scoped.ok) {
       this.#observer.validation('scope', scoped.refusal, scope);
       span.setStatus('error', scoped.refusal);
@@ -1613,29 +1637,45 @@ export class CortexMemory implements SessionAwareMemorySystem {
         census: { candidates: candidates.length, admitted: 0, delivered: 0 },
       };
     }
-    const ranked = scoped.admitted
-      .map((row) => ({ row, score: lexicalRelevance(question, row.text) }))
-      .sort((left, right) => right.score - left.score);
-    const limited = options.k === undefined ? ranked : ranked.slice(0, options.k);
-    const items: EnvelopeEvidence[] = limited.map(({ row, score }) => ({
-      id: row.id,
-      sessionId: row.sessionId,
-      ordinal: row.ordinal,
-      text: row.text,
-      score,
-      asOf: row.at,
-    }));
-    const census: RetrievalCensus = {
-      candidates: candidates.length,
-      admitted: scoped.admitted.length,
-      delivered: items.length,
-    };
-    this.#observer.retrieval(route, census, scope);
-    span.setAttribute('cortex.retrieval.candidates', census.candidates);
-    span.setAttribute('cortex.retrieval.admitted', census.admitted);
-    span.setAttribute('cortex.retrieval.delivered', census.delivered);
-    span.setStatus('ok');
-    return { ok: true, route, items, census };
+    const rerankSpan = this.#observer.span(
+      MEMORY_SIGNALS.retrieveRerankSpan,
+      {
+        'cortex.rerank.enabled': true,
+        'cortex.rerank.kind': 'lexical',
+        'cortex.candidates.in': scoped.admitted.length,
+      },
+      scope,
+      span.context,
+    );
+    try {
+      const ranked = scoped.admitted
+        .map((row) => ({ row, score: lexicalRelevance(question, row.text) }))
+        .sort((left, right) => right.score - left.score);
+      const limited = options.k === undefined ? ranked : ranked.slice(0, options.k);
+      rerankSpan.setAttribute('cortex.candidates.out', limited.length);
+      rerankSpan.setStatus('ok');
+      const items: EnvelopeEvidence[] = limited.map(({ row, score }) => ({
+        id: row.id,
+        sessionId: row.sessionId,
+        ordinal: row.ordinal,
+        text: row.text,
+        score,
+        asOf: row.at,
+      }));
+      const census: RetrievalCensus = {
+        candidates: candidates.length,
+        admitted: scoped.admitted.length,
+        delivered: items.length,
+      };
+      this.#observer.retrieval(route, census, scope);
+      span.setAttribute('cortex.retrieval.candidates', census.candidates);
+      span.setAttribute('cortex.retrieval.admitted', census.admitted);
+      span.setAttribute('cortex.retrieval.delivered', census.delivered);
+      span.setStatus('ok');
+      return { ok: true, route, items, census };
+    } finally {
+      rerankSpan.end();
+    }
   }
 
   /**
@@ -2694,7 +2734,11 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   async answerSessions(question: string, sessions: string[][]): Promise<Answer> {
     this.#enterRoute('multi-session');
-    const admitted = admitSessions(sessions, this.#admissionOptions());
+    const admitted = this.#admitObserved(
+      sessions.reduce((total, session) => total + session.length, 0),
+      (admissionOptions) => admitSessions(sessions, admissionOptions),
+      (kept) => kept.reduce((total, session) => total + session.turns.length, 0),
+    );
 
     if (admitted.length === 0) return this.#declinedEmpty();
 
@@ -3212,14 +3256,72 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * `counts what the session path refused` read `candidates: 0` on its first run and named
    * the missed site, which is why the sink now travels inside the options.
    */
-  #admissionOptions(): AdmissionOptions {
-    return admissionOptionsFrom(this.#now, this.#options.gate, this.#admission);
+  #admissionOptions(parent: CortexSpan): AdmissionOptions {
+    const options = admissionOptionsFrom(this.#now, this.#options.gate, this.#admission);
+    if (this.#observer.enabled) {
+      const threshold = this.#options.gate.threshold;
+      const scope = this.#questionTelemetry;
+      options.onDecision = (value, admitted) => {
+        const span = this.#observer.span(
+          MEMORY_SIGNALS.writeGateSpan,
+          {
+            'cortex.decision': admitted ? 'admitted' : 'rejected',
+            'cortex.value': value,
+            'cortex.threshold': threshold,
+          },
+          scope,
+          parent.context,
+        );
+        span.setStatus('ok');
+        span.end();
+      };
+    }
+    return options;
+  }
+
+  /**
+   * One admission observation: a `cortex.memory.admit` span over the call and, when telemetry is
+   * live, one `cortex.memory.write.gate` child span per candidate decision.
+   *
+   * The span is parented to the admission's own `CortexSpan` context rather than to a question
+   * span because the flat and session paths enter admission at different depths; the counts are
+   * read from the result the caller receives, so the span cannot describe a different set.
+   */
+  #admitObserved<T>(
+    inputTurns: number,
+    run: (options: AdmissionOptions) => T,
+    admittedCount: (result: T) => number,
+  ): T {
+    const span = this.#observer.span(
+      MEMORY_SIGNALS.admitSpan,
+      { 'cortex.turns': inputTurns },
+      this.#questionTelemetry,
+    );
+    try {
+      const result = run(this.#admissionOptions(span));
+      const admitted = admittedCount(result);
+      span.setAttribute('cortex.admitted', admitted);
+      span.setAttribute('cortex.rejected', inputTurns - admitted);
+      span.setAttribute(
+        'cortex.reason',
+        inputTurns === 0 ? 'empty' : admitted === 0 ? 'write-gate' : 'ok',
+      );
+      span.setStatus('ok');
+      return result;
+    } catch (error) {
+      span.setAttribute('cortex.outcome', 'error');
+      span.setAttribute('error.type', errorTypeOf(error));
+      span.setStatus('error', 'admit-failed');
+      throw error;
+    } finally {
+      span.end();
+    }
   }
 
   /** Admit a flat context, or the flattened sessions when the caller supplied them. */
   #admit(context: string[], sessions?: string[][]): AdmittedTurn[] {
-    const admissionOptions = this.#admissionOptions();
     if (sessions !== undefined && sessions.length > 0) {
+      const inputTurns = sessions.reduce((total, session) => total + session.length, 0);
       // Sessions are admitted independently, then flattened, because the flat
       // paths receive no boundary information to present.
       //
@@ -3235,12 +3337,21 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // Ranking is by session, so it must happen on `AdmittedSession[]` and not on
       // the flattened turns; flattening first would lose the boundaries and make
       // "admit a session whole" unexpressible.
-      return selectSessionBudget(
-        admitSessions(sessions, admissionOptions),
-        this.#options.gate.sessionBudget,
-      ).flatMap((session) => session.turns);
+      return this.#admitObserved(
+        inputTurns,
+        (admissionOptions) =>
+          selectSessionBudget(
+            admitSessions(sessions, admissionOptions),
+            this.#options.gate.sessionBudget,
+          ).flatMap((session) => session.turns),
+        (turns) => turns.length,
+      );
     }
-    return admitTurns(context, admissionOptions);
+    return this.#admitObserved(
+      context.length,
+      (admissionOptions) => admitTurns(context, admissionOptions),
+      (turns) => turns.length,
+    );
   }
 
   /** Admit a flat context and render it as one block. */
@@ -4162,9 +4273,27 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * twice -- and it would overstate exactly the route that was already correct.
    */
   async #consult(prompt: string, route: TurnCapRoute, question: string): Promise<Answer> {
-    const asked =
-      this.#options.citations === true ? `${prompt}\n\n${CITATION_INSTRUCTION}` : prompt;
-    const augmented = await this.#withAugmentation(asked, route, question);
+    const buildSpan = this.#observer.span(
+      MEMORY_SIGNALS.promptBuildSpan,
+      { 'cortex.route': route },
+      this.#questionTelemetry,
+    );
+    let augmented: string;
+    try {
+      const asked =
+        this.#options.citations === true ? `${prompt}\n\n${CITATION_INSTRUCTION}` : prompt;
+      augmented = await this.#withAugmentation(asked, route, question);
+      buildSpan.setAttribute('cortex.prompt.chars', augmented.length);
+      // Every route records its delivered evidence before it reaches the reader, so the slot holds
+      // an array here by construction; the public accessor still reports `null` before any question.
+      const evidence = this.#lastRetrievedContext as readonly string[];
+      buildSpan.setAttribute('cortex.evidence.count', evidence.length);
+      buildSpan.setAttribute('cortex.stable.chars', this.#augmentation?.block.length ?? 0);
+      buildSpan.setAttribute('cortex.augment.providers', this.#augmentationReadings().length);
+      buildSpan.setStatus('ok');
+    } finally {
+      buildSpan.end();
+    }
     const raw = await this.#completeReader(augmented, route);
     // Retained before the parse, not after: `parseAnswer` returns the summary
     // and the text it summarised is gone by then. See `#lastRawOutput`.

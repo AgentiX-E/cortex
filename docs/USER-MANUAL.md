@@ -673,7 +673,11 @@ Three fields are required and each is required for a reason:
 or log is produced and no augmenter runs. The core contract has no runtime dependency; a host names a
 sink through `createCortexTelemetry` from `@agentix-e/cortex-core/observability`, or borrows
 `createOtelTelemetry` from `@agentix-e/cortex-otel` to map onto an existing OpenTelemetry SDK.
-Per-call dimensions travel on the `telemetry` option of `retrieve` / `answerEnvelope`.
+Per-call dimensions travel on the `telemetry` option of `retrieve` / `answerEnvelope`. The memory
+pipeline emits `cortex.memory.retrieve` with `retrieve.filter` / `retrieve.rerank` children,
+`cortex.memory.answer`, `prompt.build`, `admit` with per-decision `write.gate` children, `remember`,
+`disclosure` and the nightly `consolidate` span; each carries only counts, closed outcomes and error
+class names, never turn text.
 
 ```ts
 import type { LLM } from '@agentix-e/cortex-core';
@@ -795,6 +799,8 @@ The co-evolution loop composes the real core credit chain (`eligibilityTrace`, `
 credit propagation. The nightly induction engine runs deterministic two-stage clustering, writes
 schemas, intentions and cross-domain core schemas into an independent graph, and never adds a
 second retriever: `expandTyped` still refuses `supersedes` edges and still traverses `causes` edges.
+Passing `telemetry` in `NightlyInductionOptions` records one `cortex.memory.consolidate` span per pass
+with `cortex.items.in/out`, `cortex.removed` and `cortex.merged`; absent, the engine allocates no span.
 The fixed-slot recurrent archive and stream-consistency check live in the core package as pure
 building blocks (`RecurrentArchive`, `softmaxDistribution`, `kullbackLeibler`,
 `streamConsistency`).

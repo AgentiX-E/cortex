@@ -17,6 +17,7 @@ import {
   type CortexSpan,
   type CortexTelemetry,
   type TelemetryScope,
+  type TraceContext,
 } from '@agentix-e/cortex-core/observability';
 import type { CitationVerdict, RetrievalCensus } from './envelope.js';
 
@@ -25,7 +26,14 @@ export type MemoryValidationSurface = 'scope' | 'citation' | 'reply' | 'learning
 
 export type MemoryObserver = {
   readonly telemetry: CortexTelemetry;
-  span(name: string, attributes: CortexAttributes, scope?: TelemetryScope): CortexSpan;
+  /** False when backed by the shared no-op, so hot loops can skip per-item span allocation. */
+  readonly enabled: boolean;
+  span(
+    name: string,
+    attributes: CortexAttributes,
+    scope?: TelemetryScope,
+    parent?: TraceContext,
+  ): CortexSpan;
   metric(
     name: string,
     instrument: 'counter' | 'histogram' | 'gauge',
@@ -57,12 +65,18 @@ export function errorTypeOf(error: unknown): string {
 /** Builds an emitter bound to one telemetry instance (or the shared no-op). */
 export function createMemoryObserver(telemetry: CortexTelemetry | undefined): MemoryObserver {
   const bound: CortexTelemetry = telemetry ?? NOOP_TELEMETRY;
-  const span = (name: string, attributes: CortexAttributes, scope?: TelemetryScope): CortexSpan => {
+  const span = (
+    name: string,
+    attributes: CortexAttributes,
+    scope?: TelemetryScope,
+    parent?: TraceContext,
+  ): CortexSpan => {
     return bound.startSpan({
       name,
       kind: 'internal',
       attributes,
       ...(scope === undefined ? {} : { scope }),
+      ...(parent === undefined ? {} : { parent }),
     });
   };
   const metric: MemoryObserver['metric'] = (
@@ -92,6 +106,7 @@ export function createMemoryObserver(telemetry: CortexTelemetry | undefined): Me
   };
   return {
     telemetry: bound,
+    enabled: bound !== NOOP_TELEMETRY,
     span,
     metric,
     log,
@@ -170,6 +185,12 @@ export function createMemoryObserver(telemetry: CortexTelemetry | undefined): Me
 export const MEMORY_SIGNALS: Readonly<{
   answerSpan: string;
   retrieveSpan: string;
+  retrieveFilterSpan: string;
+  retrieveRerankSpan: string;
+  promptBuildSpan: string;
+  admitSpan: string;
+  writeGateSpan: string;
+  consolidateSpan: string;
   rememberSpan: string;
   disclosureSpan: string;
   writesMetric: string;
@@ -180,6 +201,12 @@ export const MEMORY_SIGNALS: Readonly<{
 }> = Object.freeze({
   answerSpan: 'cortex.memory.answer',
   retrieveSpan: 'cortex.memory.retrieve',
+  retrieveFilterSpan: 'cortex.memory.retrieve.filter',
+  retrieveRerankSpan: 'cortex.memory.retrieve.rerank',
+  promptBuildSpan: 'cortex.memory.prompt.build',
+  admitSpan: 'cortex.memory.admit',
+  writeGateSpan: 'cortex.memory.write.gate',
+  consolidateSpan: 'cortex.memory.consolidate',
   rememberSpan: 'cortex.memory.remember',
   disclosureSpan: 'cortex.memory.disclosure',
   writesMetric: 'cortex.memory.writes',

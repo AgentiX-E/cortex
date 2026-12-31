@@ -57,6 +57,25 @@ describe('createMemoryObserver', () => {
     expect(spans[1]?.attributes['tenant.id']).toBe('acme');
   });
 
+  it('reports whether a live telemetry is attached and links a child span to its parent', () => {
+    const { spans, telemetry } = harness();
+    expect(createMemoryObserver(undefined).enabled).toBe(false);
+    const observer = createMemoryObserver(telemetry);
+    expect(observer.enabled).toBe(true);
+    const parent = observer.span(MEMORY_SIGNALS.retrieveSpan, { 'cortex.route': 'flat' });
+    const child = observer.span(
+      MEMORY_SIGNALS.retrieveFilterSpan,
+      { 'cortex.candidates.in': 3 },
+      { attributes: { 'tenant.id': 'acme' } },
+      parent.context,
+    );
+    parent.end();
+    child.end();
+    expect(spans[1]?.parentSpanId).toBe(spans[0]?.context.spanId);
+    expect(spans[1]?.context.traceId).toBe(spans[0]?.context.traceId);
+    expect(spans[1]?.attributes['tenant.id']).toBe('acme');
+  });
+
   it('emits validation failures as a counter and a warn log for each surface and reason', () => {
     const { metrics, logs, telemetry } = harness();
     const observer = createMemoryObserver(telemetry);

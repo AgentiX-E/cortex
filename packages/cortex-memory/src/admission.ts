@@ -281,6 +281,16 @@ export type AdmissionOptions = {
    * options, and a call site that does not use that function is visible in a diff.
    */
   tally?: AdmissionCensusBuilder;
+  /**
+   * Per-decision observer, called once for every candidate turn with the value the gate computed and
+   * whether it cleared the threshold.
+   *
+   * Kept as a callback rather than a telemetry handle so this module stays a pure kernel: the host
+   * composition layer decides whether the decision becomes a span, and a caller that only wants turns
+   * pays nothing. The census above aggregates; this reports one turn at a time, which is what a trace
+   * needs to explain a single rejection.
+   */
+  onDecision?: (value: number, admitted: boolean) => void;
 };
 
 /**
@@ -456,6 +466,7 @@ function admitInto(turns: readonly string[], options: AdmissionOptions): Admitte
     // Recorded for admitted and refused turns alike, and this is the whole instrument:
     // a census of the admitted set can only ever report values above the threshold.
     tally?.record(decision.value, decision.write);
+    options.onDecision?.(decision.value, decision.write);
     if (decision.write) {
       admitted.push({ ...memory, value: decision.value, ordinal });
     }
