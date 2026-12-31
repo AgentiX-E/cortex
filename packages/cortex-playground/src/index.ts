@@ -85,6 +85,7 @@ export {
   renderValidationPage,
   renderInferencePage,
   renderConsolidatePage,
+  renderConsolidateSchedulePage,
   renderBatchConvertPage,
   renderBatchValidationPage,
   renderGraphEditPage,
@@ -557,12 +558,25 @@ export {
 } from './observability-view.js';
 export type { ObservabilityQuery } from './observability-view.js';
 
-export { consolidationOf, readConsolidation } from './consolidation.js';
+export {
+  consolidationOf,
+  consolidationScheduleOf,
+  isConsolidationSchedule,
+  readConsolidation,
+  readConsolidationSchedule,
+} from './consolidation.js';
 export type {
   ConsolidationEdgeRow,
   ConsolidationMemoryRow,
   ConsolidationReading,
+  ConsolidationScheduleReading,
+  ConsolidationScheduleStepRow,
 } from './consolidation.js';
-export { consolidationComponent } from './consolidation-view.js';
+export { consolidationComponent, consolidationScheduleComponent } from './consolidation-view.js';
 export { MAX_CONSOLIDATION_ROWS, consolidationDiagramOf } from './consolidation-svg.js';
 export type { ConsolidationDiagramView } from './consolidation-svg.js';
+export {
+  MAX_SCHEDULE_STEPS,
+  consolidationScheduleDiagramOf,
+} from './consolidation-schedule-svg.js';
+export type { ConsolidationScheduleDiagramView } from './consolidation-schedule-svg.js';

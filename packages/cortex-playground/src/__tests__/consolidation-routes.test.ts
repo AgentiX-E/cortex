@@ -178,3 +178,88 @@ describe('consolidation routes', () => {
     expect(await response.text()).toContain('consolidate needs a non-blank name query parameter');
   });
 });
+
+const SCHEDULE = JSON.stringify({
+  memories: [
+    { id: 'alpha', stability: 2, difficulty: 5, lastAccessedAt: NOW - 2 * DAY },
+    { id: 'beta', stability: 1, difficulty: 5, lastAccessedAt: NOW - 10 * DAY },
+  ],
+  steps: [
+    {
+      now: NOW,
+      accesses: [{ memoryId: 'alpha', outcome: 'success', at: NOW, coactiveWith: ['beta'] }],
+    },
+    { now: NOW + 2 * DAY, accesses: [{ memoryId: 'beta', outcome: 'success', at: NOW + 2 * DAY }] },
+  ],
+});
+
+describe('consolidation schedule routes', () => {
+  it('runs an uploaded schedule as the HTML survivor page', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([SCHEDULE], { type: 'application/json' }), 'schedule.json');
+    const response = await fetch(`${server.url}/consolidate`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>Memory consolidation schedule</h1>');
+    expect(html).toContain('<p class="pg-file">schedule.json</p>');
+    expect(html).toContain('class="pg-svg"');
+    expect(html).toContain('<h2>Steps</h2><ol class="pg-steps">');
+    expect(html).toContain('step 1 · +0.0d · retained 1 of 2 · forgotten 1');
+    expect(html).toContain('<li class="pg-survivor"><code>alpha</code></li>');
+    expect(html).not.toContain('<script');
+  });
+
+  it('serves a schedule as its own JSON attachment', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([SCHEDULE], { type: 'application/json' }), 'schedule.json');
+    form.set('format', 'json');
+    const response = await fetch(`${server.url}/consolidate`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="consolidate-schedule.json"',
+    );
+    const payload = (await response.json()) as {
+      schedule: { ok: boolean; steps: unknown[]; survivors: string[]; skippedAccesses: number };
+    };
+    expect(payload.schedule.ok).toBe(true);
+    expect(payload.schedule.steps).toHaveLength(2);
+    expect(payload.schedule.survivors).toEqual(['alpha']);
+    expect(payload.schedule.skippedAccesses).toBe(1);
+  });
+
+  it('renders a refused schedule through the same HTML route', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set(
+      'file',
+      new Blob(['{"memories": [], "steps": []}'], { type: 'application/json' }),
+      'empty.json',
+    );
+    const response = await fetch(`${server.url}/consolidate`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('The schedule was refused.');
+    expect(html).toContain('invalid-steps');
+    expect(html).not.toContain('<h2>Steps</h2>');
+  });
+
+  it('answers the JSON API route with a schedule reading', async () => {
+    const server = await serve();
+    const response = await fetch(`${server.url}/api/consolidate?name=schedule.json`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: SCHEDULE,
+    });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      schedule: { ok: boolean; fileName: string; skippedAccesses: number };
+    };
+    expect(payload.schedule.ok).toBe(true);
+    expect(payload.schedule.fileName).toBe('schedule.json');
+    expect(payload.schedule.skippedAccesses).toBe(1);
+  });
+});

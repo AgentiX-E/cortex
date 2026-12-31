@@ -466,7 +466,8 @@ export function renderInferenceFormPage(): string {
 /**
  * Render the memory consolidation form page: one multipart JSON upload that posts to
  * `/consolidate` and lands on the outcome reading (per-memory before/after values, forgotten
- * entries and co-activated edge weights).
+ * entries and co-activated edge weights), or on the schedule reading (survivor curve, steps and
+ * survivors) when the document carries `steps`.
  */
 export function renderConsolidateFormPage(): string {
   const body =
@@ -474,7 +475,9 @@ export function renderConsolidateFormPage(): string {
     '<h1>Memory consolidation</h1>' +
     '<p class="pg-notes">Upload a JSON snapshot of a memory store (now, memories, optional ' +
     "accesses, forgettingThreshold and decay) to run the kernel's FSRS/Hebbian consolidation " +
-    'once and read back what was strengthened, forgotten and decayed; no script runs.</p>' +
+    'once and read back what was strengthened, forgotten and decayed; a snapshot that carries ' +
+    'steps (an array of { now, accesses } batches at non-decreasing times) runs a schedule and ' +
+    'the page draws the survivor curve across its steps; no script runs.</p>' +
     '<section class="pg-panel">' +
     '<form method="post" action="/consolidate" enctype="multipart/form-data">' +
     '<p><label>Snapshot <input type="file" name="file" required></label></p>' +

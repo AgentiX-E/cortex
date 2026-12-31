@@ -129,11 +129,14 @@ import { vocabularyTreeSvg } from './vocabulary-svg.js';
 import { inferenceComponent } from './inference-view.js';
 import type { InferenceApplicationView, InferenceReading, InferenceRuleView } from './inference.js';
 import { consolidationDiagramOf } from './consolidation-svg.js';
-import { consolidationComponent } from './consolidation-view.js';
+import { consolidationScheduleDiagramOf } from './consolidation-schedule-svg.js';
+import { consolidationComponent, consolidationScheduleComponent } from './consolidation-view.js';
 import type {
   ConsolidationEdgeRow,
   ConsolidationMemoryRow,
   ConsolidationReading,
+  ConsolidationScheduleReading,
+  ConsolidationScheduleStepRow,
 } from './consolidation.js';
 import { OPENUI_EXAMPLE, type OpenUiRender } from './openui.js';
 import { xtmMapSvg } from './xtm-svg.js';
@@ -2278,6 +2281,72 @@ export function renderConsolidatePage(reading: ConsolidationReading): string {
     `<h1>Memory consolidation</h1>${file}${view.html}${content}` +
     '</main>';
   return documentOf(`Cortex playground — memory consolidation: ${reading.fileName}`, body);
+}
+
+const CONSOLIDATION_DAY_MS = 86_400_000;
+
+function consolidationStepItem(
+  step: ConsolidationScheduleStepRow,
+  index: number,
+  firstNow: number,
+  memoryCount: number,
+): string {
+  const days = ((step.now - firstNow) / CONSOLIDATION_DAY_MS).toFixed(1);
+  const meta =
+    `<p class="pg-step-meta">step ${String(index + 1)} · +${days}d · ` +
+    `retained ${String(step.retained)} of ${String(memoryCount)} · ` +
+    `forgotten ${String(step.forgotten)} · accesses ${String(step.accessCount)} ` +
+    `(${String(step.skipped)} skipped) · edges removed by decay ${String(step.decayedEdges)}</p>`;
+  const memories =
+    step.memories.length === 0
+      ? ''
+      : `<ol class="pg-memories">${step.memories.map(consolidationMemoryItem).join('')}</ol>`;
+  const edges =
+    step.edges.length === 0
+      ? ''
+      : `<ol class="pg-edges">${step.edges.map(consolidationEdgeItem).join('')}</ol>`;
+  return `<li class="pg-step">${meta}${memories}${edges}</li>`;
+}
+
+/**
+ * Render one consolidation schedule reading to HTML: the summary panel, the survivor-curve diagram,
+ * one block per step (its counts, per-memory rows and co-activated edges) and the survivors. A
+ * refused reading lists its refusals instead; every id and value is source text and is escaped.
+ */
+export function renderConsolidateSchedulePage(reading: ConsolidationScheduleReading): string {
+  const view = renderComponent(consolidationScheduleComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the consolidation schedule view: ${view.refusals
+        .map((refusal) => refusal.path)
+        .join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The schedule was refused.</p>' + refusalList(reading.refusals);
+  } else {
+    const diagram = figureOf(consolidationScheduleDiagramOf(reading));
+    const firstNow = (reading.steps[0] as ConsolidationScheduleStepRow).now;
+    const steps =
+      '<h2>Steps</h2><ol class="pg-steps">' +
+      reading.steps
+        .map((step, index) => consolidationStepItem(step, index, firstNow, reading.memoryCount))
+        .join('') +
+      '</ol>';
+    const survivors =
+      reading.survivors.length === 0
+        ? '<h2>Survivors</h2><p class="pg-empty">No memory survived the schedule.</p>'
+        : '<h2>Survivors</h2><ol class="pg-survivors">' +
+          `${reading.survivors.map((id) => `<li class="pg-survivor"><code>${escapeHtml(id)}</code></li>`).join('')}</ol>`;
+    content = diagram + steps + survivors;
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>Memory consolidation schedule</h1>${file}${view.html}${content}` +
+    '</main>';
+  return documentOf(`Cortex playground — memory consolidation schedule: ${reading.fileName}`, body);
 }
 
 function chunkFieldList(className: string, fields: readonly ChunkField[]): string {

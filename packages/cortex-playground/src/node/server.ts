@@ -99,6 +99,7 @@ import {
   renderBatchValidationPage,
   renderGraphEditPage,
   renderConsolidatePage,
+  renderConsolidateSchedulePage,
   renderVocabularyPage,
   renderXtmPage,
   renderOpenUiFormPage,
@@ -152,7 +153,11 @@ import { readRuleml } from '../ruleml.js';
 import { readWikitext } from '../wikitext.js';
 import { readDsn } from '../dsn.js';
 import { readInference } from '../inference.js';
-import { readConsolidation } from '../consolidation.js';
+import {
+  isConsolidationSchedule,
+  readConsolidation,
+  readConsolidationSchedule,
+} from '../consolidation.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -1680,8 +1685,22 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/consolidate') {
       const form = await readStudioForm(req);
       const file = requireUploadFile(form);
+      const asJson = form.fields['format'] === 'json';
+      if (isConsolidationSchedule(file.bytes)) {
+        const schedule = readConsolidationSchedule(file.fileName, file.bytes, tenant);
+        if (asJson) {
+          res.writeHead(200, {
+            'content-type': 'application/json; charset=utf-8',
+            'content-disposition': 'attachment; filename="consolidate-schedule.json"',
+          });
+          res.end(JSON.stringify({ schedule }));
+          return;
+        }
+        sendHtml(res, renderConsolidateSchedulePage(schedule));
+        return;
+      }
       const reading = readConsolidation(file.fileName, file.bytes, tenant);
-      if (form.fields['format'] === 'json') {
+      if (asJson) {
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="consolidate.json"',
@@ -2143,6 +2162,10 @@ export function createPlaygroundHandler(
         throw new HttpProblem(400, 'consolidate needs a non-blank name query parameter');
       }
       const bytes = new Uint8Array(await readBody(req));
+      if (isConsolidationSchedule(bytes)) {
+        sendJson(res, 200, { schedule: readConsolidationSchedule(name, bytes, tenant) });
+        return;
+      }
       sendJson(res, 200, { consolidation: readConsolidation(name, bytes, tenant) });
       return;
     }

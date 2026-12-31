@@ -4156,3 +4156,57 @@ question is the portal's floor until the LLM proposer path is wired.
   stored 2177.85 ms / ratio 0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 415 documents.
   SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1`
   5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).
+
+## 45. Status after round 240
+
+- The memory consolidation workbench gains a **schedule arm**: a snapshot carrying `steps` (a
+  non-empty array of `{ now, accesses? }` batches at non-decreasing times) instead of `now` runs
+  the kernel once per step on the same store and graph, so a memory forgotten at one step is
+  absent from every later step. `consolidationScheduleOf` / `readConsolidationSchedule` in
+  `src/consolidation.ts` return each step's `now`, `accessCount`, `applied`, `skipped`, `retained`,
+  `forgotten`, `decayedEdges`, its deduplicated `edges` weighted after that step's decay and the
+  per-memory before/after rows of that step, plus the reading's `survived`, `everForgotten`,
+  `totalAccesses`, `skippedAccesses` and `survivors`. An access naming a memory an earlier step
+  already forgot is skipped by the kernel; the reading reports it as `skipped` instead of hiding
+  it. Validation is the snapshot's field-by-field reader (refactored into private `readMemories`,
+  `readOptions`, `parseJsonObject` and an `at`-path `readAccess` so both arms share one
+  implementation) plus `invalid-steps`, `invalid-step`, `invalid-step-time`,
+  `non-monotonic-step-time` and `invalid-step-accesses`; access details read `steps[i].accesses[j]`.
+  `isConsolidationSchedule(bytes)` tells the uploads apart by the presence of a `steps` property
+  only, so a malformed `steps` is refused by name by the schedule reader.
+- `consolidationScheduleComponent` in `src/consolidation-view.ts` is the closed summary tree (ten
+  metrics and the `all retained` / `N forgotten` badge). `src/consolidation-schedule-svg.ts`
+  (`consolidationScheduleDiagramOf`, `MAX_SCHEDULE_STEPS` = 24,
+  `ConsolidationScheduleDiagramView`) draws the survivor curve: one column per step on a track of
+  the initial memory count, a retained bar, a red cap with a `-k` label for the memories that step
+  forgot, a `+Xd` day offset under the column and a per-step `<title>`; at most 24 columns with the
+  caption stating the omission, and empty tracks (no division) for a snapshot without memories.
+  `renderConsolidateSchedulePage` in `src/portal.ts` prints the summary, the figure, one block per
+  step with its meta line, memory rows and edge rows, and the survivor list (or the refusals).
+  `POST /consolidate` sends an upload carrying `steps` to the schedule reading (HTML page, or a
+  `consolidate-schedule.json` attachment with `format=json`) and `POST /api/consolidate?name=`
+  answers `{ schedule }`; the form page notes the schedule upload.
+- Tests: `consolidation.test.ts` 16→23 (two steps evolving one store with a skipped access, explicit
+  threshold and decay off, malformed and non-object documents, structural refusals before entries,
+  every malformed step/access at its own path, byte decoding and the upload sniffer),
+  `consolidation-view.test.ts` 7→13, new `consolidation-schedule-svg.test.ts` 4 tests (columns,
+  caps, truncation, the zero-memory guard) and `consolidation-routes.test.ts` 7→11 (HTML page,
+  JSON attachment, refused schedule, API route). `consolidation.ts`,
+  `consolidation-view.ts` and `consolidation-schedule-svg.ts` are at 100% on all four coverage
+  dimensions. The package is 969 tests in 85 files (+21 tests, +1 file), 13,072 in 719 files across
+  the workspace.
+- Gates: export census 3,912 exports / 2,343 with a non-test caller / 1,569 orphans in 36 groups
+  (`playground-surface` 210→213 declaration sites, three new orphans recorded in the ledger
+  rationale: `consolidationScheduleOf`, `MAX_SCHEDULE_STEPS`, `ConsolidationScheduleDiagramView`;
+  `--check` passes); release-candidate evidence re-emitted and matching (8 packages, 31 gates,
+  publishable; `cortex-playground` 237 files / 2,821,665 B / `04ab540912089a…`; `cortex-io`
+  unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`). Full gate: `pnpm check` exit 0 (13m16s); 13,072 tests in 719 files (core 2,962/124,
+  io 1,123/77, ai 529/30, memory 2,629/189, eval 4,652/198, storage 195/15, playground 969/85,
+  otel 13/1); tools pytest 4,948 passed / 54 skipped / 331 subtests; `coverage:gate` 535 files on
+  4 dimensions, 31 exempt, 0 ratcheted (playground 76 files at 99.78/99.42/99.58/99.85);
+  `guard:bundle` every bundle `+0`; `guard:install` 8 packages, 1,722 files, 6,866 KiB
+  (playground 237 / 645 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples /
+  97/97 contract options / 24 specifiers; `corpus:census` read 347.37 ms / assemble 1946.04 ms /
+  stored 2198.43 ms / ratio 0.18x; `docs:crosscheck` 84 of 85 with 1 skipped over 415 documents.
+  SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1`
+  5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).

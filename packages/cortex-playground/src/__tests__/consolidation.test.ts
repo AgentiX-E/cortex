@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { consolidationOf, readConsolidation } from '../index.js';
+import {
+  consolidationOf,
+  consolidationScheduleOf,
+  isConsolidationSchedule,
+  readConsolidation,
+  readConsolidationSchedule,
+} from '../index.js';
 
 const DAY = 86_400_000;
 const NOW = 1_767_225_600_000;
@@ -381,5 +387,213 @@ describe('readConsolidation over upload bytes', () => {
     expect(() => readConsolidation('store.json', 'text' as unknown as Uint8Array)).toThrow(
       'readConsolidation needs the file bytes as a Uint8Array',
     );
+  });
+});
+
+function scheduleOf(memories: readonly unknown[], steps: readonly unknown[]): string {
+  return JSON.stringify({ memories, steps });
+}
+
+function scheduleReasons(memories: readonly unknown[], steps: unknown): readonly string[] {
+  const reading = consolidationScheduleOf(
+    'schedule.json',
+    JSON.stringify({ memories, steps }),
+    'tenant-a',
+  );
+  if (reading.ok) throw new Error('expected the schedule to be refused');
+  return reading.refusals.map((refusal) => refusal.reason);
+}
+
+describe('consolidate over a schedule of steps', () => {
+  it('evolves one store across steps and accounts skipped accesses', () => {
+    const reading = consolidationScheduleOf(
+      'schedule.json',
+      scheduleOf(
+        [
+          minimalMemory('alpha'),
+          minimalMemory('beta', { stability: 1, lastAccessedAt: NOW - 10 * DAY }),
+        ],
+        [
+          {
+            now: NOW,
+            accesses: [{ memoryId: 'alpha', outcome: 'success', at: NOW, coactiveWith: ['beta'] }],
+          },
+          {
+            now: NOW + 2 * DAY,
+            accesses: [{ memoryId: 'beta', outcome: 'success', at: NOW + 2 * DAY }],
+          },
+        ],
+      ),
+      'tenant-a',
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.tenant).toBe('tenant-a');
+    expect(reading.fileName).toBe('schedule.json');
+    expect(reading.forgettingThreshold).toBeNull();
+    expect(reading.decay).toBe(true);
+    expect(reading.memoryCount).toBe(2);
+    expect(reading.steps).toHaveLength(2);
+    expect(reading.survived).toBe(1);
+    expect(reading.everForgotten).toBe(1);
+    expect(reading.totalAccesses).toBe(2);
+    expect(reading.skippedAccesses).toBe(1);
+    expect(reading.survivors).toEqual(['alpha']);
+
+    const first = reading.steps[0];
+    expect(first?.now).toBe(NOW);
+    expect(first?.accessCount).toBe(1);
+    expect(first?.applied).toBe(1);
+    expect(first?.skipped).toBe(0);
+    expect(first?.retained).toBe(1);
+    expect(first?.forgotten).toBe(1);
+    expect(first?.decayedEdges).toBe(0);
+    expect(first?.edges).toHaveLength(1);
+    expect(first?.edges[0]?.weight).toBeGreaterThan(0);
+    expect(first?.memories.map((row) => row.id)).toEqual(['alpha', 'beta']);
+    expect(first?.memories.find((row) => row.id === 'beta')?.forgotten).toBe(true);
+
+    const second = reading.steps[1];
+    expect(second?.now).toBe(NOW + 2 * DAY);
+    expect(second?.accessCount).toBe(1);
+    expect(second?.applied).toBe(0);
+    expect(second?.skipped).toBe(1);
+    expect(second?.retained).toBe(1);
+    expect(second?.forgotten).toBe(0);
+    expect(second?.edges).toEqual([]);
+    // The plain values typed by the first step are the values read again at the second: the
+    // store carries the kernel's own state from one step to the next.
+    expect(second?.memories.map((row) => row.id)).toEqual(['alpha']);
+    const alpha = second?.memories[0];
+    expect(alpha?.forgotten).toBe(false);
+    expect(alpha?.stabilityBefore).toBe(alpha?.stabilityAfter);
+    expect(alpha?.stabilityBefore).toBe(
+      first?.memories.find((row) => row.id === 'alpha')?.stabilityAfter,
+    );
+    expect(alpha?.retrievabilityAfter).toBeCloseTo(alpha?.retrievabilityBefore ?? 0, 12);
+  });
+
+  it('honours an explicit threshold and decay off across the steps', () => {
+    const reading = consolidationScheduleOf(
+      'schedule.json',
+      JSON.stringify({
+        memories: [
+          minimalMemory('kept', { stability: 5, lastAccessedAt: NOW }),
+          minimalMemory('gone', { stability: 1, lastAccessedAt: NOW - DAY / 2 }),
+        ],
+        forgettingThreshold: 0.7,
+        decay: false,
+        steps: [{ now: NOW }],
+      }),
+      'tenant-a',
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.forgettingThreshold).toBe(0.7);
+    expect(reading.decay).toBe(false);
+    expect(reading.steps).toHaveLength(1);
+    expect(reading.steps[0]?.accessCount).toBe(0);
+    expect(reading.steps[0]?.applied).toBe(0);
+    expect(reading.steps[0]?.forgotten).toBe(1);
+    expect(reading.survivors).toEqual(['kept']);
+    expect(reading.totalAccesses).toBe(0);
+    expect(reading.skippedAccesses).toBe(0);
+  });
+
+  it('refuses malformed documents and a schedule that is not an object', () => {
+    const malformed = consolidationScheduleOf('schedule.json', '{oops', 'tenant-a');
+    expect(malformed.ok).toBe(false);
+    if (malformed.ok) return;
+    expect(malformed.refusals[0]?.reason).toBe('malformed-json');
+
+    const array = consolidationScheduleOf('schedule.json', '[]', 'tenant-a');
+    expect(array.ok).toBe(false);
+    if (array.ok) return;
+    expect(array.refusals[0]?.reason).toBe('not-an-object');
+    expect(array.refusals[0]?.detail).toBe('the schedule must be a JSON object');
+  });
+
+  it('refuses structural problems before reading memories or steps', () => {
+    expect(scheduleReasons([minimalMemory('a')], [])).toEqual(['invalid-steps']);
+    expect(scheduleReasons([minimalMemory('a')], 'one')).toEqual(['invalid-steps']);
+    expect(
+      scheduleReasons([minimalMemory('a', { stability: -1 })], [{ now: NOW }, { now: NOW - 1 }]),
+    ).toEqual(['invalid-memory-field']);
+    const noMemories = consolidationScheduleOf(
+      'schedule.json',
+      JSON.stringify({ steps: [{ now: NOW }], forgettingThreshold: 2, decay: 'yes' }),
+      'tenant-a',
+    );
+    expect(noMemories.ok).toBe(false);
+    if (noMemories.ok) return;
+    expect(noMemories.refusals.map((refusal) => refusal.reason)).toEqual([
+      'invalid-forgetting-threshold',
+      'invalid-decay',
+      'invalid-memories',
+    ]);
+  });
+
+  it('names every malformed step and access at its own path', () => {
+    const memories = [minimalMemory('a')];
+    expect(scheduleReasons(memories, ['first'])).toEqual(['invalid-step']);
+    expect(scheduleReasons(memories, [{ now: 'later' }])).toEqual(['invalid-step-time']);
+    expect(scheduleReasons(memories, [{ now: NOW }, { now: NOW - 1 }])).toEqual([
+      'non-monotonic-step-time',
+    ]);
+    expect(scheduleReasons(memories, [{ now: NOW, accesses: 'one' }])).toEqual([
+      'invalid-step-accesses',
+    ]);
+    const reading = consolidationScheduleOf(
+      'schedule.json',
+      scheduleOf(memories, [
+        { now: NOW, accesses: [{ memoryId: 'ghost', outcome: 'success', at: NOW }] },
+      ]),
+      'tenant-a',
+    );
+    expect(reading.ok).toBe(false);
+    if (reading.ok) return;
+    expect(reading.refusals).toEqual([
+      {
+        reason: 'unknown-memory',
+        detail: 'steps[0].accesses[0].memoryId "ghost" is not a declared memory',
+      },
+    ]);
+    const detail = consolidationScheduleOf(
+      'schedule.json',
+      scheduleOf(memories, [{ now: NOW, accesses: ['first'] }]),
+      'tenant-a',
+    );
+    expect(detail.ok).toBe(false);
+    if (detail.ok) return;
+    expect(detail.refusals[0]?.detail).toBe('steps[0].accesses[0] must be an object');
+  });
+});
+
+describe('readConsolidationSchedule and isConsolidationSchedule', () => {
+  it('decodes UTF-8 bytes, resolves the tenant and refuses bad arguments', () => {
+    const bytes = new TextEncoder().encode(scheduleOf([minimalMemory('alpha')], [{ now: NOW }]));
+    const reading = readConsolidationSchedule('schedule.json', bytes);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.tenant).not.toBe('');
+    expect(reading.fileName).toBe('schedule.json');
+
+    expect(() => readConsolidationSchedule(' ', new Uint8Array())).toThrow(
+      'readConsolidationSchedule needs a non-blank file name',
+    );
+    expect(() =>
+      readConsolidationSchedule('schedule.json', 'text' as unknown as Uint8Array),
+    ).toThrow('readConsolidationSchedule needs the file bytes as a Uint8Array');
+  });
+
+  it('tells a schedule from a snapshot by the steps property alone', () => {
+    const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+    expect(isConsolidationSchedule(encode(scheduleOf([], [{ now: NOW }])))).toBe(true);
+    expect(isConsolidationSchedule(encode(JSON.stringify({ memories: [], steps: 'one' })))).toBe(
+      true,
+    );
+    expect(isConsolidationSchedule(encode(snapshot([minimalMemory('alpha')])))).toBe(false);
+    expect(isConsolidationSchedule(encode('[]'))).toBe(false);
+    expect(isConsolidationSchedule(encode('{oops'))).toBe(false);
   });
 });

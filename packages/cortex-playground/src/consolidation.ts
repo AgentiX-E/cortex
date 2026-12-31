@@ -11,6 +11,19 @@
  * the snapshot, calls it once, and reads the results back off the same store the kernel mutated, so
  * the reading cannot disagree with the arithmetic.
  *
+ * ## Snapshots and schedules
+ *
+ * The same module reads two inputs. A snapshot carries one access batch at one `now`; a schedule
+ * carries `steps`, an ordered list of `{ now, accesses }` batches at non-decreasing times, applied
+ * to the same store and graph one after another. A schedule is what a single batch cannot show: a
+ * memory survives several consolidation passes, its stability and difficulty move step by step,
+ * edges strengthened early decay on later steps, and a memory forgotten at one step is gone for
+ * every later one. The kernel is called once per step on the same store and graph, so every step's
+ * arithmetic is the kernel's, and each step's row is the diff of that step: which memories were
+ * alive before it, what consolidation did to them, and which the step forgot. An access naming a
+ * memory an earlier step already forgot is skipped by the kernel (`strengthened` counts only
+ * applied accesses); the reading reports the gap as `skipped` rather than hiding it.
+ *
  * ## Why the snapshot is validated field by field
  *
  * The upload is untrusted JSON. Each field the kernel reads is checked and named: a malformed
@@ -18,8 +31,10 @@
  * `invalid-forgetting-threshold`, `invalid-decay`, `invalid-memories` or `invalid-accesses`, a bad
  * memory entry as `invalid-memory` / `invalid-memory-field`, a repeated id as `duplicate-memory-id`,
  * a bad access as `invalid-access` / `invalid-access-field`, and an access or co-activation naming
- * an undeclared memory as `unknown-memory` / `unknown-coactive-memory`. Validation is staged: a
- * snapshot with a structural refusal is not run, and an entry-level refusal stops before the
+ * an undeclared memory as `unknown-memory` / `unknown-coactive-memory`. A schedule adds
+ * `invalid-steps`, `invalid-step`, `invalid-step-time`, `non-monotonic-step-time` and
+ * `invalid-step-accesses`, and its access paths read `steps[i].accesses[j]`. Validation is staged:
+ * a snapshot with a structural refusal is not run, and an entry-level refusal stops before the
  * accesses are read, so one broken field never produces a cascade of unrelated complaints.
  *
  * ## Optional fields and defaults
@@ -67,6 +82,13 @@ export type ConsolidationEdgeRow = {
   readonly weight: number;
 };
 
+/** The half both readings share when validation stops them: the file name and named refusals. */
+type RefusedReading = {
+  readonly ok: false;
+  readonly fileName: string;
+  readonly refusals: readonly UploadRefusal[];
+};
+
 /** One consolidation reading: the outcome of the batch, or the refusals that stopped it. */
 export type ConsolidationReading =
   | {
@@ -86,11 +108,46 @@ export type ConsolidationReading =
       readonly edges: readonly ConsolidationEdgeRow[];
       readonly memories: readonly ConsolidationMemoryRow[];
     }
+  | RefusedReading;
+
+/**
+ * One step of a consolidation schedule: the batch consolidated at `now`, and what that pass did
+ * to the store the previous steps left behind. `applied` is the number of accesses the kernel
+ * strengthened; `skipped` is the rest — accesses naming a memory an earlier step already forgot.
+ */
+export type ConsolidationScheduleStepRow = {
+  readonly now: number;
+  readonly accessCount: number;
+  readonly applied: number;
+  readonly skipped: number;
+  readonly retained: number;
+  readonly forgotten: number;
+  readonly decayedEdges: number;
+  /** Co-activated pairs declared in this step, weighted after this step's decay pass. */
+  readonly edges: readonly ConsolidationEdgeRow[];
+  /** One row per memory alive before this step, with the step's before and after values. */
+  readonly memories: readonly ConsolidationMemoryRow[];
+};
+
+/** One consolidation schedule reading: every step's outcome, or the refusals that stopped it. */
+export type ConsolidationScheduleReading =
   | {
-      readonly ok: false;
+      readonly ok: true;
+      readonly tenant: string;
       readonly fileName: string;
-      readonly refusals: readonly UploadRefusal[];
-    };
+      /** The threshold applied, or `null` for the kernel's default. */
+      readonly forgettingThreshold: number | null;
+      readonly decay: boolean;
+      readonly memoryCount: number;
+      readonly totalAccesses: number;
+      readonly skippedAccesses: number;
+      readonly survived: number;
+      readonly everForgotten: number;
+      readonly steps: readonly ConsolidationScheduleStepRow[];
+      /** Ids of the memories still stored after the last step, in snapshot order. */
+      readonly survivors: readonly string[];
+    }
+  | RefusedReading;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -100,8 +157,166 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function refused(fileName: string, refusals: readonly UploadRefusal[]): ConsolidationReading {
+function refused(fileName: string, refusals: readonly UploadRefusal[]): RefusedReading {
   return { ok: false, fileName, refusals };
+}
+
+/** A decoded JSON object, or the refusal that stopped the read. */
+type ParsedObject =
+  { readonly raw: Record<string, unknown> } | { readonly refusal: RefusedReading };
+
+/**
+ * Decode the upload as one JSON object. Malformed JSON keeps the parser's message in the detail;
+ * a top-level array, string or number is refused as `not-an-object` naming the document.
+ */
+function parseJsonObject(fileName: string, text: string, noun: string): ParsedObject {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error: unknown) {
+    return {
+      refusal: refused(fileName, [{ reason: 'malformed-json', detail: (error as Error).message }]),
+    };
+  }
+  if (!isRecord(raw)) {
+    return {
+      refusal: refused(fileName, [
+        { reason: 'not-an-object', detail: `the ${noun} must be a JSON object` },
+      ]),
+    };
+  }
+  return { raw };
+}
+
+/** The optional consolidation options both readers accept: a threshold in `[0, 1]` and a decay flag. */
+function readOptions(
+  raw: Record<string, unknown>,
+  refusals: UploadRefusal[],
+): { readonly forgettingThreshold: number | undefined; readonly decay: boolean | undefined } {
+  const thresholdRaw = raw['forgettingThreshold'];
+  let forgettingThreshold: number | undefined;
+  if (thresholdRaw !== undefined) {
+    if (isFiniteNumber(thresholdRaw) && thresholdRaw >= 0 && thresholdRaw <= 1) {
+      forgettingThreshold = thresholdRaw;
+    } else {
+      refusals.push({
+        reason: 'invalid-forgetting-threshold',
+        detail: 'forgettingThreshold must be a number in [0, 1]',
+      });
+    }
+  }
+  const decayRaw = raw['decay'];
+  let decay: boolean | undefined;
+  if (decayRaw !== undefined) {
+    if (typeof decayRaw === 'boolean') decay = decayRaw;
+    else refusals.push({ reason: 'invalid-decay', detail: 'decay must be a boolean' });
+  }
+  return { forgettingThreshold, decay };
+}
+
+/**
+ * Read the memory entries of a snapshot: one named refusal per bad field, one for a repeated id,
+ * and the declared id set the access reader checks against.
+ */
+function readMemories(
+  raw: readonly unknown[],
+  refusals: UploadRefusal[],
+): { readonly memories: MemoryValue[]; readonly known: Map<string, MemoryValue> } {
+  const memories: MemoryValue[] = [];
+  const known = new Map<string, MemoryValue>();
+  raw.forEach((entry, index) => {
+    const memory = readMemory(entry, index, refusals);
+    if (memory === undefined) return;
+    if (known.has(memory.id)) {
+      refusals.push({
+        reason: 'duplicate-memory-id',
+        detail: `memories[${String(index)}].id repeats "${memory.id}"`,
+      });
+      return;
+    }
+    known.set(memory.id, memory);
+    memories.push(memory);
+  });
+  return { memories, known };
+}
+
+/** The store's memories as they stand at `now`, read before the kernel mutates them. */
+type PriorState = {
+  readonly id: string;
+  readonly stability: number;
+  readonly difficulty: number;
+  readonly lastAccessedAt: number;
+  readonly retrievability: number;
+};
+
+function priorStates(store: ReadonlyMap<string, MemoryValue>, now: number): PriorState[] {
+  return [...store.values()].map((memory) => ({
+    id: memory.id,
+    stability: memory.stability,
+    difficulty: memory.difficulty,
+    lastAccessedAt: memory.lastAccessedAt,
+    retrievability: retrievability(now - memory.lastAccessedAt, memory.stability),
+  }));
+}
+
+/** Pair each pre-consolidation state with the store's state after it at `now`. */
+function rowsOf(
+  before: readonly PriorState[],
+  store: ReadonlyMap<string, MemoryValue>,
+  now: number,
+): ConsolidationMemoryRow[] {
+  return before.map((prior) => {
+    const after = store.get(prior.id);
+    if (after === undefined) {
+      return {
+        id: prior.id,
+        stabilityBefore: prior.stability,
+        difficultyBefore: prior.difficulty,
+        lastAccessedBefore: prior.lastAccessedAt,
+        retrievabilityBefore: prior.retrievability,
+        stabilityAfter: null,
+        difficultyAfter: null,
+        lastAccessedAfter: null,
+        retrievabilityAfter: null,
+        forgotten: true,
+      };
+    }
+    return {
+      id: prior.id,
+      stabilityBefore: prior.stability,
+      difficultyBefore: prior.difficulty,
+      lastAccessedBefore: prior.lastAccessedAt,
+      retrievabilityBefore: prior.retrievability,
+      stabilityAfter: after.stability,
+      difficultyAfter: after.difficulty,
+      lastAccessedAfter: after.lastAccessedAt,
+      retrievabilityAfter: retrievability(now - after.lastAccessedAt, after.stability),
+      forgotten: false,
+    };
+  });
+}
+
+/** One deduplicated row per non-self pair the accesses co-activated, weighted after the decay. */
+function edgesOf(accesses: readonly AccessRecord[], graph: MemoryGraph): ConsolidationEdgeRow[] {
+  const edges: ConsolidationEdgeRow[] = [];
+  const seen = new Set<string>();
+  for (const access of accesses) {
+    for (const other of access.coactiveWith ?? []) {
+      if (other === access.memoryId) continue;
+      const key =
+        access.memoryId < other
+          ? `${access.memoryId}\u0000${other}`
+          : `${other}\u0000${access.memoryId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({
+        a: access.memoryId,
+        b: other,
+        weight: graph.edgeWeight(access.memoryId, other),
+      });
+    }
+  }
+  return edges;
 }
 
 /**
@@ -217,15 +432,16 @@ function readMemory(
 /**
  * Read one access entry: the memory id must name a declared memory, the outcome must be one of
  * the two kernel outcomes and the timestamp must be a finite number; `coactiveWith` is optional
- * and every id it names must be declared too.
+ * and every id it names must be declared too. `at` is the entry's path in the document —
+ * `accesses[i]` for a snapshot and `steps[i].accesses[j]` for a schedule — so a refusal names the
+ * exact place the reader stopped.
  */
 function readAccess(
   entry: unknown,
-  index: number,
+  at: string,
   known: ReadonlySet<string>,
   refusals: UploadRefusal[],
 ): AccessRecord | undefined {
-  const at = `accesses[${String(index)}]`;
   if (!isRecord(entry)) {
     refusals.push({ reason: 'invalid-access', detail: `${at} must be an object` });
     return undefined;
@@ -287,17 +503,9 @@ export function consolidationOf(
   text: string,
   tenant: string,
 ): ConsolidationReading {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (error: unknown) {
-    return refused(fileName, [{ reason: 'malformed-json', detail: (error as Error).message }]);
-  }
-  if (!isRecord(raw)) {
-    return refused(fileName, [
-      { reason: 'not-an-object', detail: 'the snapshot must be a JSON object' },
-    ]);
-  }
+  const parsed = parseJsonObject(fileName, text, 'snapshot');
+  if ('refusal' in parsed) return parsed.refusal;
+  const raw = parsed.raw;
 
   const structural: UploadRefusal[] = [];
   const now = raw['now'];
@@ -307,24 +515,7 @@ export function consolidationOf(
       detail: 'now must be a finite epoch-millisecond number',
     });
   }
-  const thresholdRaw = raw['forgettingThreshold'];
-  let forgettingThreshold: number | undefined;
-  if (thresholdRaw !== undefined) {
-    if (isFiniteNumber(thresholdRaw) && thresholdRaw >= 0 && thresholdRaw <= 1) {
-      forgettingThreshold = thresholdRaw;
-    } else {
-      structural.push({
-        reason: 'invalid-forgetting-threshold',
-        detail: 'forgettingThreshold must be a number in [0, 1]',
-      });
-    }
-  }
-  const decayRaw = raw['decay'];
-  let decay: boolean | undefined;
-  if (decayRaw !== undefined) {
-    if (typeof decayRaw === 'boolean') decay = decayRaw;
-    else structural.push({ reason: 'invalid-decay', detail: 'decay must be a boolean' });
-  }
+  const { forgettingThreshold, decay } = readOptions(raw, structural);
   const memoriesRaw = raw['memories'];
   if (!Array.isArray(memoriesRaw)) {
     structural.push({ reason: 'invalid-memories', detail: 'memories must be an array' });
@@ -335,93 +526,25 @@ export function consolidationOf(
   }
   if (structural.length > 0) return refused(fileName, structural);
 
-  const memories: MemoryValue[] = [];
-  const known = new Map<string, MemoryValue>();
-  (memoriesRaw as readonly unknown[]).forEach((entry, index) => {
-    const memory = readMemory(entry, index, structural);
-    if (memory === undefined) return;
-    if (known.has(memory.id)) {
-      structural.push({
-        reason: 'duplicate-memory-id',
-        detail: `memories[${String(index)}].id repeats "${memory.id}"`,
-      });
-      return;
-    }
-    known.set(memory.id, memory);
-    memories.push(memory);
-  });
+  const { memories, known } = readMemories(memoriesRaw as readonly unknown[], structural);
   if (structural.length > 0) return refused(fileName, structural);
 
   const accesses: AccessRecord[] = [];
+  const knownIds = new Set(known.keys());
   ((accessesRaw ?? []) as readonly unknown[]).forEach((entry, index) => {
-    const access = readAccess(entry, index, new Set(known.keys()), structural);
+    const access = readAccess(entry, `accesses[${String(index)}]`, knownIds, structural);
     if (access !== undefined) accesses.push(access);
   });
   if (structural.length > 0) return refused(fileName, structural);
 
-  const before = memories.map((memory) => ({
-    id: memory.id,
-    stability: memory.stability,
-    difficulty: memory.difficulty,
-    lastAccessedAt: memory.lastAccessedAt,
-    retrievability: retrievability((now as number) - memory.lastAccessedAt, memory.stability),
-  }));
   const store = new Map<string, MemoryValue>(memories.map((memory) => [memory.id, memory]));
   const graph = new MemoryGraph();
+  const before = priorStates(store, now as number);
   const stats = consolidate(store, graph, accesses, {
     now: now as number,
     ...(forgettingThreshold === undefined ? {} : { forgettingThreshold }),
     ...(decay === undefined ? {} : { decay }),
   });
-
-  const rows: ConsolidationMemoryRow[] = before.map((prior) => {
-    const after = store.get(prior.id);
-    if (after === undefined) {
-      return {
-        id: prior.id,
-        stabilityBefore: prior.stability,
-        difficultyBefore: prior.difficulty,
-        lastAccessedBefore: prior.lastAccessedAt,
-        retrievabilityBefore: prior.retrievability,
-        stabilityAfter: null,
-        difficultyAfter: null,
-        lastAccessedAfter: null,
-        retrievabilityAfter: null,
-        forgotten: true,
-      };
-    }
-    return {
-      id: prior.id,
-      stabilityBefore: prior.stability,
-      difficultyBefore: prior.difficulty,
-      lastAccessedBefore: prior.lastAccessedAt,
-      retrievabilityBefore: prior.retrievability,
-      stabilityAfter: after.stability,
-      difficultyAfter: after.difficulty,
-      lastAccessedAfter: after.lastAccessedAt,
-      retrievabilityAfter: retrievability((now as number) - after.lastAccessedAt, after.stability),
-      forgotten: false,
-    };
-  });
-
-  const edges: ConsolidationEdgeRow[] = [];
-  const seen = new Set<string>();
-  for (const access of accesses) {
-    for (const other of access.coactiveWith ?? []) {
-      if (other === access.memoryId) continue;
-      const key =
-        access.memoryId < other
-          ? `${access.memoryId}\u0000${other}`
-          : `${other}\u0000${access.memoryId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      edges.push({
-        a: access.memoryId,
-        b: other,
-        weight: graph.edgeWeight(access.memoryId, other),
-      });
-    }
-  }
 
   return {
     ok: true,
@@ -436,8 +559,8 @@ export function consolidationOf(
     strengthened: stats.strengthened,
     forgotten: stats.forgotten,
     decayedEdges: stats.decayedEdges,
-    edges,
-    memories: rows,
+    edges: edgesOf(accesses, graph),
+    memories: rowsOf(before, store, now as number),
   };
 }
 
@@ -455,4 +578,179 @@ export function readConsolidation(
   }
   const resolvedTenant = portalTenant(tenant);
   return consolidationOf(fileName, new TextDecoder('utf-8').decode(bytes), resolvedTenant);
+}
+
+/** One parsed step of a schedule: the instant it runs at and the accesses it applies. */
+type ScheduleStep = {
+  readonly now: number;
+  readonly accesses: readonly AccessRecord[];
+};
+
+/**
+ * Read the schedule's `steps`: every step is an object with a finite `now`, an optional `accesses`
+ * array and a time that never goes backwards (`non-monotonic-step-time`). Each access is read at
+ * its own path `steps[i].accesses[j]` against the declared memory ids.
+ */
+function readSteps(
+  raw: readonly unknown[],
+  known: ReadonlySet<string>,
+  refusals: UploadRefusal[],
+): ScheduleStep[] {
+  const steps: ScheduleStep[] = [];
+  let previousNow: number | undefined;
+  raw.forEach((entry, index) => {
+    const at = `steps[${String(index)}]`;
+    if (!isRecord(entry)) {
+      refusals.push({ reason: 'invalid-step', detail: `${at} must be an object` });
+      return;
+    }
+    const now = entry['now'];
+    if (!isFiniteNumber(now)) {
+      refusals.push({
+        reason: 'invalid-step-time',
+        detail: `${at}.now must be a finite epoch-millisecond number`,
+      });
+      return;
+    }
+    if (previousNow !== undefined && now < previousNow) {
+      refusals.push({
+        reason: 'non-monotonic-step-time',
+        detail: `${at}.now must not be earlier than the step before it`,
+      });
+    }
+    previousNow = now;
+    const accessesRaw = entry['accesses'];
+    if (accessesRaw !== undefined && !Array.isArray(accessesRaw)) {
+      refusals.push({
+        reason: 'invalid-step-accesses',
+        detail: `${at}.accesses must be an array`,
+      });
+      return;
+    }
+    const accesses: AccessRecord[] = [];
+    ((accessesRaw ?? []) as readonly unknown[]).forEach((accessEntry, accessIndex) => {
+      const access = readAccess(
+        accessEntry,
+        `${at}.accesses[${String(accessIndex)}]`,
+        known,
+        refusals,
+      );
+      if (access !== undefined) accesses.push(access);
+    });
+    steps.push({ now, accesses });
+  });
+  return steps;
+}
+
+/**
+ * Run a schedule of consolidation batches over one snapshot of a memory store and read back every
+ * step. The document is `{ memories, steps, forgettingThreshold?, decay? }`: `memories` is read
+ * exactly as a snapshot's, and `steps` is a non-empty array of `{ now, accesses? }`, each applied
+ * to the same store and graph in order. A schedule has no top-level `now`; each step carries its
+ * own, and the times must not decrease.
+ */
+export function consolidationScheduleOf(
+  fileName: string,
+  text: string,
+  tenant: string,
+): ConsolidationScheduleReading {
+  const parsed = parseJsonObject(fileName, text, 'schedule');
+  if ('refusal' in parsed) return parsed.refusal;
+  const raw = parsed.raw;
+
+  const structural: UploadRefusal[] = [];
+  const { forgettingThreshold, decay } = readOptions(raw, structural);
+  const memoriesRaw = raw['memories'];
+  if (!Array.isArray(memoriesRaw)) {
+    structural.push({ reason: 'invalid-memories', detail: 'memories must be an array' });
+  }
+  const stepsRaw = raw['steps'];
+  if (!Array.isArray(stepsRaw) || stepsRaw.length === 0) {
+    structural.push({
+      reason: 'invalid-steps',
+      detail: 'steps must be a non-empty array of step objects',
+    });
+  }
+  if (structural.length > 0) return refused(fileName, structural);
+
+  const { memories, known } = readMemories(memoriesRaw as readonly unknown[], structural);
+  if (structural.length > 0) return refused(fileName, structural);
+
+  const stepList = readSteps(stepsRaw as readonly unknown[], new Set(known.keys()), structural);
+  if (structural.length > 0) return refused(fileName, structural);
+
+  const store = new Map<string, MemoryValue>(memories.map((memory) => [memory.id, memory]));
+  const graph = new MemoryGraph();
+  const steps: ConsolidationScheduleStepRow[] = [];
+  let totalAccesses = 0;
+  let skippedAccesses = 0;
+  for (const step of stepList) {
+    const before = priorStates(store, step.now);
+    const stats = consolidate(store, graph, step.accesses, {
+      now: step.now,
+      ...(forgettingThreshold === undefined ? {} : { forgettingThreshold }),
+      ...(decay === undefined ? {} : { decay }),
+    });
+    const skipped = step.accesses.length - stats.strengthened;
+    totalAccesses += step.accesses.length;
+    skippedAccesses += skipped;
+    steps.push({
+      now: step.now,
+      accessCount: step.accesses.length,
+      applied: stats.strengthened,
+      skipped,
+      retained: store.size,
+      forgotten: stats.forgotten,
+      decayedEdges: stats.decayedEdges,
+      edges: edgesOf(step.accesses, graph),
+      memories: rowsOf(before, store, step.now),
+    });
+  }
+
+  const survivors = [...store.keys()];
+  return {
+    ok: true,
+    tenant,
+    fileName,
+    forgettingThreshold: forgettingThreshold ?? null,
+    decay: decay ?? true,
+    memoryCount: memories.length,
+    totalAccesses,
+    skippedAccesses,
+    survived: survivors.length,
+    everForgotten: memories.length - survivors.length,
+    steps,
+    survivors,
+  };
+}
+
+/** Decode one uploaded schedule as UTF-8 JSON and run it for the portal's tenant. */
+export function readConsolidationSchedule(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): ConsolidationScheduleReading {
+  if (typeof fileName !== 'string' || fileName.trim() === '') {
+    throw new Error('readConsolidationSchedule needs a non-blank file name');
+  }
+  if (!(bytes instanceof Uint8Array)) {
+    throw new Error('readConsolidationSchedule needs the file bytes as a Uint8Array');
+  }
+  const resolvedTenant = portalTenant(tenant);
+  return consolidationScheduleOf(fileName, new TextDecoder('utf-8').decode(bytes), resolvedTenant);
+}
+
+/**
+ * Whether an upload is a schedule: its JSON is an object that declares a `steps` property, of any
+ * type, so a malformed `steps` reaches the schedule reader and is refused by name there rather
+ * than being read as a snapshot without `now`. Malformed JSON and non-objects answer `false` and
+ * keep the snapshot reader's own `malformed-json` / `not-an-object` refusals.
+ */
+export function isConsolidationSchedule(bytes: Uint8Array): boolean {
+  try {
+    const raw: unknown = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    return isRecord(raw) && 'steps' in raw;
+  } catch {
+    return false;
+  }
 }
