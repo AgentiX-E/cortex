@@ -571,6 +571,22 @@ describe('default host providers', () => {
     expect(firstBody.ask.citations).toEqual(['passage-1']);
     expect(firstBody.ask.history).toHaveLength(2);
 
+    const filtered = await fetch(`${configured.url}/api/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        question: 'Who is Alice?',
+        passages: [
+          { id: 'p-v1', text: 'Alice is named Alice in the first version.', version: 'v1' },
+          { id: 'p-v2', text: 'Alice is named Alice in the second version.', version: 'v2' },
+        ],
+        version: 'v2',
+      }),
+    });
+    expect(filtered.status).toBe(200);
+    const filteredBody = (await filtered.json()) as { ask: { citations: string[] } };
+    expect(filteredBody.ask.citations).toEqual(['p-v2']);
+
     const followUp = await fetch(`${configured.url}/api/ask`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -596,6 +612,8 @@ describe('default host providers', () => {
       { question: 'q', passages: [{}] },
       { question: 'q', passages: [{ id: 'p', text: 't' }], history: 'x' },
       { question: 'q', passages: [{ id: 'p', text: 't' }], history: [{}] },
+      { question: 'q', passages: [{ id: 'p', text: 't' }], version: '' },
+      { question: 'q', passages: [{ id: 'p', text: 't', version: 5 }] },
     ];
     for (const body of badBodies) {
       const response = await fetch(`${configured.url}/api/ask`, {

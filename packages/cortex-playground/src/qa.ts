@@ -33,6 +33,8 @@
 export type Passage = {
   readonly id: string;
   readonly text: string;
+  /** Optional document version label; a version filter selects passages by it. */
+  readonly version?: string;
 };
 
 /** One ranked passage: its score and the question terms it carries. */
@@ -227,4 +229,38 @@ export function askKnowledge(question: string, passages: readonly Passage[]): Qa
     citations: Object.freeze(hits.slice(0, QA_MAX_CITATIONS).map((hit) => hit.id)),
     hits: Object.freeze(hits),
   });
+}
+
+/**
+ * What a version filter did: the label it kept and the passage counts before and after.
+ */
+export type QaVersionFilter = {
+  readonly version: string;
+  readonly offered: number;
+  readonly kept: number;
+};
+
+/**
+ * Keep the passages that declare one document version.
+ *
+ * `askKnowledge` never reads a passage's `version`, so a filtered question is the same engine over
+ * a smaller passage list: the filter runs here once and both the answer and the evidence panel
+ * read the kept list. A passage without a version never matches, because an answer filtered to a
+ * version must not cite a source whose version is unknown; a blank version is a programming error
+ * and throws rather than filtering everything away.
+ */
+export function filterPassagesByVersion(
+  passages: readonly Passage[],
+  version: string,
+): { readonly passages: readonly Passage[]; readonly filter: QaVersionFilter } {
+  const checked = checkPassages(passages);
+  if (typeof version !== 'string' || version.trim() === '') {
+    throw new Error('filterPassagesByVersion needs a non-blank version');
+  }
+  const wanted = version.trim();
+  const kept = checked.filter((passage) => passage.version === wanted);
+  return {
+    passages: kept,
+    filter: { version: wanted, offered: checked.length, kept: kept.length },
+  };
 }

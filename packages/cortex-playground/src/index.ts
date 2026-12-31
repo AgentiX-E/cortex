@@ -162,8 +162,14 @@ export type {
   WebLockManagerLike,
 } from './card-vault.js';
 
-export { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from './qa.js';
-export type { Passage, QaAnswer, QaHit, QaOutcome } from './qa.js';
+export {
+  QA_MAX_CITATIONS,
+  QA_MAX_HITS,
+  QA_MIN_TERM_LENGTH,
+  askKnowledge,
+  filterPassagesByVersion,
+} from './qa.js';
+export type { Passage, QaAnswer, QaHit, QaOutcome, QaVersionFilter } from './qa.js';
 export { qaComponent } from './qa-view.js';
 export { renderOpenUi } from './openui.js';
 export type { OpenUiProblem, OpenUiRender } from './openui.js';

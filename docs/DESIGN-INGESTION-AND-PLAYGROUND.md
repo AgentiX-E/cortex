@@ -4210,3 +4210,51 @@ question is the portal's floor until the LLM proposer path is wired.
   stored 2198.43 ms / ratio 0.18x; `docs:crosscheck` 84 of 85 with 1 skipped over 415 documents.
   SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1`
   5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).
+
+## 46. Status after round 241
+
+- Knowledge questions gain **document-version filtering**. `Passage` carries an optional
+  `version?: string`; `filterPassagesByVersion(passages, version)` in `src/qa.ts` keeps only the
+  passages whose `version` equals the trimmed request, returns `{ passages, filter }` with
+  `QaVersionFilter = { version, offered, kept }`, refuses a blank or non-string version with
+  `filterPassagesByVersion needs a non-blank version`, and checks the passages first so a malformed
+  passage fails with the checker's own message. A passage without a version never matches (the portal
+  does not cite a source whose version is unknown). The filter runs once upstream of `askKnowledge`,
+  so the answer, the citation list and the evidence panel read the same kept list.
+- `renderQaPage(answer, corpus?, passages?, version?)` prints a `Version filter:` line
+  (`N of M passages kept`) between the corpus reading and the question, and shows
+  `No passage carries version …` when the filter kept nothing, in place of the generic no-passage
+  wording. `renderQaFormPage` adds the `version` and `corpus_version` text boxes and documents the
+  `id@version: text` (pasted passage) and `@version: text` (passage file line) spellings; a file line
+  keeps its `file-N` id and carries the version on that line. `POST /qa` applies the form's `version`
+  and stamps every decoded corpus chunk with `corpus_version` before filtering.
+- `POST /api/qa` accepts an optional `version`; with it the response is `{ answer, filter }`, without
+  it the shape stays `{ answer }`. `POST /api/ask` filters the offered passages before the proposer
+  reads them, so a filtered-out passage is neither read nor cited. A blank JSON `version` is 400
+  `version must be a non-blank string`; a passage whose `version` is present but not a non-blank
+  string is 400 `each passage version must be a non-blank string when present`. `index.ts` exports
+  `filterPassagesByVersion` and `QaVersionFilter`.
+- Tests: `qa.test.ts` 9→12, `qa-view.test.ts` 8→9, `qa-reasoning-routes.test.ts` 15→17,
+  `server.test.ts` 35→37 (the `sparql.test.ts` count stays 13 with the `/api/ask` and `badBodies` cases
+  extended). `qa.ts` is at 100% on all four coverage dimensions. The package is 977 tests in 85 files
+  (+8 tests), 13,080 in 719 files across the workspace.
+- Gates: export census 3,914 exports / 2,345 with a non-test caller / 1,569 orphans in 36 groups
+  (`playground-surface` unchanged at 213; both new exports have callers; the baseline was rebuilt with
+  `tools/rebuild-export-census-baseline.py` for the two added exports and the shifted `qa.ts` lines);
+  release-candidate evidence re-emitted and matching (8 packages, 31 gates, publishable;
+  `cortex-playground` 237 files / 2,839,285 B / `5460904698ea…`; `cortex-io` unchanged at 360 files /
+  4,076,654 B / `1c4ecc039bdd…`; `cortex-core` unchanged at 396 / 5,231,451 B / `7bf4edf65cc5c4…`).
+  Full gate: `pnpm check` exit 0 (13m12s); 13,080 tests in 719 files (core 2,962/124, io 1,123/77,
+  ai 529/30, memory 2,629/189, eval 4,652/198, storage 195/15, playground 977/85, otel 13/1); tools
+  pytest 4,948 passed / 54 skipped / 331 subtests; `coverage:gate` 535 files on 4 dimensions, 31
+  exempt, 0 ratcheted (playground 76 files at 99.77/99.42/99.58/99.84); `guard:bundle` every bundle
+  `+0`; `guard:install` 8 packages, 1,722 files, 6,871 KiB (playground 237 / 649 KiB, io 360 / 956
+  KiB); `manual:check` 12 pages / 114 examples / 97/97 contract options / 24 specifiers;
+  `corpus:census` read 306.36 ms / assemble 1985.63 ms / stored 2196.13 ms / ratio 0.15x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents.
+- The single confirmation dispatch for the registered `S1` arm (`PREREGISTRATION-R241-CONFIRM.md`,
+  run `52992665808`, head `e144da4b`, no arm variables, empty departures, `--budget 25`, projection
+  ¥13.23) is in flight; its readback belongs to round 241's follow-up commit and does not change this
+  section's product status. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05%
+  vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost pending the
+  run's published bill (cumulative ¥1,090.109243 before it).

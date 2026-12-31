@@ -506,4 +506,83 @@ ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:stri
     expect(repeated.status).toBe(400);
     expect(((await repeated.json()) as { error: string }).error).toContain('more than one corpus');
   });
+
+  it('offers the version fields and filters pasted and file passages by declared version', async () => {
+    const server = await serve();
+    const form = await (await fetch(`${server.url}/qa`)).text();
+    expect(form).toContain('name="version"');
+    expect(form).toContain('name="corpus_version"');
+    expect(form).toContain('id@version:');
+
+    const pasted = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'what is the quota?'),
+        rawPart(
+          'passages',
+          'spec@v2: The quota is 20.\nspec@v1: The quota is 10.\nUnlabelled note about the quota.',
+        ),
+        rawPart('version', 'v2'),
+      ),
+    );
+    expect(pasted.status).toBe(200);
+    const pastedHtml = await pasted.text();
+    expect(pastedHtml).toContain('<p class="pg-answer">The quota is 20.</p>');
+    expect(pastedHtml).toContain('<p class="pg-citations">Citations: <code>spec</code></p>');
+    expect(pastedHtml).toContain(
+      '<p class="pg-version">Version filter: <code>v2</code> (1 of 3 passages kept)</p>',
+    );
+    expect(pastedHtml).not.toContain('The quota is 10.');
+
+    const uploaded = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'orbit marker'),
+        rawPart(
+          'file',
+          '@r1: Orbit marker in the labelled line.\nOrbit marker unlabelled.\n',
+          'notes.txt',
+        ),
+        rawPart('version', 'r1'),
+      ),
+    );
+    expect(uploaded.status).toBe(200);
+    const fileHtml = await uploaded.text();
+    expect(fileHtml).toContain('<p class="pg-answer">Orbit marker in the labelled line.</p>');
+    expect(fileHtml).toContain('<li class="pg-hit"><code>file-1</code>');
+    expect(fileHtml).toContain('(1 of 2 passages kept)');
+  });
+
+  it('labels corpus chunks with corpus_version and names a filter that kept nothing', async () => {
+    const server = await serve();
+    const corpus =
+      '# Cache\n\nThe cache keeps hot entries.\n\n## Archive\n\nArchive notes run at noon.\n';
+    const labelled = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'what keeps hot entries?'),
+        rawPart('corpus', corpus, 'guide.md'),
+        rawPart('corpus_version', 'r2'),
+        rawPart('version', 'r2'),
+      ),
+    );
+    expect(labelled.status).toBe(200);
+    const labelledHtml = await labelled.text();
+    expect(labelledHtml).toContain('<p class="pg-answer">The cache keeps hot entries.</p>');
+    expect(labelledHtml).toContain('<code>chunk:section-0</code>');
+    expect(labelledHtml).toContain('Version filter: <code>r2</code> (2 of 2 passages kept)');
+
+    const empty = await postRaw(
+      `${server.url}/qa`,
+      rawForm(
+        rawPart('question', 'what keeps hot entries?'),
+        rawPart('passages', 'note: The cache keeps hot entries.'),
+        rawPart('version', 'r3'),
+      ),
+    );
+    expect(empty.status).toBe(200);
+    const emptyHtml = await empty.text();
+    expect(emptyHtml).toContain('Version filter: <code>r3</code> (0 of 1 passages kept)');
+    expect(emptyHtml).toContain('No passage carries version <code>r3</code>.');
+  });
 });

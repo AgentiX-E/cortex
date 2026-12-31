@@ -4,7 +4,7 @@ The portal over `cortex-io` and the kernel: a closed component catalogue, the ca
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
-person extracted, an ontology reasoning view (subclass closure, property inheritance, equivalent classes,
+person extracted (with document-version filtering), an ontology reasoning view (subclass closure, property inheritance, equivalent classes,
 disjoint contradictions and open-model warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a memory consolidation workbench (one access batch or a multi-step schedule with a survivor curve), a universal chunk inspector, a batch upload page, a batch convert page and a batch validation page, a stored ZIP archive download for a batch conversion, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
@@ -491,17 +491,36 @@ no passage list, no passage under the first citation or the sentence is not foun
 when a corpus was decoded it also draws the corpus reading (format, chunks, anchors, refusals)
 above the question; `POST /api/qa` takes `{question, passages}` and
 answers `{answer}`. The portal routes are `GET /qa` (the no-script form: a `question` box, a
-`passages` box, an optional text `file` and an optional `corpus` file in any format the built-in
-registry decodes) and `POST /qa` (multipart answer page). One passage per line: a line that starts
-with `id: ` (letters, digits, dash or underscore) names its passage, other non-blank pasted lines
-are numbered `pasted-N` by line position and non-blank file lines are numbered `file-N`. A corpus
-is decoded with `readChunks` over the same registry the chunk inspector uses and every non-blank
-chunk becomes one passage with the trimmed chunk text and the id `chunk:<chunk id>`, so the answer
-cites the exact decoded unit (a Markdown section, a CSV row, a Turtle triple); pasted passages come
-first, then the passage file, then the corpus chunks, so a tied score keeps the earlier passage. A
-blank question and a corpus the registry refuses are 400s naming the field or the refusals, a
-repeated `file` or `corpus` part is 400, an empty passage source is the page's `no-passages`
-outcome, and the studio navigation links to `/qa`:
+`passages` box, an optional text `file`, an optional `corpus` file in any format the built-in
+registry decodes, a `version` box and a `corpus_version` box) and `POST /qa` (multipart answer
+page). One passage per line: a line that starts with `id: ` (letters, digits, dash or underscore)
+names its passage, a line that starts with `id@version: ` also tags it with a document version,
+a line that starts with `@version: ` in the passage file tags that line with the version, other
+non-blank pasted lines are numbered `pasted-N` by line position and non-blank file lines are
+numbered `file-N`. A corpus is decoded with `readChunks` over the same registry the chunk
+inspector uses and every non-blank chunk becomes one passage with the trimmed chunk text and the
+id `chunk:<chunk id>`, so the answer cites the exact decoded unit (a Markdown section, a CSV row,
+a Turtle triple); a `corpus_version` stamps every chunk passage with that version. Pasted
+passages come first, then the passage file, then the corpus chunks, so a tied score keeps the
+earlier passage.
+
+A passage may carry an optional `version` string (a document version such as `v2` or `r1`).
+`filterPassagesByVersion(passages, version)` keeps only the passages whose version equals the
+trimmed request (a passage with no version never matches — the portal does not cite a source
+whose version is unknown) and returns the kept list plus a `QaVersionFilter` of
+`{version, offered, kept}`. It throws on a blank or non-string version and on a passage the
+checker refuses. The filter runs upstream of `askKnowledge`, once, so the answer and its
+evidence panel read the same kept list. `GET /qa` and `POST /qa` read the optional `version`
+box (and `corpus_version` for corpus chunks); when it is present the answer page prints a
+`Version filter:` line (`N of M passages kept`) before the question and shows `No passage
+carries version …` when nothing survives, in place of the `no-passages` wording. `POST /api/qa`
+accepts an optional `version` on the body and answers `{answer, filter}` when it is set (the
+shape stays `{answer}` without it); `POST /api/ask` filters the offered passages before the
+proposer reads them, so a filtered-out passage is neither cited nor read. A blank `version` in
+either JSON body and a passage `version` that is not a non-blank string are 400s naming the
+field. A blank question and a corpus the registry refuses are 400s naming the field or the
+refusals, a repeated `file` or `corpus` part is 400, an empty passage source is the page's
+`no-passages` outcome, and the studio navigation links to `/qa`:
 
 ```ts
 import { askKnowledge, renderQaPage } from '@agentix-e/cortex-playground';

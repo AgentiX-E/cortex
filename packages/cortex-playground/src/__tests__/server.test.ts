@@ -928,6 +928,55 @@ describe('knowledge question route', () => {
       expect(await response.json()).toEqual({ error: text });
     }
   });
+
+  it('filters passages by version and reports the filter counts', async () => {
+    const { server } = await serve();
+    const response = await askQa(server.url, {
+      question: 'cache eviction',
+      passages: [
+        { id: 'note-v2', text: 'Cache eviction removes the oldest note.', version: 'v2' },
+        { id: 'note-v1', text: 'Cache eviction removed the oldest note.', version: 'v1' },
+        { id: 'note-plain', text: 'Cache eviction unlabelled.' },
+      ],
+      version: 'v2',
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      answer: QaAnswer;
+      filter: { version: string; offered: number; kept: number };
+    };
+    expect(body.filter).toEqual({ version: 'v2', offered: 3, kept: 1 });
+    expect(body.answer.citations).toEqual(['note-v2']);
+    expect(body.answer.answer).toBe('Cache eviction removes the oldest note.');
+
+    const unfiltered = await askQa(server.url, {
+      question: 'cache eviction',
+      passages: [{ id: 'note-v2', text: 'Cache eviction removes the oldest note.', version: 'v2' }],
+    });
+    expect(unfiltered.status).toBe(200);
+    const plain = (await unfiltered.json()) as Record<string, unknown>;
+    expect(plain['filter']).toBeUndefined();
+  });
+
+  it('refuses a malformed version filter and a malformed passage version by name', async () => {
+    const { server } = await serve();
+    for (const [body, text] of [
+      [{ question: 'q', passages: [], version: '' }, 'version must be a non-blank string'],
+      [{ question: 'q', passages: [], version: 3 }, 'version must be a non-blank string'],
+      [
+        { question: 'q', passages: [{ id: 'p', text: 't', version: '' }] },
+        'each passage version must be a non-blank string when present',
+      ],
+      [
+        { question: 'q', passages: [{ id: 'p', text: 't', version: 2 }] },
+        'each passage version must be a non-blank string when present',
+      ],
+    ] as [unknown, string][]) {
+      const response = await askQa(server.url, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: text });
+    }
+  });
 });
 
 describe('ontology reasoning route', () => {

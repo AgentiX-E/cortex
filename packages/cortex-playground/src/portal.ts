@@ -17,7 +17,7 @@ import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
 import type { TreeNode } from './components.js';
 import { qaComponent } from './qa-view.js';
-import type { Passage, QaAnswer } from './qa.js';
+import type { Passage, QaAnswer, QaVersionFilter } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning, ReasoningContradiction } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
@@ -175,6 +175,7 @@ export const PORTAL_STYLE =
   '.pg-evidence{border:1px solid #d0d7de;border-radius:8px;padding:.5rem .75rem;margin:.75rem 0}' +
   '.pg-evidence-id,.pg-evidence-text{margin:.25rem 0}' +
   '.pg-evidence-mark{background:#fff8c5;padding:0 .1rem}' +
+  '.pg-version{color:#57606a}' +
   '.pg-hits{color:#57606a}' +
   '.pg-hit{margin:.25rem 0}' +
   '.pg-classes,.pg-properties{list-style:none;padding:0}' +
@@ -482,10 +483,12 @@ export function renderCardMergePage(merge: MergeOutcome, fileName: string): stri
 
 /**
  * Render the no-script question form: one question box, one passages box (a line may start with
- * `id: ` to name the passage, other lines are numbered `pasted-N`), an optional text file and an
- * optional corpus file in any format the built-in registry decodes. The corpus is decoded into
- * chunks and every non-blank chunk becomes a passage cited as `chunk:<chunk id>`, so a document
- * that was extracted by `cortex-io` can be asked about without copying its text. The form posts
+ * `id: ` to name the passage or `id@version: ` to name it and label its document version, other
+ * lines are numbered `pasted-N`), an optional text file and an optional corpus file in any format
+ * the built-in registry decodes. The corpus is decoded into chunks and every non-blank chunk
+ * becomes a passage cited as `chunk:<chunk id>`, so a document that was extracted by `cortex-io`
+ * can be asked about without copying its text. An optional version filter answers only from the
+ * passages that declare that version (`corpus_version` labels every corpus chunk). The form posts
  * to `/qa`, which answers with {@link renderQaPage}.
  */
 export function renderQaFormPage(): string {
@@ -501,14 +504,21 @@ export function renderQaFormPage(): string {
     '<p><label>Question <textarea name="question" rows="2" cols="80" required></textarea></label></p>' +
     '<p><label>Passages <textarea name="passages" rows="8" cols="80"></textarea></label></p>' +
     '<p class="pg-notes">One passage per line. A line may start with <code>id: </code> (letters, ' +
-    'digits, dash or underscore) to name the passage; other lines are numbered ' +
-    '<code>pasted-N</code> by their line position.</p>' +
+    'digits, dash or underscore) to name the passage, or <code>id@version: </code> to name it and ' +
+    'label its document version; other lines are numbered <code>pasted-N</code> by their line ' +
+    'position.</p>' +
     '<p><label>Passage file (optional, text) <input type="file" name="file"></label></p>' +
+    '<p class="pg-notes">A file line may start with <code>@version: </code> to label that line\'s ' +
+    'document version.</p>' +
     '<p><label>Corpus file (optional, any supported format) ' +
     '<input type="file" name="corpus"></label></p>' +
+    '<p><label>Corpus version (optional) <input type="text" name="corpus_version"></label></p>' +
     '<p class="pg-notes">A corpus is decoded by the built-in registry; each non-blank chunk ' +
     'becomes one passage cited as <code>chunk:&lt;chunk id&gt;</code>. Pasted passages come ' +
     'first, then the passage file, then the corpus chunks.</p>' +
+    '<p><label>Version filter (optional) <input type="text" name="version"></label></p>' +
+    '<p class="pg-notes">When set, only passages whose document version equals this label are ' +
+    'ranked and cited; passages without a version never match.</p>' +
     '<p><button type="submit">Ask</button></p>' +
     '</form>' +
     '</section>' +
@@ -542,14 +552,15 @@ function evidencePanel(answer: QaAnswer, passages: readonly Passage[] | undefine
 
 /**
  * Render one knowledge answer to HTML: the summary panel, the corpus reading when a corpus was
- * decoded, then the question, the extractive answer, the citations, the evidence panel when the
- * passages were supplied and the ranked hits. Question, answer and passage ids are escaped as
- * text; only counts go through the component tree.
+ * decoded, the version filter line when a filter ran, then the question, the extractive answer,
+ * the citations, the evidence panel when the passages were supplied and the ranked hits. Question,
+ * answer and passage ids are escaped as text; only counts go through the component tree.
  */
 export function renderQaPage(
   answer: QaAnswer,
   corpus?: ChunksReading,
   passages?: readonly Passage[],
+  version?: QaVersionFilter,
 ): string {
   const view = renderComponent(qaComponent(answer));
   if (!view.ok) {
@@ -569,13 +580,21 @@ export function renderQaPage(
     }
     corpusHtml = `<section class="pg-corpus">${corpusView.html}</section>`;
   }
+  const versionHtml =
+    version === undefined
+      ? ''
+      : `<p class="pg-version">Version filter: <code>${escapeHtml(version.version)}</code> ` +
+        `(${String(version.kept)} of ${String(version.offered)} passages kept)</p>`;
   const question = `<p class="pg-question">${escapeHtml(answer.question)}</p>`;
   const verdict =
-    answer.answer === null
-      ? answer.outcome === 'no-passages'
-        ? '<p class="pg-empty">No passage was offered for this question.</p>'
-        : '<p class="pg-empty">No passage matched the question.</p>'
-      : `<p class="pg-answer">${escapeHtml(answer.answer)}</p>`;
+    answer.answer !== null
+      ? `<p class="pg-answer">${escapeHtml(answer.answer)}</p>`
+      : version !== undefined && version.kept === 0
+        ? `<p class="pg-empty">No passage carries version ` +
+          `<code>${escapeHtml(version.version)}</code>.</p>`
+        : answer.outcome === 'no-passages'
+          ? '<p class="pg-empty">No passage was offered for this question.</p>'
+          : '<p class="pg-empty">No passage matched the question.</p>';
   const citations =
     answer.citations.length === 0
       ? ''
@@ -595,7 +614,7 @@ export function renderQaPage(
           )
           .join('')}</ol>`;
   const body =
-    `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${corpusHtml}` +
+    `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${corpusHtml}${versionHtml}` +
     `${question}${verdict}${citations}${evidence}${hits}</main>`;
   return documentOf('Cortex playground — knowledge question', body);
 }

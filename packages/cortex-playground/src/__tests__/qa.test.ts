@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from '../index.js';
+import {
+  QA_MAX_CITATIONS,
+  QA_MAX_HITS,
+  QA_MIN_TERM_LENGTH,
+  askKnowledge,
+  filterPassagesByVersion,
+} from '../index.js';
 import type { Passage } from '../index.js';
 
 describe('askKnowledge', () => {
@@ -131,5 +137,48 @@ describe('askKnowledge', () => {
         'askKnowledge needs every passage to carry a non-blank id and string text',
       );
     }
+  });
+});
+
+describe('filterPassagesByVersion', () => {
+  const passages: Passage[] = [
+    { id: 'spec-v1', text: 'The timeout is 30 seconds.', version: 'v1' },
+    { id: 'spec-v2', text: 'The timeout is 45 seconds.', version: 'v2' },
+    { id: 'plain', text: 'The timeout is noted here.' },
+  ];
+
+  it('keeps only the passages that declare the version and counts both sides', () => {
+    const kept = filterPassagesByVersion(passages, 'v2');
+    expect(kept.passages).toEqual([
+      { id: 'spec-v2', text: 'The timeout is 45 seconds.', version: 'v2' },
+    ]);
+    expect(kept.filter).toEqual({ version: 'v2', offered: 3, kept: 1 });
+    const answer = askKnowledge('what is the timeout?', kept.passages);
+    expect(answer.answer).toBe('The timeout is 45 seconds.');
+    expect(answer.citations).toEqual(['spec-v2']);
+  });
+
+  it('never matches an unversioned passage and trims the requested label', () => {
+    const kept = filterPassagesByVersion(passages, '  v1  ');
+    expect(kept.passages.map((passage) => passage.id)).toEqual(['spec-v1']);
+    expect(kept.filter).toEqual({ version: 'v1', offered: 3, kept: 1 });
+    const none = filterPassagesByVersion([{ id: 'plain', text: 'no label' }], 'v1');
+    expect(none.passages).toEqual([]);
+    expect(none.filter).toEqual({ version: 'v1', offered: 1, kept: 0 });
+  });
+
+  it('refuses a blank version and malformed passages by name', () => {
+    expect(() => filterPassagesByVersion(passages, '')).toThrow(
+      'filterPassagesByVersion needs a non-blank version',
+    );
+    expect(() => filterPassagesByVersion(passages, '   ')).toThrow(
+      'filterPassagesByVersion needs a non-blank version',
+    );
+    expect(() => filterPassagesByVersion(passages, 7 as unknown as string)).toThrow(
+      'filterPassagesByVersion needs a non-blank version',
+    );
+    expect(() => filterPassagesByVersion([{ id: '', text: 'x' }], 'v1')).toThrow(
+      'askKnowledge needs every passage to carry a non-blank id and string text',
+    );
   });
 });

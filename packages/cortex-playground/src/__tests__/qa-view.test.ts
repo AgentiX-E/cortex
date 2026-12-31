@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { askKnowledge, qaComponent, renderQaPage } from '../index.js';
+import { askKnowledge, filterPassagesByVersion, qaComponent, renderQaPage } from '../index.js';
 import type { ChunksReading, Passage, QaAnswer, QaOutcome } from '../index.js';
 
 const PASSAGES: Passage[] = [
@@ -158,5 +158,36 @@ describe('renderQaPage', () => {
     expect(() => renderQaPage(askKnowledge('cache entries', PASSAGES), broken)).toThrow(
       /portal refused the corpus view: root\.children/,
     );
+  });
+
+  it('prints the version filter line and names a filter that kept nothing', () => {
+    const passages: Passage[] = [
+      { id: 'spec-v2', text: 'The cache keeps vectors near the query.', version: 'v2' },
+      { id: 'spec-v1', text: 'The cache dropped vectors long ago.', version: 'v1' },
+    ];
+    const filtered = filterPassagesByVersion(passages, 'v2');
+    const html = renderQaPage(
+      askKnowledge('cache vectors', filtered.passages),
+      undefined,
+      filtered.passages,
+      filtered.filter,
+    );
+    expect(html).toContain(
+      '<p class="pg-version">Version filter: <code>v2</code> (1 of 2 passages kept)</p>',
+    );
+    expect(html.indexOf('class="pg-version"')).toBeLessThan(html.indexOf('class="pg-question"'));
+    expect(html).toContain('<p class="pg-evidence-id"><code>spec-v2</code></p>');
+    expect(html).not.toContain('spec-v1');
+
+    const empty = filterPassagesByVersion(passages, 'v<m>');
+    const noneHtml = renderQaPage(
+      askKnowledge('cache vectors', empty.passages),
+      undefined,
+      empty.passages,
+      empty.filter,
+    );
+    expect(noneHtml).toContain('Version filter: <code>v&lt;m&gt;</code> (0 of 2 passages kept)');
+    expect(noneHtml).toContain('No passage carries version <code>v&lt;m&gt;</code>.');
+    expect(noneHtml).not.toContain('No passage was offered for this question.');
   });
 });

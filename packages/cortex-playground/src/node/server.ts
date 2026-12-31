@@ -137,8 +137,8 @@ import {
   renderGraphEditFormPage,
   renderXtmFormPage,
 } from '../studio.js';
-import { askKnowledge } from '../qa.js';
-import type { Passage } from '../qa.js';
+import { askKnowledge, filterPassagesByVersion } from '../qa.js';
+import type { Passage, QaVersionFilter } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
 import { materializeR2rml, readR2rml, readR2rmlTables } from '../r2rml.js';
@@ -475,17 +475,22 @@ async function readValidationUploads(
 
 /**
  * Read the question form: a required `question` field, an optional `passages` text box, an
- * optional text `file` part and an optional `corpus` part in any format the built-in registry
- * decodes. A pasted line that starts with `id: ` (letters, digits, dash or underscore) names its
- * passage and other non-blank pasted lines are numbered `pasted-N` by their line position;
- * non-blank file lines are numbered `file-N`. Pasted passages come before file passages, so the
- * ranking input order is deterministic; a corpus is decoded by the route and its chunks are
- * appended last. An empty file input (a browser sends a blank filename when nothing was chosen)
- * is treated as absent for both file fields.
+ * optional text `file` part, an optional `corpus` part in any format the built-in registry
+ * decodes, an optional `corpus_version` label applied to every corpus chunk and an optional
+ * `version` filter. A pasted line that starts with `id: ` (letters, digits, dash or underscore)
+ * names its passage, `id@version: ` also labels its document version, and other non-blank pasted
+ * lines are numbered `pasted-N` by their line position; non-blank file lines are numbered
+ * `file-N` and may start with `@version: ` to label that line's version. Pasted passages come
+ * before file passages, so the ranking input order is deterministic; a corpus is decoded by the
+ * route and its chunks are appended last. An empty file input (a browser sends a blank filename
+ * when nothing was chosen) is treated as absent for both file fields, and a blank `version` or
+ * `corpus_version` field is absent.
  */
 async function readQaForm(req: IncomingMessage): Promise<{
   question: string;
   passages: readonly Passage[];
+  version?: string;
+  corpusVersion?: string;
   corpus?: { fileName: string; bytes: Uint8Array };
 }> {
   const parsed: MultipartReading = parseMultipart(
@@ -495,6 +500,8 @@ async function readQaForm(req: IncomingMessage): Promise<{
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   let question = '';
   let pasted = '';
+  let version = '';
+  let corpusVersion = '';
   let file: MultipartPart | undefined;
   let corpus: { fileName: string; bytes: Uint8Array } | undefined;
   for (const part of parsed.parts) {
@@ -502,6 +509,10 @@ async function readQaForm(req: IncomingMessage): Promise<{
       question = new TextDecoder('utf-8').decode(part.bytes).trim();
     } else if (part.name === 'passages') {
       pasted = new TextDecoder('utf-8').decode(part.bytes);
+    } else if (part.name === 'version') {
+      version = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'corpus_version') {
+      corpusVersion = new TextDecoder('utf-8').decode(part.bytes).trim();
     } else if (part.name === 'file') {
       if (file !== undefined)
         throw new HttpProblem(400, 'the form carries more than one file field');
@@ -518,7 +529,7 @@ async function readQaForm(req: IncomingMessage): Promise<{
     throw new HttpProblem(400, 'the question form needs a non-blank "question" field');
   }
   const passages: Passage[] = [];
-  const named = /^([A-Za-z0-9_-]+):\s+(.*)$/;
+  const named = /^([A-Za-z0-9_-]+)(?:@([A-Za-z0-9._-]+))?:\s+(.*)$/;
   let line = 0;
   for (const raw of pasted.split(/\r?\n/)) {
     const text = raw.trim();
@@ -528,29 +539,52 @@ async function readQaForm(req: IncomingMessage): Promise<{
     if (match === null) {
       passages.push({ id: `pasted-${String(line)}`, text });
     } else {
-      passages.push({ id: match[1] as string, text: (match[2] as string).trim() });
+      const label = match[2];
+      passages.push({
+        id: match[1] as string,
+        text: (match[3] as string).trim(),
+        ...(label === undefined ? {} : { version: label }),
+      });
     }
   }
   if (file !== undefined) {
+    const labeled = /^@([A-Za-z0-9._-]+):\s+(.*)$/;
     let index = 0;
     for (const raw of new TextDecoder('utf-8').decode(file.bytes).split(/\r?\n/)) {
       const text = raw.trim();
       if (text === '') continue;
       index += 1;
-      passages.push({ id: `file-${String(index)}`, text });
+      const match = labeled.exec(text);
+      if (match === null) {
+        passages.push({ id: `file-${String(index)}`, text });
+      } else {
+        passages.push({
+          id: `file-${String(index)}`,
+          text: (match[2] as string).trim(),
+          version: match[1] as string,
+        });
+      }
     }
   }
-  return { question, passages, ...(corpus === undefined ? {} : { corpus }) };
+  return {
+    question,
+    passages,
+    ...(version === '' ? {} : { version }),
+    ...(corpusVersion === '' ? {} : { corpusVersion }),
+    ...(corpus === undefined ? {} : { corpus }),
+  };
 }
 
 /**
  * Decode one corpus part into passages: each non-blank chunk becomes `chunk:<chunk id>` with its
- * trimmed text, so the answer's citation names the chunk the decoder emitted. A source the
- * registry cannot decode is a 400 naming the refusals rather than an empty answer.
+ * trimmed text and, when the form carries a `corpus_version`, that version label, so the answer's
+ * citation names the chunk the decoder emitted. A source the registry cannot decode is a 400
+ * naming the refusals rather than an empty answer.
  */
 async function corpusPassages(
   corpus: { fileName: string; bytes: Uint8Array },
   tenant: string,
+  version?: string,
 ): Promise<{ reading: ChunksReading; passages: readonly Passage[] }> {
   const reading = await readChunks(corpus.fileName, corpus.bytes, tenant);
   if (!reading.ok) {
@@ -563,9 +597,54 @@ async function corpusPassages(
   for (const chunk of reading.chunks) {
     const text = chunk.text.trim();
     if (text === '') continue;
-    passages.push({ id: `chunk:${chunk.id}`, text });
+    passages.push({
+      id: `chunk:${chunk.id}`,
+      text,
+      ...(version === undefined ? {} : { version }),
+    });
   }
   return { reading, passages };
+}
+
+/**
+ * Validate the JSON `passages` array of `/api/qa` and `/api/ask`: every item is an object with a
+ * non-blank string id and a string text; an optional `version` must be a non-blank string.
+ */
+function jsonPassagesOf(offered: readonly unknown[]): Passage[] {
+  const passages: Passage[] = [];
+  for (const item of offered) {
+    if (!isRecord(item)) {
+      throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
+    }
+    const id = item['id'];
+    const text = item['text'];
+    const label = item['version'];
+    if (typeof id !== 'string' || id.trim() === '' || typeof text !== 'string') {
+      throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
+    }
+    if (label !== undefined && (typeof label !== 'string' || label.trim() === '')) {
+      throw new HttpProblem(400, 'each passage version must be a non-blank string when present');
+    }
+    passages.push({
+      id,
+      text,
+      ...(label === undefined ? {} : { version: label }),
+    });
+  }
+  return passages;
+}
+
+/**
+ * Read the optional JSON `version` filter of `/api/qa` and `/api/ask`: absent is no filter, a
+ * non-blank string is the version to keep, anything else is a named 400.
+ */
+function versionFilterOf(body: Record<string, unknown>): string | undefined {
+  const wanted = body['version'];
+  if (wanted === undefined) return undefined;
+  if (typeof wanted !== 'string' || wanted.trim() === '') {
+    throw new HttpProblem(400, 'version must be a non-blank string');
+  }
+  return wanted;
 }
 
 /**
@@ -1994,11 +2073,18 @@ export function createPlaygroundHandler(
       const passages: Passage[] = [...form.passages];
       let corpus: ChunksReading | undefined;
       if (form.corpus !== undefined) {
-        const decoded = await corpusPassages(form.corpus, tenant);
+        const decoded = await corpusPassages(form.corpus, tenant, form.corpusVersion);
         passages.push(...decoded.passages);
         corpus = decoded.reading;
       }
-      sendHtml(res, renderQaPage(askKnowledge(form.question, passages), corpus, passages));
+      let kept: readonly Passage[] = passages;
+      let version: QaVersionFilter | undefined;
+      if (form.version !== undefined) {
+        const filtered = filterPassagesByVersion(passages, form.version);
+        kept = filtered.passages;
+        version = filtered.filter;
+      }
+      sendHtml(res, renderQaPage(askKnowledge(form.question, kept), corpus, kept, version));
       return;
     }
     if (method === 'GET' && path === '/reasoning') {
@@ -2180,19 +2266,17 @@ export function createPlaygroundHandler(
       if (!Array.isArray(offered)) {
         throw new HttpProblem(400, 'passages must be an array');
       }
-      const passages: Passage[] = [];
-      for (const item of offered) {
-        if (
-          !isRecord(item) ||
-          typeof item['id'] !== 'string' ||
-          item['id'].trim() === '' ||
-          typeof item['text'] !== 'string'
-        ) {
-          throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
-        }
-        passages.push({ id: item['id'], text: item['text'] });
+      const passages = jsonPassagesOf(offered);
+      const wanted = versionFilterOf(body);
+      if (wanted === undefined) {
+        sendJson(res, 200, { answer: askKnowledge(question, passages) });
+      } else {
+        const filtered = filterPassagesByVersion(passages, wanted);
+        sendJson(res, 200, {
+          answer: askKnowledge(question, filtered.passages),
+          filter: filtered.filter,
+        });
       }
-      sendJson(res, 200, { answer: askKnowledge(question, passages) });
       return;
     }
     if (method === 'POST' && path === '/api/ask') {
@@ -2204,18 +2288,12 @@ export function createPlaygroundHandler(
       }
       const offered = body['passages'];
       if (!Array.isArray(offered)) throw new HttpProblem(400, 'passages must be an array');
-      const passages: Passage[] = [];
-      for (const item of offered) {
-        if (
-          !isRecord(item) ||
-          typeof item['id'] !== 'string' ||
-          item['id'].trim() === '' ||
-          typeof item['text'] !== 'string'
-        ) {
-          throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
-        }
-        passages.push({ id: item['id'], text: item['text'] });
-      }
+      const offeredPassages = jsonPassagesOf(offered);
+      const wanted = versionFilterOf(body);
+      const passages =
+        wanted === undefined
+          ? offeredPassages
+          : filterPassagesByVersion(offeredPassages, wanted).passages;
       const rawHistory = body['history'];
       const history: { role: 'user' | 'assistant'; content: string }[] = [];
       if (rawHistory !== undefined) {
