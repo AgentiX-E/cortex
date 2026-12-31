@@ -323,6 +323,31 @@ async function main() {
         detail: JSON.stringify({ ids }),
       });
 
+      // Ask the page about the card it holds: the answer is a cited sentence of that card.
+      const ask = async (connection, question, label) => {
+        const before = await connection.evaluate('window.__asked ?? 0');
+        await connection.evaluate(`(() => {
+          document.getElementById('ask-question').value = ${JSON.stringify(question)};
+          document.getElementById('ask').click();
+          return true;
+        })()`);
+        await connection.waitFor(
+          `(window.__asked ?? 0) > ${String(before)}`,
+          label,
+        );
+        return connection.evaluate('window.__lastAnswer');
+      };
+      const localAnswer = await ask(second, 'which browser note?', 'the answer about the local card');
+      facts.localAnswer = localAnswer;
+      checks.push({
+        name: 'asking the page answers from the local card and cites its id',
+        ok:
+          localAnswer?.outcome === 'answered' &&
+          localAnswer?.answer === 'browser note alpha' &&
+          JSON.stringify(localAnswer?.citations) === JSON.stringify(['live-a']),
+        detail: JSON.stringify(localAnswer),
+      });
+
       // A card written by the server arrives in the browser on the next sync.
       const posted = await fetch(`${origin}/api/cards`, {
         method: 'POST',
@@ -347,6 +372,19 @@ async function main() {
           localAfterPull.some((entry) => entry.id === 'server-b') &&
           JSON.stringify(localAfterPull) === JSON.stringify(serverAfterPull),
         detail: JSON.stringify({ beforeSync, local: localAfterPull }),
+      });
+
+      // The server card that arrived on sync is now part of what the page can answer from.
+      const serverAnswer = await ask(second, 'which server note?', 'the answer about the server card');
+      facts.serverAnswer = serverAnswer;
+      checks.push({
+        name: 'a question about the synced server card is answered and cites it first',
+        ok:
+          serverAnswer?.outcome === 'answered' &&
+          serverAnswer?.answer === 'server note beta' &&
+          Array.isArray(serverAnswer?.citations) &&
+          serverAnswer.citations[0] === 'server-b',
+        detail: JSON.stringify(serverAnswer),
       });
 
       // Forget a card in the page: the tombstone scrubs the text locally, and sync removes the
@@ -388,6 +426,19 @@ async function main() {
               tags: ['server'],
             }),
         detail: JSON.stringify({ local: finalLocal, server: finalServer }),
+      });
+
+      // A forgotten card is filtered out before the question is answered, so it cannot be cited.
+      const forgottenAnswer = await ask(second, 'browser alpha', 'the answer after forgetting');
+      facts.forgottenAnswer = forgottenAnswer;
+      checks.push({
+        name: 'a forgotten card is no longer cited by a question',
+        ok:
+          forgottenAnswer?.outcome === 'no-match' &&
+          forgottenAnswer?.answer === null &&
+          Array.isArray(forgottenAnswer?.citations) &&
+          forgottenAnswer.citations.length === 0,
+        detail: JSON.stringify(forgottenAnswer),
       });
       converged = JSON.stringify(finalLocal) === JSON.stringify(finalServer);
       checks.push({

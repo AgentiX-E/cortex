@@ -1,10 +1,10 @@
 {
   "chrome": "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
-  "origin": "http://127.0.0.1:41819",
+  "origin": "http://127.0.0.1:38757",
   "built": {
-    "scriptBytes": 143919,
-    "hash": "v+1gKgBIIIfhS6gH+r8mJUmRb76dwLCFcf2dpd/fDZs=",
-    "pageBytes": 151097
+    "scriptBytes": 146407,
+    "hash": "dxnH3wgJuh/hzLo+g4l5JwICyHndeDuMqNoz+NR2mKI=",
+    "pageBytes": 154123
   },
   "facts": {
     "tier": "idb",
@@ -39,6 +39,58 @@
     "afterRestart": [
       "live-a"
     ],
+    "localAnswer": {
+      "question": "which browser note?",
+      "terms": [
+        "browser",
+        "note"
+      ],
+      "outcome": "answered",
+      "answer": "browser note alpha",
+      "citations": [
+        "live-a"
+      ],
+      "hits": [
+        {
+          "id": "live-a",
+          "score": 2,
+          "matched": [
+            "browser",
+            "note"
+          ]
+        }
+      ]
+    },
+    "serverAnswer": {
+      "question": "which server note?",
+      "terms": [
+        "server",
+        "note"
+      ],
+      "outcome": "answered",
+      "answer": "server note beta",
+      "citations": [
+        "server-b",
+        "live-a"
+      ],
+      "hits": [
+        {
+          "id": "server-b",
+          "score": 2,
+          "matched": [
+            "server",
+            "note"
+          ]
+        },
+        {
+          "id": "live-a",
+          "score": 1,
+          "matched": [
+            "note"
+          ]
+        }
+      ]
+    },
     "finalServer": [
       {
         "id": "live-a",
@@ -54,7 +106,18 @@
           "server"
         ]
       }
-    ]
+    ],
+    "forgottenAnswer": {
+      "question": "browser alpha",
+      "terms": [
+        "browser",
+        "alpha"
+      ],
+      "outcome": "no-match",
+      "answer": null,
+      "citations": [],
+      "hits": []
+    }
   },
   "checks": [
     {
@@ -78,14 +141,29 @@
       "detail": "{\"ids\":[\"live-a\"]}"
     },
     {
+      "name": "asking the page answers from the local card and cites its id",
+      "ok": true,
+      "detail": "{\"question\":\"which browser note?\",\"terms\":[\"browser\",\"note\"],\"outcome\":\"answered\",\"answer\":\"browser note alpha\",\"citations\":[\"live-a\"],\"hits\":[{\"id\":\"live-a\",\"score\":2,\"matched\":[\"browser\",\"note\"]}]}"
+    },
+    {
       "name": "a card written on the server reaches the browser on the next sync",
       "ok": true,
       "detail": "{\"beforeSync\":false,\"local\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
     },
     {
+      "name": "a question about the synced server card is answered and cites it first",
+      "ok": true,
+      "detail": "{\"question\":\"which server note?\",\"terms\":[\"server\",\"note\"],\"outcome\":\"answered\",\"answer\":\"server note beta\",\"citations\":[\"server-b\",\"live-a\"],\"hits\":[{\"id\":\"server-b\",\"score\":2,\"matched\":[\"server\",\"note\"]},{\"id\":\"live-a\",\"score\":1,\"matched\":[\"note\"]}]}"
+    },
+    {
       "name": "forgetting in the page scrubs the local text and the server text after sync",
       "ok": true,
       "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+    },
+    {
+      "name": "a forgotten card is no longer cited by a question",
+      "ok": true,
+      "detail": "{\"question\":\"browser alpha\",\"terms\":[\"browser\",\"alpha\"],\"outcome\":\"no-match\",\"answer\":null,\"citations\":[],\"hits\":[]}"
     },
     {
       "name": "the browser and the server end with the same cards",
@@ -95,8 +173,8 @@
   ],
   "failures": [],
   "summary": {
-    "checks": 7,
-    "passed": 7,
+    "checks": 10,
+    "passed": 10,
     "failed": 0,
     "persistsAcrossRestart": true,
     "converged": true

@@ -3,7 +3,8 @@
 
 Three properties are checked: the page names its inlined script by its SHA-256 digest in the
 Content Security Policy and permits the network only to its own origin; the page carries the card
-controls a person drives (add form, card list, sync button, status and report) plus the link to the
+controls a person drives (add form, card list, sync button, status and report, ask form with
+answer and citations) plus the link to the
 server's `/cards` workspace; and the playground server tool serves that page at `/live` on the same
 origin as `/api/cards` when started with `--live`. The browser half of the flow — IndexedDB across a
 restart and convergence with the server — is measured in real Chromium by
@@ -69,11 +70,17 @@ def test_the_live_page_pins_its_script_and_keeps_network_same_origin(tmp_path: P
         'id="sync"',
         'id="status"',
         'id="report"',
+        'id="ask-form"',
+        'id="ask-question"',
+        'id="ask"',
+        'id="answer"',
+        'id="citations"',
         'href="/cards"',
     ):
         assert element in html, element
-    # The page names the sync route it uses and says where the replicas live.
+    # The page names the sync route it uses, its question-answering panel and where the replicas live.
     assert "/api/cards/sync" in html
+    assert "Ask the memory" in html
     assert "IndexedDB" in html
 
 

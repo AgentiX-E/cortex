@@ -457,7 +457,10 @@ racing a locked put keeps the tombstone and the new card. The checked report is
 `node tools/playground-live.mjs --out portal-live.html` builds the human-facing page for the same
 protocol: a form to add a card (id, text, tags), the card list with one Forget button per live
 card, a "Sync with server" button that runs `syncCardVault(vault, cardSyncTransport(fetch,
-'/api/cards/sync'))` and a status/report line. The page is a single file whose inlined script is
+'/api/cards/sync'))` a status/report line, and an "Ask the memory" form that runs the built
+`askKnowledge` over the live cards the page holds and prints the answer with the card ids it cites
+(a forgotten card is filtered out before the question is answered, so it is neither read nor
+cited). The page is a single file whose inlined script is
 the package's own compiled modules bundled by esbuild and pinned by SHA-256 in the Content
 Security Policy; `connect-src 'self'` is the only network permission, so the page can only talk to
 the origin that served it. Cards live in the browser's IndexedDB tier (`openBrowserStorage({ tiers:
@@ -469,9 +472,11 @@ portal-live.html` (the page answers at `GET /live`) and open the printed URL fol
 The second half of `test:browser` — `test/browser/live-probe.mjs` — builds the page with that tool,
 serves it beside `createPlaygroundHandler`, drives the real controls in Chromium across two
 browser launches, and checks that an added card stays local until Sync, that the vault survives the
-restart, that a card written on the server arrives on the next Sync, that forgetting scrubs the
-text on both sides and that the browser and server end with the same cards. Its checked report is
-`test/browser/live-run.json` (7 checks, `persistsAcrossRestart: true`, `converged: true`).
+restart, that the local card answers a question and is cited, that a card written on the server
+arrives on the next Sync and answers the next question first, that forgetting scrubs the text on
+both sides and stops the card from being cited, and that the browser and server end with the same
+cards. Its checked report is `test/browser/live-run.json` (10 checks, `persistsAcrossRestart: true`,
+`converged: true`).
 
 ## Knowledge questions
 

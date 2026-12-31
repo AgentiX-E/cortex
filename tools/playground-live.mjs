@@ -7,6 +7,9 @@
  *
  * The page is the browser half of the card protocol as a human can use it: add a card, forget a
  * card, press "Sync with server", and watch the browser replica and the server replica converge.
+ * "Ask the memory" runs the package's extractive answerer (`askKnowledge`) over the live cards the
+ * page holds, answering with a cited sentence; a forgotten card is filtered out before the answer
+ * is computed, so it is neither read nor cited.
  * Nothing on the page decides anything — every card rule comes from the package's own compiled
  * modules (`openCardVault`, `syncCardVault`, `cardSyncTransport`, `webLockPort`), bundled for the
  * browser by esbuild, and every merge is performed by the server's `/api/cards/sync` route and
@@ -31,6 +34,7 @@ import { PORTAL_STYLE, escapeHtml } from '../packages/cortex-playground/dist/ind
  */
 const CLIENT_SOURCE = `
 import {
+  askKnowledge,
   openCardVault,
   syncCardVault,
   cardSyncTransport,
@@ -48,14 +52,20 @@ const idInput = document.getElementById('card-id');
 const textInput = document.getElementById('card-text');
 const tagsInput = document.getElementById('card-tags');
 const syncButton = document.getElementById('sync');
+const askForm = document.getElementById('ask-form');
+const askInput = document.getElementById('ask-question');
+const answer = document.getElementById('answer');
+const citations = document.getElementById('citations');
 
 let vault;
+let current = { cards: [] };
 
 function showStatus(text) {
   status.textContent = text;
 }
 
 function render(replica) {
+  current = replica;
   list.textContent = '';
   for (const card of replica.cards) {
     const item = document.createElement('li');
@@ -123,6 +133,21 @@ async function sync() {
   window.__synced = (window.__synced ?? 0) + 1;
 }
 
+function ask(question) {
+  const passages = current.cards
+    .filter((card) => card.deleted !== true)
+    .map((card) => ({ id: card.id, text: card.text }));
+  const result = askKnowledge(question, passages);
+  answer.textContent =
+    result.outcome === 'answered' && result.answer !== null
+      ? result.answer
+      : 'No answer (' + result.outcome + ').';
+  citations.textContent =
+    result.citations.length === 0 ? '' : 'Citations: ' + result.citations.join(', ');
+  window.__lastAnswer = result;
+  window.__asked = (window.__asked ?? 0) + 1;
+}
+
 async function start() {
   const opened = await openBrowserStorage({
     tiers: ['idb'],
@@ -149,6 +174,10 @@ async function start() {
       showStatus('sync failed: ' + (error && error.message ? error.message : String(error)));
     });
   });
+  askForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    ask(askInput.value);
+  });
   await refresh();
   window.__ready = true;
 }
@@ -169,7 +198,8 @@ const LIVE_STYLE =
   '.pg-live ul{list-style:none;padding:0;display:grid;gap:0.4rem}' +
   '.pg-live li{display:flex;gap:0.6rem;align-items:center;border:1px solid #d0d7de;border-radius:6px;padding:0.4rem 0.6rem}' +
   '.pg-forgotten{color:#57606a;font-style:italic}' +
-  '.pg-message{color:#57606a}';
+  '.pg-message{color:#57606a}' +
+  '.pg-answer{font-weight:600}';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -203,7 +233,8 @@ export async function renderLive() {
     `script-src 'sha256-${hash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`;
   const note = escapeHtml(
     `Script: ${String(bundle.length)} bytes, SHA-256 ${hash}. ` +
-      'Cards live in the IndexedDB vault of this browser; Sync merges them with the portal server.',
+      'Cards live in the IndexedDB vault of this browser; Sync merges them with the portal server, ' +
+      'and Ask answers a question from the cards the page currently holds.',
   );
   const html =
     '<!doctype html>\n' +
@@ -232,6 +263,16 @@ export async function renderLive() {
     '<ul id="cards"></ul>\n' +
     '<p><button id="sync" type="button">Sync with server</button></p>\n' +
     '<p id="report" class="pg-message"></p>\n' +
+    '<h2>Ask the memory</h2>\n' +
+    '<p class="pg-message">Ask runs the built extractive answerer over the live cards in this ' +
+    'browser, so the answer is a sentence of a cited card: a forgotten card is neither read nor ' +
+    'cited.</p>\n' +
+    '<form id="ask-form">\n' +
+    '<label>question <input id="ask-question" name="question" required></label>\n' +
+    '<button id="ask" type="submit">Ask</button>\n' +
+    '</form>\n' +
+    '<p id="answer" class="pg-answer"></p>\n' +
+    '<p id="citations" class="pg-message"></p>\n' +
     '<p class="pg-message"><a href="/cards">Server card workspace</a></p>\n' +
     `<p class="pg-message">${note}</p>\n` +
     '</main>\n' +

@@ -1209,11 +1209,15 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not.** No tenant isolation on the routes (loopback binding is the default and
-the opt-in HTTP Basic gate of round 205 covers authentication), no streaming before a run's terminal
-event, no browser-side persistence of the queue (the in-tab app keeps its demo state in memory), and
-no Q&A or ontology-reasoning view yet, and the in-tab card replica is not yet persisted to OPFS /
-IndexedDB (the `./node` card store persists the server replica only).
+**What this is still not (updated round 234).** No tenant isolation on the routes beyond the opt-in
+HTTP Basic gate of round 205, no streaming before a run's terminal event, no browser-side persistence
+of the approval queue (the in-tab app keeps its demo state in memory), no portal route that serves a
+question form over uploaded passages (the `POST /api/qa` route, the `qaComponent`/`renderQaPage`
+components and the `reasonOntology`/`reasoningComponent`/`renderReasoningPage` components exist as a
+library and an API, and the live page of round 234 runs `askKnowledge` in the browser over its own
+cards), and no portal route for the ontology-reasoning component yet. The in-tab card replica is now
+persisted to IndexedDB on the live page (`GET /live`, round 233), while the standalone `./node` card
+store persists the server replica and the in-tab app still keeps cards in memory.
 
 ### 7.5 Memory cards and the dual-store sync, as wired in round 179
 
@@ -3862,3 +3866,27 @@ question is the portal's floor until the LLM proposer path is wired.
 - SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
   `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
   ¥1,090.109243).
+
+## 39. Status after round 234
+
+- The live dual-store page (`tools/playground-live.mjs`) gained an "Ask the memory" panel: a
+  question form that runs the built `askKnowledge` over the live cards the IndexedDB vault holds,
+  prints the answer sentence and lists the cited card ids. Tombstones are filtered out before the
+  question is computed, so a forgotten card is neither read nor cited; the question answers from
+  the converged view after Sync, which means a card written on the server answers the next
+  question first once it has been merged.
+- `packages/cortex-playground/test/browser/live-probe.mjs` now records 10 checks across the same
+  two Chromium launches on one profile and one origin: the seven of round 233 plus
+  (a) asking the page about the restarted local card answers `browser note alpha` with citations
+  `['live-a']`, (b) after the server card arrives on sync, "which server note?" answers
+  `server note beta` and cites `server-b` first (the local card still matches `note` and is the
+  second citation), and (c) after the local card is forgotten and synced, "browser alpha" has
+  outcome `no-match`, a null answer and no citations. The committed reading
+  `test/browser/live-run.json` records 10 checks, 10 passed, `persistsAcrossRestart: true`,
+  `converged: true`; page 154,123 B, script 146,407 B, SHA-256 `dxnH3wgJuh/hzLo+g4l5JwICyHndeDuMqNoz+NR2mKI=`.
+  `test_playground_live.py` asserts the new controls (`ask-form`, `ask-question`, `ask`, `answer`,
+  `citations`) and the "Ask the memory" heading beside the single pinned script.
+- The outdated "no Q&A or ontology-reasoning view yet" sentence of §7.4 was corrected: the
+  `POST /api/qa` route and the `qaComponent`/`reasonOntology` component families exist, the live
+  page now answers in the browser, and what is still open is a portal route that serves a question
+  form over uploaded passages and a portal route for the reasoning component.
