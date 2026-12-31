@@ -452,6 +452,27 @@ of the two writes is lost, with `webLockPort(navigator.locks)` both survive, and
 racing a locked put keeps the tombstone and the new card. The checked report is
 `test/browser/cards-run.json` (22 checks, `serialised: true`).
 
+### Live dual-store page
+
+`node tools/playground-live.mjs --out portal-live.html` builds the human-facing page for the same
+protocol: a form to add a card (id, text, tags), the card list with one Forget button per live
+card, a "Sync with server" button that runs `syncCardVault(vault, cardSyncTransport(fetch,
+'/api/cards/sync'))` and a status/report line. The page is a single file whose inlined script is
+the package's own compiled modules bundled by esbuild and pinned by SHA-256 in the Content
+Security Policy; `connect-src 'self'` is the only network permission, so the page can only talk to
+the origin that served it. Cards live in the browser's IndexedDB tier (`openBrowserStorage({ tiers:
+['idb'] })`) behind `openCardVault` with `webLockPort(navigator.locks)`, and the server merges
+through its `/api/cards/sync` route, so a second tab and a restart both keep the converged set.
+
+Serve it from the playground server's origin with `node tools/playground-server.mjs --live
+portal-live.html` (the page answers at `GET /live`) and open the printed URL followed by `/live`.
+The second half of `test:browser` — `test/browser/live-probe.mjs` — builds the page with that tool,
+serves it beside `createPlaygroundHandler`, drives the real controls in Chromium across two
+browser launches, and checks that an added card stays local until Sync, that the vault survives the
+restart, that a card written on the server arrives on the next Sync, that forgetting scrubs the
+text on both sides and that the browser and server end with the same cards. Its checked report is
+`test/browser/live-run.json` (7 checks, `persistsAcrossRestart: true`, `converged: true`).
+
 ## Knowledge questions
 
 `askKnowledge(question, passages)` answers a question from passages that were already extracted: it

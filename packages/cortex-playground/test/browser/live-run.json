@@ -1,0 +1,105 @@
+{
+  "chrome": "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+  "origin": "http://127.0.0.1:41819",
+  "built": {
+    "scriptBytes": 143919,
+    "hash": "v+1gKgBIIIfhS6gH+r8mJUmRb76dwLCFcf2dpd/fDZs=",
+    "pageBytes": 151097
+  },
+  "facts": {
+    "tier": "idb",
+    "firstLocal": [
+      {
+        "id": "live-a",
+        "text": "browser note alpha",
+        "forgotten": false,
+        "tags": [
+          "live",
+          "probe"
+        ]
+      }
+    ],
+    "serverBeforeSync": [],
+    "finalLocal": [
+      {
+        "id": "live-a",
+        "text": "",
+        "forgotten": true,
+        "tags": []
+      },
+      {
+        "id": "server-b",
+        "text": "server note beta",
+        "forgotten": false,
+        "tags": [
+          "server"
+        ]
+      }
+    ],
+    "afterRestart": [
+      "live-a"
+    ],
+    "finalServer": [
+      {
+        "id": "live-a",
+        "text": "",
+        "forgotten": true,
+        "tags": []
+      },
+      {
+        "id": "server-b",
+        "text": "server note beta",
+        "forgotten": false,
+        "tags": [
+          "server"
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "name": "the page opens the IndexedDB tier and starts from an empty card list",
+      "ok": true,
+      "detail": "{\"tier\":\"idb\",\"initialCount\":0}"
+    },
+    {
+      "name": "a card added in the page is held by the local vault and not yet on the server",
+      "ok": true,
+      "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}],\"server\":[]}"
+    },
+    {
+      "name": "syncing sends the card to the server and reports the applied card",
+      "ok": true,
+      "detail": "{\"report\":\"applied to local 0, applied to server 0, conflicts 0, server cards 1\",\"server\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}]}"
+    },
+    {
+      "name": "the local vault still holds the card after the browser restarted",
+      "ok": true,
+      "detail": "{\"ids\":[\"live-a\"]}"
+    },
+    {
+      "name": "a card written on the server reaches the browser on the next sync",
+      "ok": true,
+      "detail": "{\"beforeSync\":false,\"local\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+    },
+    {
+      "name": "forgetting in the page scrubs the local text and the server text after sync",
+      "ok": true,
+      "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+    },
+    {
+      "name": "the browser and the server end with the same cards",
+      "ok": true,
+      "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+    }
+  ],
+  "failures": [],
+  "summary": {
+    "checks": 7,
+    "passed": 7,
+    "failed": 0,
+    "persistsAcrossRestart": true,
+    "converged": true
+  },
+  "note": "One run, two Chromium launches on one profile and one origin. The page is built by tools/playground-live.mjs from the built packages and served by the same HTTP server that mounts createPlaygroundHandler, so IndexedDB and POST /api/cards/sync share one origin. Persistence is the second launch reading the row the first wrote; convergence is the browser and server replicas ending equal after the forgotten card is synced."
+}

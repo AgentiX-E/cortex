@@ -47,6 +47,14 @@ describe('markdown adapter', () => {
       ok: true,
       confidence: 0.6,
     });
+    expect(detector.probe(bytesOf('# Title #\nbody'), {})).toMatchObject({
+      ok: true,
+      confidence: 0.6,
+    });
+    expect(detector.probe(bytesOf('##\nbody'), {})).toMatchObject({
+      ok: true,
+      confidence: 0.6,
+    });
     expect(detector.probe(bytesOf('plain words only'), {})).toMatchObject({
       ok: false,
       refusal: { reason: 'signature-mismatch' },
@@ -125,6 +133,109 @@ describe('markdown adapter', () => {
       const blocked = decoder.decode(blobOf(notHeading), ctx);
       expect(blocked.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
     }
+  });
+
+  it('reads headings inside block quotes and list items, and never from lazy continuations', () => {
+    const quoted = decoder.decode(blobOf('> # Foo\n> bar\n> baz\n'), ctx);
+    expect(quoted.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'Foo', level: '1' }]);
+    // A tab after the quote marker is the one optional space before the content.
+    const tabbed = decoder.decode(blobOf('>\t# Tabbed\nbar\n'), ctx);
+    expect(tabbed.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'Tabbed', level: '1' }]);
+    // The underline of a setext heading cannot be a lazy continuation line: it stays paragraph text.
+    const lazy = decoder.decode(blobOf('> foo\nbar\n===\n'), ctx);
+    expect(lazy.chunks.map((chunk) => chunk.labels)).toEqual([{ region: 'preamble' }]);
+    expect(lazy.chunks[0]?.text).toBe('> foo\nbar\n===');
+
+    // A list item carries its own headings; an ATX heading and a setext heading inside one.
+    const listed = decoder.decode(blobOf('- # Foo\n- Bar\n  ---\n  baz\n'), ctx);
+    expect(listed.chunks.map((chunk) => chunk.labels)).toEqual([
+      { heading: 'Foo', level: '1' },
+      { heading: 'Bar', level: '2' },
+    ]);
+    // Nested: a heading inside a list item inside a block quote.
+    const nested = decoder.decode(blobOf('> - # Nested\n'), ctx);
+    expect(nested.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'Nested', level: '1' }]);
+    // Five or more spaces after a marker leave an indented code block, not a heading.
+    const coded = decoder.decode(blobOf('-     # code\n'), ctx);
+    expect(coded.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // A fence opened inside a list item still hides its `#` lines.
+    const fenced = decoder.decode(blobOf('-\n  ```\n  # not a heading\n  ```\n- # Real\n'), ctx);
+    expect(fenced.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Real', level: '1' },
+    ]);
+  });
+
+  it('keeps list, ordered-list and depedented paragraph lines out of headings', () => {
+    const ordered = decoder.decode(blobOf('1. one\n2. two\n'), ctx);
+    expect(ordered.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // An ordered list numbered from 2 cannot interrupt the open paragraph: the line stays a paragraph.
+    const interrupt = decoder.decode(blobOf('foo\n2. bar\n'), ctx);
+    expect(interrupt.chunks.map((chunk) => chunk.labels)).toEqual([{ region: 'preamble' }]);
+    // An empty `-` cannot interrupt a paragraph either, so it is the setext underline of `foo`.
+    const underline = decoder.decode(blobOf('foo\n-\n'), ctx);
+    expect(underline.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'foo', level: '2' }]);
+    // Inside a list item an empty sibling item is ordinary (`- foo` / `-`), not an underline.
+    const sibling = decoder.decode(blobOf('- foo\n-\n'), ctx);
+    expect(sibling.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // A blank line inside a list item keeps the item open, and the indented line is its paragraph.
+    const blank = decoder.decode(blobOf('- foo\n\n  bar\n'), ctx);
+    expect(blank.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // A paragraph line dedented out of the list item is a lazy continuation, while `#` still starts
+    // a new heading because an ATX heading can interrupt a paragraph.
+    const lazy = decoder.decode(blobOf('- foo\nbar\n# Heading\n'), ctx);
+    expect(lazy.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Heading', level: '1' },
+    ]);
+    // A tab-indented line is an indented code block, so its `#` is not a heading.
+    const tabCode = decoder.decode(blobOf('\t# code\n# Real\n'), ctx);
+    expect(tabCode.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Real', level: '1' },
+    ]);
+    // A setext heading whose underline sits under a block quote line is a thematic break.
+    const quoteBreak = decoder.decode(blobOf('> quote\n---\n'), ctx);
+    expect(quoteBreak.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+  });
+
+  it('matches container markers without a space and lets block starts interrupt paragraphs', () => {
+    // `>` needs no space before the heading text, as a new quote and as a continued one.
+    const tight = decoder.decode(blobOf('># Tight\n'), ctx);
+    expect(tight.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'Tight', level: '1' }]);
+    const continued = decoder.decode(blobOf('> # Foo\n>bar\n'), ctx);
+    expect(continued.chunks.map((chunk) => chunk.labels)).toEqual([{ heading: 'Foo', level: '1' }]);
+    // `-foo` is not a list item, so it stays a paragraph and the next `#` is a heading.
+    const notItem = decoder.decode(blobOf('-foo\n# Real\n'), ctx);
+    expect(notItem.chunks.map((chunk) => chunk.labels)).toEqual([
+      { region: 'preamble' },
+      { heading: 'Real', level: '1' },
+    ]);
+    // A block quote and a fence can interrupt the paragraph of a list item.
+    const quoteAfterItem = decoder.decode(blobOf('- foo\n> bar\n'), ctx);
+    expect(quoteAfterItem.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    const fenceAfterItem = decoder.decode(blobOf('- foo\n```\n# hidden\n```\n'), ctx);
+    expect(fenceAfterItem.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // At top level a non-empty bullet or an ordered list starting at 1 interrupts a paragraph.
+    const bullet = decoder.decode(blobOf('foo\n- bar\n'), ctx);
+    expect(bullet.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    const ordered = decoder.decode(blobOf('foo\n1. bar\n'), ctx);
+    expect(ordered.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // An underline indented by four columns is indented code, not a setext underline.
+    const deepUnderline = decoder.decode(blobOf('foo\n    ---\n'), ctx);
+    expect(deepUnderline.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    // Four spaces after a quoted paragraph line continue the paragraph lazily.
+    const lazyIndented = decoder.decode(blobOf('> foo\n    bar\n'), ctx);
+    expect(lazyIndented.chunks.map((chunk) => chunk.labels)).toEqual([{ region: 'preamble' }]);
+    // A list that leaves a block quote interrupts the quoted paragraph when it may (`- bar`, `1. bar`);
+    // an ordered list starting at 2 cannot, so that line stays a lazy continuation of the paragraph.
+    for (const interrupting of ['> foo\n- bar\n', '> foo\n1. bar\n']) {
+      const closed = decoder.decode(blobOf(interrupting), ctx);
+      expect(closed.chunks.every((chunk) => chunk.labels?.heading === undefined)).toBe(true);
+    }
+    const lazyOrdered = decoder.decode(blobOf('> foo\n2. bar\n'), ctx);
+    expect(lazyOrdered.chunks.map((chunk) => chunk.labels)).toEqual([{ region: 'preamble' }]);
+    expect(lazyOrdered.chunks[0]?.text).toBe('> foo\n2. bar');
   });
 
   it('ignores heading markers inside fenced code blocks', () => {

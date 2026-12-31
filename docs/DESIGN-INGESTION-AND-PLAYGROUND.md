@@ -3795,9 +3795,9 @@ question is the portal's floor until the LLM proposer path is wired.
   `AnnotationProperty`, which OWL API rejects — all three syntaxes now declare used-but-undeclared
   annotation predicates; (4) the Markdown adapter ignored Setext headings, treated indented and
   closed ATX headings inconsistently and saw `#` inside fenced code as headings — ATX/Setext/fence
-  rules follow CommonMark 0.31.2, measured on its 652-example corpus (645 agree, 7 headings inside
-  block quotes or list items pinned as known limitations at indices 93, 228, 229, 230, 232, 278,
-  300); (5) the TSV adapter applied CSV quoting instead of TSV backslash escaping, corrupting
+  rules follow CommonMark 0.31.2, measured on its 652-example corpus (645 agreed in round 232;
+  round 233 replaced the line scanner with a container model and all 652 now agree — see section
+  38); (5) the TSV adapter applied CSV quoting instead of TSV backslash escaping, corrupting
   quoted cells and not reversing the exporter's escapes — `DelimitedFormat.quoting` now selects the
   parser and `unescapeTsvField` reverses `\t`, `\n`, `\r`, `\\`.
 - Gates: `tools` pytest 4,945 passed / 54 skipped / 331 subtests; `cortex-io` 1,120 tests in 77
@@ -3809,6 +3809,56 @@ question is the portal's floor until the LLM proposer path is wired.
   (`cortex-io` 360 files / 949 KiB); `manual:check` 12 pages / 114 examples; release-candidate
   evidence re-emitted and matching (8 packages, 31 gates, publishable; `cortex-io` 360 files /
   4,049,607 B / `48d498dddd18…`).
+- SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
+  `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
+  ¥1,090.109243).
+
+## 38. Status after round 233
+
+- `cortex-io` Markdown now models container blocks: `packages/cortex-io/src/ingestion/adapters/text/markdown.ts`
+  was rewritten around a cursor carrying a four-column tab stop and an explicit stack of block-quote
+  and list-item containers, so the section builder knows which markers stay open, which lines are
+  lazy continuations, and which indentation is still structural. On the CommonMark 0.31.2
+  652-example corpus (`tools/fixtures/commonmark/spec.json`) every example now agrees — the
+  mismatch list is empty, closing the seven headings inside block quotes or list items pinned in
+  round 232.
+- Markdown rules the container model encodes: a block-quote marker is `>` with an optional space
+  or tab; a list item is `- + *` or one to nine digits plus `.` or `)` followed by a space, tab or
+  end of line; one to four columns after the marker set the content indent and five or more make
+  the item an indented code block; a tab is a four-column tab stop; paragraphs are interrupted by
+  block quotes, thematic breaks, fences, ATX headings and list items that are non-empty (and, when
+  ordered, start at 1), while an open sibling list item may continue with an empty item or any
+  start number; a lazy continuation line never becomes a Setext underline, and four columns of
+  indentation after any container are indented code rather than a Setext underline.
+  `adapters.test.ts` has 26 tests (headings inside quotes and items, tabbed markers, nested
+  containers, list and ordered-list interruption, fenced code inside items, four-column
+  indentation), `markdown.ts` is at 100/100/100/100 and `test_input_interop.py` asserts the
+  mismatch list is empty.
+- `cortex-playground` gained a live dual-store page. `tools/playground-live.mjs --out FILE`
+  bundles the built `openCardVault`/`syncCardVault`/`cardSyncTransport`/`webLockPort` surface and
+  `openBrowserStorage` into one IIFE through esbuild 0.28.2, inlines it in a single `<script>`,
+  pins it with a SHA-256 CSP (`default-src 'none'; style-src 'unsafe-inline';
+  script-src 'sha256-…'; connect-src 'self'; base-uri 'none'; form-action 'none'`) and refuses a
+  bundle that contains `</script`. The page opens the IndexedDB tier, keeps cards in a vault with
+  `navigator.locks`, adds and forgets cards, and syncs with `POST /api/cards/sync`.
+  `tools/playground-server.mjs --live FILE` serves that page at `GET /live` on the same origin as
+  the card API, and `packages/cortex-playground/test/browser/live-probe.mjs` drives it in real
+  Chromium across two launches on one profile: 7 checks pass (`tier` idb, add before sync stays
+  local, sync reports applied cards, the card survives a restart, a server-written card arrives on
+  the next sync, forgetting scrubs both stores after sync, both sides end equal), recording
+  `test/browser/live-run.json` (7 checks, `persistsAcrossRestart: true`, `converged: true`; page
+  151,097 B, script 143,919 B, SHA-256 `v+1gKgBIIIfhS6gH+r8mJUmRb76dwLCFcf2dpd/fDZs=`). CI runs
+  the probe fresh and compares it with the committed reading.
+- Gates: `tools` pytest 4,948 passed / 54 skipped / 331 subtests; `cortex-io` 1,123 tests in 77
+  files (whole repository 13,012 tests in 716 files); `coverage:gate` 533 files over four
+  dimensions (31 exempt, 0 ratcheted); export census 3,897 exports / 2,328 with a non-test caller
+  / 1,569 orphans in 36 groups (`createPlaygroundHandler` left the ledger when
+  `tools/playground-server.mjs` began importing it); `entry-guard` holds the playground root at 64
+  files / 710,196 B and `./node` at 73 files / 831,345 B; `bundle-guard` 0 increment;
+  `install-smoke` 8 packages 1,716 files / 6,820 KiB (`cortex-io` 360 files / 956 KiB);
+  `manual:check` 12 pages / 114 examples; release-candidate evidence re-emitted and matching
+  (8 packages, 31 gates, publishable; `cortex-io` 360 files / 4,076,654 B /
+  `1c4ecc039bdd…`, `cortex-playground` 231 files / 2,611,128 B / `c163816f4c2a…`).
 - SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
   `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
   ¥1,090.109243).

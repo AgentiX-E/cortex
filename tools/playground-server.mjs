@@ -4,7 +4,12 @@
  * approval queue whose pause and resume runs are streamed as AG-UI events over SSE, and the
  * memory-card replica whose dual-store sync route merges a browser replica into the server's.
  *
- *     node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE]
+ *     node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE] [--live FILE]
+ *
+ * `--live FILE` serves the single-file page built by `tools/playground-live.mjs` at `GET /live` on
+ * the same origin as the card routes, which is what its `connect-src 'self'` policy and its
+ * IndexedDB vault need: open the printed URL followed by `/live` and the page syncs with this
+ * server's `/api/cards/sync` route.
  *
  * Prints the listening URL on stdout (`playground listening on http://127.0.0.1:PORT (queue: ...)`)
  * and serves until SIGINT or SIGTERM, then closes the listener and exits. The queue file defaults
@@ -13,12 +18,14 @@
  * local run works out of the box — a deployment sets the variable.
  */
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ledgerRows } from './playground-page.mjs';
 import { capabilityTiles } from '../packages/cortex-playground/dist/index.js';
 import {
+  createPlaygroundHandler,
   openCardFile,
   openQueueFile,
   startPlaygroundServer,
@@ -29,7 +36,8 @@ const REPO = resolve(HERE, '..');
 const LEDGER = join(REPO, 'docs', 'PRODUCT-CAPABILITY-LEDGER.md');
 const DEMO_KEY = 'playground-demo-key';
 
-const USAGE = 'usage: node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE]\n';
+const USAGE =
+  'usage: node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE] [--live FILE]\n';
 
 function usageError() {
   process.stderr.write(USAGE);
@@ -41,6 +49,7 @@ function parseArgs(argv) {
     port: 0,
     queue: join(process.cwd(), '.cortex-playground', 'queue.json'),
     cards: join(process.cwd(), '.cortex-playground', 'cards.json'),
+    live: undefined,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -63,11 +72,44 @@ function parseArgs(argv) {
       if (value === undefined || value.startsWith('--')) return undefined;
       options.cards = value;
       index += 1;
+    } else if (argument === '--live') {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith('--')) return undefined;
+      options.live = value;
+      index += 1;
     } else {
       return undefined;
     }
   }
   return options;
+}
+
+/** Listen like `startPlaygroundServer`, with `GET /live` answering the built page first. */
+async function startWithLivePage(options, livePage) {
+  const handler = createPlaygroundHandler(options);
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    if (path === '/live' || path === '/live.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(livePage);
+      return;
+    }
+    handler(req, res);
+  });
+  await new Promise((resolveListen, reject) => {
+    server.once('error', reject);
+    server.listen(options.port ?? 0, '127.0.0.1', () => resolveListen(undefined));
+  });
+  const address = server.address();
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+    close: () =>
+      new Promise((resolveClose) => {
+        server.closeAllConnections();
+        server.close(() => resolveClose(undefined));
+      }),
+  };
 }
 
 async function main(argv) {
@@ -80,13 +122,18 @@ async function main(argv) {
   const configuredKey = process.env.CORTEX_APPROVAL_KEY;
   const approvalKey =
     configuredKey === undefined || configuredKey.trim() === '' ? DEMO_KEY : configuredKey;
-  const server = await startPlaygroundServer({
-    tiles,
-    approvalKey,
-    store,
-    cards,
-    port: options.port,
-  });
+  const livePage =
+    options.live === undefined ? undefined : readFileSync(resolve(options.live), 'utf8');
+  const server =
+    livePage === undefined
+      ? await startPlaygroundServer({
+          tiles,
+          approvalKey,
+          store,
+          cards,
+          port: options.port,
+        })
+      : await startWithLivePage({ tiles, approvalKey, store, cards, port: options.port }, livePage);
   process.stdout.write(
     `playground listening on ${server.url} (queue: ${store.file}; cards: ${cards.file}; ` +
       `${String(tiles.length)} tiles; signing key: ${

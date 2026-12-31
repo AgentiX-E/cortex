@@ -48,7 +48,7 @@
     "lint": "eslint src/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "rm -rf dist *.tsbuildinfo coverage",
-    "test:browser": "node test/browser/cards-probe.mjs"
+    "test:browser": "node test/browser/cards-probe.mjs && node test/browser/live-probe.mjs"
   },
   "dependencies": {
     "@agentix-e/cortex-ai": "workspace:^",

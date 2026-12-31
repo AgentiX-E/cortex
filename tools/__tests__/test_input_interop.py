@@ -15,9 +15,9 @@ repository's own fixtures (`csv`, `eml`, `html`, `jsonl`, `markdown`, `obo`, `ow
   each line's cells must be the flattened values the writer emitted.
 - `markdown` is judged against the 652 examples of the CommonMark 0.31.2 specification
   (`tools/fixtures/commonmark/spec.json`): the heading-level sequence the decoder reports must
-  equal the `<h1>`..`<h6>` sequence of each example's expected HTML, except the seven examples
-  whose headings live inside a block quote or list item (container blocks the section scanner does
-  not model; listed explicitly below).
+  equal the `<h1>`..`<h6>` sequence of each example's expected HTML, headings inside block quotes
+  and list items included. All 652 agree, so the assertion is an exact empty mismatch list rather
+  than a pinned exception set.
 - `obo` is written by a Python OBO 1.4 writer; terms and typedefs must decode to the labels and
   cells of the stanzas written.
 - `transcript` is written by a Python turn writer; every line must come back as one `turn` chunk
@@ -272,13 +272,9 @@ def test_markdown_headings_agree_with_the_commonmark_spec_examples() -> None:
         expected = re.findall(r'<h([1-6])[ >]', example['html'])
         if ours != expected:
             mismatches.append(example['example'])
-    # The seven disagreements are headings inside block quotes or list items: the section scanner
-    # does not model those container blocks, and the list is pinned so a new class of
-    # disagreement cannot hide inside it.
-    assert mismatches == [93, 228, 229, 230, 232, 278, 300]
-    by_example = {example['example']: example for example in spec}
-    for number in mismatches:
-        assert '<blockquote>' in by_example[number]['html'] or '<li>' in by_example[number]['html']
+    # The scanner models block-quote and list-item containers, so every example agrees: the
+    # mismatch list is empty and any new disagreement fails here by its example number.
+    assert mismatches == []
 
 
 OBO_TEXT = """format-version: 1.4

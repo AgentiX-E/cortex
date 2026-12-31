@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+/**
+ * Build the playground's live dual-store page: memory cards in the browser's IndexedDB vault,
+ * synced with a running playground server through `POST /api/cards/sync`.
+ *
+ *     node tools/playground-live.mjs --out portal-live.html
+ *
+ * The page is the browser half of the card protocol as a human can use it: add a card, forget a
+ * card, press "Sync with server", and watch the browser replica and the server replica converge.
+ * Nothing on the page decides anything — every card rule comes from the package's own compiled
+ * modules (`openCardVault`, `syncCardVault`, `cardSyncTransport`, `webLockPort`), bundled for the
+ * browser by esbuild, and every merge is performed by the server's `/api/cards/sync` route and
+ * re-merged in the vault.
+ *
+ * The Content Security Policy pins the inlined script by its SHA-256 digest and permits the network
+ * only to the page's own origin (`connect-src 'self'`): the page cannot talk to another origin, and
+ * it only runs the bundle this tool built. Serve it from the playground server's origin — `node
+ * tools/playground-server.mjs --live portal-live.html` serves it at `/live` — so IndexedDB rows and
+ * `/api/cards/sync` share one origin.
+ */
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { PORTAL_STYLE, escapeHtml } from '../packages/cortex-playground/dist/index.js';
+
+/**
+ * The browser entry, bundled against the compiled packages. It is glue only: the vault, the sync
+ * client and the transport are the tested module functions, so the page has no second rule set.
+ */
+const CLIENT_SOURCE = `
+import {
+  openCardVault,
+  syncCardVault,
+  cardSyncTransport,
+  webLockPort,
+} from './packages/cortex-playground/dist/index.js';
+import { openBrowserStorage } from './packages/cortex-storage/dist/browser/opfs.js';
+
+const DB = 'cortex-playground-live';
+
+const list = document.getElementById('cards');
+const status = document.getElementById('status');
+const report = document.getElementById('report');
+const form = document.getElementById('card-form');
+const idInput = document.getElementById('card-id');
+const textInput = document.getElementById('card-text');
+const tagsInput = document.getElementById('card-tags');
+const syncButton = document.getElementById('sync');
+
+let vault;
+
+function showStatus(text) {
+  status.textContent = text;
+}
+
+function render(replica) {
+  list.textContent = '';
+  for (const card of replica.cards) {
+    const item = document.createElement('li');
+    if (card.deleted === true) {
+      item.className = 'pg-forgotten';
+      item.textContent = card.id + ' (forgotten)';
+    } else {
+      const tags = card.tags.length === 0 ? '' : ' [' + card.tags.join(', ') + ']';
+      const label = document.createElement('span');
+      label.textContent = card.id + ': ' + card.text + tags;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset['cardId'] = card.id;
+      button.textContent = 'Forget';
+      button.addEventListener('click', () => {
+        void forget(card.id);
+      });
+      item.appendChild(label);
+      item.appendChild(button);
+    }
+    list.appendChild(item);
+  }
+  window.__liveReplica = replica;
+}
+
+async function refresh() {
+  const replica = await vault.read();
+  render(replica);
+  return replica;
+}
+
+async function add(id, text, tags) {
+  const outcome = await vault.put({ id: id, text: text, tags: tags });
+  if (outcome.ok !== true) {
+    showStatus('refused: ' + outcome.problems.map((problem) => problem.kind).join(', '));
+    return;
+  }
+  showStatus('Saved card "' + id + '".');
+  await refresh();
+}
+
+async function forget(id) {
+  const outcome = await vault.forget(id);
+  if (outcome.ok !== true) {
+    showStatus('refused: ' + outcome.problems.map((problem) => problem.kind).join(', '));
+    return;
+  }
+  showStatus(
+    outcome.replay === true
+      ? 'Card "' + id + '" was already forgotten.'
+      : 'Forgot card "' + id + '".',
+  );
+  await refresh();
+}
+
+async function sync() {
+  const synced = await syncCardVault(vault, cardSyncTransport(fetch, '/api/cards/sync'));
+  report.textContent =
+    'applied to local ' + synced.report.appliedToLocal.length +
+    ', applied to server ' + synced.report.appliedToRemote.length +
+    ', conflicts ' + synced.report.conflicts.length +
+    ', server cards ' + synced.server.cards.length;
+  showStatus('Synced with the server.');
+  await refresh();
+  window.__synced = (window.__synced ?? 0) + 1;
+}
+
+async function start() {
+  const opened = await openBrowserStorage({
+    tiers: ['idb'],
+    idbDatabaseName: DB,
+    onSecondTab: 'allow',
+  });
+  document.body.dataset['tier'] = opened.tier;
+  vault = openCardVault({
+    backend: opened.storage,
+    replica: 'browser',
+    lock: webLockPort(navigator.locks),
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const id = idInput.value.trim();
+    const text = textInput.value;
+    const tags = tagsInput.value
+      .split(/[,\\s]+/)
+      .filter((tag) => tag !== '');
+    void add(id, text, tags);
+  });
+  syncButton.addEventListener('click', () => {
+    void sync().catch((error) => {
+      showStatus('sync failed: ' + (error && error.message ? error.message : String(error)));
+    });
+  });
+  await refresh();
+  window.__ready = true;
+}
+
+void start().catch((error) => {
+  showStatus('the demo failed to start: ' + (error && error.message ? error.message : String(error)));
+  window.__ready = true;
+});
+`;
+
+const LIVE_STYLE =
+  PORTAL_STYLE +
+  '.pg-live{display:grid;gap:1rem;max-width:52rem;margin:1.5rem 0}' +
+  '.pg-live form{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:flex-end}' +
+  '.pg-live label{display:grid;gap:0.25rem;font-size:0.9rem}' +
+  '.pg-live input{padding:0.35rem 0.5rem;border:1px solid #d0d7de;border-radius:6px}' +
+  '.pg-live button{padding:0.35rem 0.7rem;border:1px solid #d0d7de;border-radius:6px;background:#f6f8fa;cursor:pointer}' +
+  '.pg-live ul{list-style:none;padding:0;display:grid;gap:0.4rem}' +
+  '.pg-live li{display:flex;gap:0.6rem;align-items:center;border:1px solid #d0d7de;border-radius:6px;padding:0.4rem 0.6rem}' +
+  '.pg-forgotten{color:#57606a;font-style:italic}' +
+  '.pg-message{color:#57606a}';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+async function buildBundle(esbuild) {
+  const result = await esbuild.build({
+    stdin: { contents: CLIENT_SOURCE, resolveDir: REPO, sourcefile: 'playground-live.js' },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+    sourcemap: false,
+    logLevel: 'silent',
+  });
+  const output = result.outputFiles[0];
+  if (output === undefined) throw new Error('esbuild produced no script');
+  const text = output.text;
+  if (text.includes('</script')) {
+    throw new Error('the bundle contains a closing script tag and cannot be inlined');
+  }
+  return text;
+}
+
+export async function renderLive() {
+  const esbuild = await import('esbuild');
+  const bundle = await buildBundle(esbuild);
+  const hash = createHash('sha256').update(bundle, 'utf8').digest('base64');
+  const csp =
+    "default-src 'none'; style-src 'unsafe-inline'; " +
+    `script-src 'sha256-${hash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`;
+  const note = escapeHtml(
+    `Script: ${String(bundle.length)} bytes, SHA-256 ${hash}. ` +
+      'Cards live in the IndexedDB vault of this browser; Sync merges them with the portal server.',
+  );
+  const html =
+    '<!doctype html>\n' +
+    '<html lang="en">\n' +
+    '<head>\n' +
+    '<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">\n` +
+    '<title>Cortex playground — dual-store memory cards</title>\n' +
+    `<style>${LIVE_STYLE}</style>\n` +
+    '</head>\n' +
+    '<body>\n' +
+    '<main class="pg-portal pg-live">\n' +
+    '<h1>Dual-store memory cards</h1>\n' +
+    '<p class="pg-message">This page keeps one card replica in this browser (IndexedDB) and ' +
+    'syncs it with the portal server at <code>/api/cards/sync</code>. Add a card, forget a card, ' +
+    'then press Sync: both replicas merge deterministically and the server answers with the ' +
+    'converged view.</p>\n' +
+    '<form id="card-form">\n' +
+    '<label>id <input id="card-id" name="id" required></label>\n' +
+    '<label>text <input id="card-text" name="text" required></label>\n' +
+    '<label>tags <input id="card-tags" name="tags" placeholder="a, b"></label>\n' +
+    '<button id="add" type="submit">Add card</button>\n' +
+    '</form>\n' +
+    '<p id="status" class="pg-message"></p>\n' +
+    '<ul id="cards"></ul>\n' +
+    '<p><button id="sync" type="button">Sync with server</button></p>\n' +
+    '<p id="report" class="pg-message"></p>\n' +
+    '<p class="pg-message"><a href="/cards">Server card workspace</a></p>\n' +
+    `<p class="pg-message">${note}</p>\n` +
+    '</main>\n' +
+    `<script>${bundle}</script>\n` +
+    '</body>\n' +
+    '</html>\n';
+  return { html, scriptBytes: bundle.length, hash };
+}
+
+async function main(argv) {
+  const at = argv.indexOf('--out');
+  const out = at === -1 ? undefined : argv[at + 1];
+  if (out === undefined || out.startsWith('--')) {
+    process.stderr.write('usage: node tools/playground-live.mjs --out FILE\n');
+    return 2;
+  }
+  const page = await renderLive();
+  writeFileSync(resolve(out), page.html, 'utf8');
+  process.stdout.write(
+    `wrote ${out} (${String(page.scriptBytes)} script bytes, SHA-256 ${page.hash})\n`,
+  );
+  return 0;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

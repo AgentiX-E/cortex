@@ -905,13 +905,16 @@ the audit previously recorded as in-repo only: Python `csv`, `tsv`, `email`, `js
 to the expected cells and blocks; OBO text matches the obonet writer, a transcript carries four
 roles, and OWL API writes an OWL/XML document for the opt-in live check. Markdown is measured
 against the 652-example CommonMark 0.31.2 specification corpus (`tools/fixtures/commonmark/spec.json`,
-sha256 `d431b29d…`, CC-BY-SA-4.0): 645 cases agree, and the 7 that do not (indices 93, 228, 229,
-230, 232, 278, 300) are headings inside block quotes or list items, which the line-oriented section
-builder does not model and the suite pins by index as a known limitation. The Markdown adapter now
-implements CommonMark ATX headings (0–3 indent, optional closing `#` run, empty headings) and
-Setext headings, skips container/thematic/link-definition/indented-code lines as Setext candidates,
-and ignores heading markers inside fenced code blocks (including backtick info strings containing a
-backtick). The TSV adapter now follows TSV rather than CSV quoting: fields are split on the tab and
+sha256 `d431b29d…`, CC-BY-SA-4.0): all 652 cases agree and the mismatch list is asserted empty. The
+Markdown adapter models block-quote and list-item containers on every line before deciding whether
+what is left is a heading, so ATX and Setext headings inside `> # Foo`, `- # Foo` and `- Bar` /
+`  ---` are placed where CommonMark places them, and a lazily continued paragraph line cannot
+become a Setext underline (`> foo` / `bar` / `===` stays paragraph text). It implements CommonMark
+ATX headings (0–3 indent, optional closing `#` run, empty headings) and Setext headings, applies
+the list-interrupts-paragraph rules (non-empty item; ordered list only when starting at 1),
+recognises tabs as four-column tab stops and indented code as four columns from the container
+content, and ignores heading markers inside fenced code blocks (including a fence opened inside a
+list item and backtick info strings containing a backtick). The TSV adapter now follows TSV rather than CSV quoting: fields are split on the tab and
 only `\t`, `\n`, `\r` and `\\` are backslash-escaped (`\x` for any other `x` stays literal), matching
 the exporter and making export-to-read round trips lossless. `tools/io-spectrum-audit.py` now
 records an external basis for all 42 inputs and all 21 exports — `inputsExternal` 42,

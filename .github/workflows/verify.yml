@@ -292,6 +292,9 @@ jobs:
           # The playground's card vault reading: its own variable so the job does not overwrite the
           # committed `packages/cortex-playground/test/browser/cards-run.json` in the workspace.
           CORTEX_RESULTS_CARDS: /tmp/fresh-cards-run.json
+          # The live dual-store page reading (tools/playground-live.mjs driven in Chromium): its own
+          # variable so the job does not overwrite the committed `live-run.json` in the workspace.
+          CORTEX_RESULTS_LIVE: /tmp/fresh-live-run.json
         run: pnpm test:browser
 
       # The card-vault reading is the playground's browser artefact: the probe ran above and wrote
@@ -302,6 +305,15 @@ jobs:
           node packages/cortex-playground/test/browser/cards-probe.mjs --check \
             --committed packages/cortex-playground/test/browser/cards-run.json \
             --fresh /tmp/fresh-cards-run.json
+
+      # The live dual-store page reading: the probe built the page with tools/playground-live.mjs,
+      # served it on the playground handler's origin and drove it in Chromium; this compares the
+      # check list, order and readiness flags with the committed file, in check-only mode.
+      - name: The committed live dual-store reading still describes this tree
+        run: |
+          node packages/cortex-playground/test/browser/live-probe.mjs --check \
+            --committed packages/cortex-playground/test/browser/live-run.json \
+            --fresh /tmp/fresh-live-run.json
 
       # The fourth reading, and the first one that needs **two** targets on one profile. `onSecondTab`
       # exists because `openBrowserStorage` used to answer a second tab with a silent fallback to
