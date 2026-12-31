@@ -110,6 +110,13 @@
       "why": "The browser job re-runs the card-vault probe in Chromium over one IndexedDB profile and two browser processes, writes to /tmp/fresh-cards-run.json, and compares check names, order, outcomes, restart and convergence with this reading via cards-probe.mjs --check."
     },
     {
+      "path": "packages/cortex-playground/test/browser/live-run.json",
+      "kind": "recomputed",
+      "job": "browser",
+      "workflow": ".github/workflows/verify.yml",
+      "why": "The browser job re-runs the live dual-store probe in Chromium over two launches of one IndexedDB profile and one origin, writes to /tmp/fresh-live-run.json, and compares check names, order, outcomes, persistence and convergence with this reading via live-probe.mjs --check."
+    },
+    {
       "path": "packages/cortex-storage/test/browser/bundle-run.json",
       "kind": "recomputed",
       "job": "browser",
