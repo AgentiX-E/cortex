@@ -98,6 +98,7 @@ import {
   renderBatchConvertPage,
   renderBatchValidationPage,
   renderGraphEditPage,
+  renderConsolidatePage,
   renderVocabularyPage,
   renderXtmPage,
   renderOpenUiFormPage,
@@ -108,6 +109,7 @@ import {
 import type { CardWorkspaceOutcome } from '../portal.js';
 import { renderOpenUi } from '../openui.js';
 import {
+  renderConsolidateFormPage,
   renderBiopaxFormPage,
   renderRulemlFormPage,
   renderWikitextFormPage,
@@ -146,6 +148,7 @@ import { readRuleml } from '../ruleml.js';
 import { readWikitext } from '../wikitext.js';
 import { readDsn } from '../dsn.js';
 import { readInference } from '../inference.js';
+import { readConsolidation } from '../consolidation.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -1504,6 +1507,25 @@ export function createPlaygroundHandler(
       sendHtml(res, renderChunksPage(await readChunks(file.fileName, file.bytes, tenant)));
       return;
     }
+    if (method === 'GET' && path === '/consolidate') {
+      sendHtml(res, renderConsolidateFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/consolidate') {
+      const form = await readStudioForm(req);
+      const file = requireUploadFile(form);
+      const reading = readConsolidation(file.fileName, file.bytes, tenant);
+      if (form.fields['format'] === 'json') {
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="consolidate.json"',
+        });
+        res.end(JSON.stringify({ consolidation: reading }));
+        return;
+      }
+      sendHtml(res, renderConsolidatePage(reading));
+      return;
+    }
     if (method === 'POST' && path === '/convert') {
       const form = await readStudioForm(req);
       const file = requireUploadFile(form);
@@ -1898,6 +1920,15 @@ export function createPlaygroundHandler(
       const bytes = new Uint8Array(await readBody(req));
       const reading = await readChunks(name, bytes, tenant);
       sendJson(res, 200, { reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/consolidate') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'consolidate needs a non-blank name query parameter');
+      }
+      const bytes = new Uint8Array(await readBody(req));
+      sendJson(res, 200, { consolidation: readConsolidation(name, bytes, tenant) });
       return;
     }
     if (method === 'POST' && path === '/api/qa') {

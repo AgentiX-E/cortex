@@ -215,7 +215,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; `GET`/`POST /batch-convert` serve the batch convert page (multipart `file` parts plus `format` and optional `variant`, plus an optional `archive=zip` field or query flag that answers one stored ZIP archive download instead of the page) and `POST /api/batch-convert` answers `{batchConvert}` (or the archive when `archive=zip` is asked); `GET`/`POST /batch-validate` serve the batch validation page (multipart `shapes` and one or more `data` parts, plus the optional `format` field described in Batch validation) and `POST /api/batch-validate` answers `{batchValidation}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `decide` for the decision routes, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`; a host-injected `limiter` replaces that per-process limiter. A non-loopback host without `auth` is refused at start. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /consolidate` serve the memory consolidation workbench (form and multipart snapshot result) and `POST /api/consolidate?name=` answers `{consolidation}` (a `format=json` form field answers the reading as a `consolidate.json` attachment); `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; `GET`/`POST /batch-convert` serve the batch convert page (multipart `file` parts plus `format` and optional `variant`, plus an optional `archive=zip` field or query flag that answers one stored ZIP archive download instead of the page) and `POST /api/batch-convert` answers `{batchConvert}` (or the archive when `archive=zip` is asked); `GET`/`POST /batch-validate` serve the batch validation page (multipart `shapes` and one or more `data` parts, plus the optional `format` field described in Batch validation) and `POST /api/batch-validate` answers `{batchValidation}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `decide` for the decision routes, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`; a host-injected `limiter` replaces that per-process limiter. A non-loopback host without `auth` is refused at start. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -749,9 +749,10 @@ parameter for the same reason. It does not connect to or validate a data source.
 
 ## Server-side SVG drawings
 
-Three portal views carry a server-rendered SVG drawing: the SKOS vocabulary page draws the concept
-tree, the XTM topic-map page draws the ring of topics and associations, and the SHACL validation
-report page draws one result row per `sh:result`. The portal is script-free by contract (one static
+Five portal views carry a server-rendered SVG drawing: the SKOS vocabulary page draws the concept
+tree, the XTM topic-map page draws the ring of topics and associations, the SHACL validation
+report page draws one result row per `sh:result`, the inference page draws the rule derivation and
+the consolidation page draws each memory's retrievability before and after consolidation. The portal is script-free by contract (one static
 document under a denying CSP), so each drawing is plain markup computed on the server: no layout
 engine, no canvas, no client graph library, and the same reading produces the same bytes. Each
 `<svg>` carries `role="img"`, `focusable="false"`, a `<title>` and a `<desc>` wired by
@@ -1225,3 +1226,40 @@ form (`signal`, `name`, `key`, `value`, `status`, `agg`, `group`), the aggregate
 the metric, span and log tables with every value escaped. `GET /api/observability` returns the raw
 snapshot as JSON. `createPlaygroundHandler` accepts an optional `observability` buffer; absent, the
 routes answer with an empty buffer. The studio navigation links the page.
+
+## Memory consolidation workbench
+
+`src/consolidation.ts` runs core's `consolidate()` over a JSON snapshot and reads the store back
+through the same graph, so the workbench is a view of the memory stage without a script or a
+client. A snapshot is `{ now, memories, accesses?, forgettingThreshold?, decay? }`; each memory
+needs `id`, `stability` (> 0), `difficulty` ([1, 10]) and `lastAccessedAt`, and may carry `content`,
+`value`, `confidence`, `sourceTrust` (all three in [0, 1]), `source`, `type`
+(`episodic | semantic | procedural`), `tags` (string array), `createdAt` and `reads` (a non-negative
+integer). An access is `{ memoryId, outcome, at, coactiveWith? }`. Validation is field-by-field
+with named refusals: `malformed-json`, `not-an-object`, `invalid-now`,
+`invalid-forgetting-threshold`, `invalid-decay`, `invalid-memories`, `invalid-accesses`,
+`invalid-memory`, `invalid-memory-field`, `duplicate-memory-id`, `invalid-access`,
+`invalid-access-field`, `unknown-memory` and `unknown-coactive-memory`, with the offending path in
+the detail; structural refusals are reported before memory entries, and memory entries before
+accesses, so one snapshot never hides the next problem behind an earlier one.
+
+`consolidationOf(fileName, text, tenant)` is the pure half and `readConsolidation(fileName, bytes,
+tenant?)` the byte entry the Node server calls; both return `{ ok: true, ... }` with the tenant,
+file name, `now`, the effective `forgettingThreshold` (`null` for the kernel default) and `decay`
+flag, the memory and access counts, `retained`, `strengthened`, `forgotten`, `decayedEdges`, one row
+per memory (`stability`, `difficulty`, `retrievability`, `lastAccessed` before and after, and
+`forgotten`) and one deduplicated `{ a, b, weight }` row per edge (`coactiveWith` pairs, self pairs
+skipped, weight read after the decay pass), or `{ ok: false, refusals }`.
+
+`consolidationComponent(reading)` is the closed summary tree (memories in and out, forgotten,
+accesses, strengthened, edges, edges removed by decay, the threshold as `kernel default` or its
+number, and whether edge decay ran; the badge says `nothing forgotten` or `N forgotten`, and a
+refused snapshot gives `refused` plus one `refused: <reason>` row per refusal).
+`consolidationDiagramOf(reading)` draws the four-column SVG (`memory`, `retrievability before`,
+`after`, `outcome`) with one bar per retrievability value clamped to the bar width, an empty bar
+and `forgotten` verdict for a forgotten memory, at most `MAX_CONSOLIDATION_ROWS` = 16 rows and a
+caption stating the full counts and the cap. `renderConsolidatePage` prints the summary, the
+figure, the memories and the edges (every value escaped) or the refusal list;
+`renderConsolidateFormPage` is the upload form. Routes: `GET`/`POST /consolidate` (HTML page, or a
+`consolidate.json` attachment with `format=json`), `POST /api/consolidate?name=`
+(`{ consolidation }`), and a studio link.

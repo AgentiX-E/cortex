@@ -131,6 +131,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
     '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +
     '<a href="/graph-edit">Graph editor</a> · <a href="/cards">Memory cards</a> · ' +
+    '<a href="/consolidate">Memory consolidation</a> · ' +
     '<a href="/sparql">SPARQL workbench</a> · <a href="/openui">OpenUI view</a> · ' +
     '<a href="/proposals">Proposals</a> · <a href="/observability">Observability</a></p></nav>' +
     '</main>';
@@ -459,6 +460,33 @@ export function renderInferenceFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — SHACL 1.2 inference rules', body);
+}
+
+/**
+ * Render the memory consolidation form page: one multipart JSON upload that posts to
+ * `/consolidate` and lands on the outcome reading (per-memory before/after values, forgotten
+ * entries and co-activated edge weights).
+ */
+export function renderConsolidateFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Memory consolidation</h1>' +
+    '<p class="pg-notes">Upload a JSON snapshot of a memory store (now, memories, optional ' +
+    "accesses, forgettingThreshold and decay) to run the kernel's FSRS/Hebbian consolidation " +
+    'once and read back what was strengthened, forgotten and decayed; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/consolidate" enctype="multipart/form-data">' +
+    '<p><label>Snapshot <input type="file" name="file" required></label></p>' +
+    '<p><label>Answer <select name="format">' +
+    '<option value="html">Outcome page</option>' +
+    '<option value="json">JSON reading download</option>' +
+    '</select></label></p>' +
+    '<p><button type="submit">Consolidate</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — memory consolidation', body);
 }
 
 /**

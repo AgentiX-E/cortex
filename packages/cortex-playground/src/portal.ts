@@ -126,6 +126,13 @@ import type {
 import { vocabularyTreeSvg } from './vocabulary-svg.js';
 import { inferenceComponent } from './inference-view.js';
 import type { InferenceApplicationView, InferenceReading, InferenceRuleView } from './inference.js';
+import { consolidationDiagramOf } from './consolidation-svg.js';
+import { consolidationComponent } from './consolidation-view.js';
+import type {
+  ConsolidationEdgeRow,
+  ConsolidationMemoryRow,
+  ConsolidationReading,
+} from './consolidation.js';
 import { OPENUI_EXAMPLE, type OpenUiRender } from './openui.js';
 import { xtmMapSvg } from './xtm-svg.js';
 
@@ -224,6 +231,9 @@ export const PORTAL_STYLE =
   '.pg-result,.pg-census-row,.pg-ignored-row,.pg-failure-row{margin:.35rem 0}' +
   '.pg-rules,.pg-triples,.pg-applications{list-style:none;padding:0}' +
   '.pg-rule,.pg-triple,.pg-application{margin:.35rem 0}' +
+  '.pg-memories,.pg-edges{list-style:none;padding:0}' +
+  '.pg-memory,.pg-edge{margin:.35rem 0}' +
+  '.pg-memory-meta,.pg-edge-meta{color:#57606a}' +
   '.pg-rule-kind,.pg-rule-schedule,.pg-rule-conditions,.pg-rule-expected,' +
   '.pg-application-position,.pg-application-focus,.pg-application-added{color:#57606a}' +
   '.pg-result-meta,.pg-result-path,.pg-result-value,.pg-result-message,.pg-result-shape,' +
@@ -2017,6 +2027,71 @@ export function renderInferencePage(reading: InferenceReading): string {
     `Cortex playground — SHACL 1.2 inference rules: ${reading.shapesFileName} against ${reading.dataFileName}`,
     body,
   );
+}
+
+function numberOrDash(value: number | null): string {
+  return value === null ? '—' : String(value);
+}
+
+function consolidationMemoryItem(memory: ConsolidationMemoryRow): string {
+  return (
+    `<li class="pg-memory"><code>${escapeHtml(memory.id)}</code> ` +
+    `<span class="pg-memory-meta">stability ${escapeHtml(numberOrDash(memory.stabilityBefore))} → ` +
+    `${escapeHtml(numberOrDash(memory.stabilityAfter))} · difficulty ` +
+    `${escapeHtml(numberOrDash(memory.difficultyBefore))} → ` +
+    `${escapeHtml(numberOrDash(memory.difficultyAfter))} · retrievability ` +
+    `${escapeHtml(memory.retrievabilityBefore.toFixed(2))} → ` +
+    `${escapeHtml(memory.retrievabilityAfter === null ? '—' : memory.retrievabilityAfter.toFixed(2))} · ` +
+    `${memory.forgotten ? 'forgotten' : 'retained'}</span></li>`
+  );
+}
+
+function consolidationEdgeItem(edge: ConsolidationEdgeRow): string {
+  return (
+    `<li class="pg-edge"><code>${escapeHtml(edge.a)}</code> — <code>${escapeHtml(edge.b)}</code> ` +
+    `<span class="pg-edge-meta">weight ${escapeHtml(edge.weight.toFixed(4))}</span></li>`
+  );
+}
+
+/**
+ * Render one memory consolidation reading to HTML: the summary panel, the outcome diagram, the
+ * per-memory before/after rows and the co-activated edges. A refused reading lists its refusals
+ * instead; every id and value is source text and is escaped.
+ */
+export function renderConsolidatePage(reading: ConsolidationReading): string {
+  const view = renderComponent(consolidationComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the consolidation view: ${view.refusals
+        .map((refusal) => refusal.path)
+        .join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The snapshot was refused.</p>' + refusalList(reading.refusals);
+  } else {
+    const diagram = figureOf(consolidationDiagramOf(reading));
+    const memories =
+      reading.memories.length === 0
+        ? '<h2>Memories</h2><p class="pg-empty">The snapshot carries no memory.</p>'
+        : `<h2>Memories</h2><ol class="pg-memories">${reading.memories
+            .map(consolidationMemoryItem)
+            .join('')}</ol>`;
+    const edges =
+      reading.edges.length === 0
+        ? '<h2>Edges</h2><p class="pg-empty">No co-activated pair was declared.</p>'
+        : `<h2>Edges</h2><ol class="pg-edges">${reading.edges
+            .map(consolidationEdgeItem)
+            .join('')}</ol>`;
+    content = diagram + memories + edges;
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>Memory consolidation</h1>${file}${view.html}${content}` +
+    '</main>';
+  return documentOf(`Cortex playground — memory consolidation: ${reading.fileName}`, body);
 }
 
 function chunkFieldList(className: string, fields: readonly ChunkField[]): string {

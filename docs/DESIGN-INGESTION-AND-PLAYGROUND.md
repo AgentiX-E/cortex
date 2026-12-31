@@ -3737,3 +3737,37 @@ question is the portal's floor until the LLM proposer path is wired.
   68: `OpenAICompatibleLLM` now has a product caller in `cortex-playground`'s default provider, so
   the instrument-only record was removed and the boundary table regenerated.
 - SHACL Core conformance is unchanged: W3C SHACL 1.0 98/98 full, SHACL 1.2 173/173 full.
+
+## 36. Status after round 231
+
+- `cortex-playground` gains the memory consolidation workbench: `src/consolidation.ts`
+  (`consolidationOf`, `readConsolidation`, `ConsolidationMemoryRow`, `ConsolidationEdgeRow`,
+  `ConsolidationReading`) validates a snapshot JSON field by field with 14 named refusal reasons
+  (structure, then memory entries, then accesses; the detail carries the offending path), calls
+  core's `consolidate()` once and reads the store and graph back. `src/consolidation-view.ts`
+  (`consolidationComponent`) is the closed summary tree; `src/consolidation-svg.ts`
+  (`consolidationDiagramOf`, `MAX_CONSOLIDATION_ROWS` = 16, `ConsolidationDiagramView`) draws the
+  four-column before/after retrievability bars with clamped bar widths, an empty after bar and
+  `forgotten` verdict for a forgotten memory, and a caption carrying the full counts and the cap.
+  `renderConsolidatePage` / `renderConsolidateFormPage`, `GET`/`POST /consolidate` (`format=json`
+  answers a `consolidate.json` attachment), `POST /api/consolidate?name=` and a studio link wire
+  the page.
+- `cortex-io` full-spectrum audit: `tools/io-spectrum-audit.py` classifies every built input
+  format and every export format by the kind of acceptance evidence behind it (`w3c-suite`,
+  `third-party-corpus`, `third-party-fixture`, `competitor-oracle`, `independent-interop`,
+  `in-repo-tests`), validates that the referenced evidence and test files exist, and writes
+  `cortex-docs/evidence/io-spectrum.json`: 42 inputs (32 with external evidence, 10 gaps) and 21
+  exports (13 with external evidence, 8 gaps). `tools/__tests__/test_io_spectrum_audit.py` guards
+  the committed numbers, the gap lists, the missing-source check and `--check` drift.
+- Readings: `cortex-playground` 909 tests in 82 files; whole repository 13,006 tests in 716 files;
+  `coverage:gate` 533 files over four dimensions (31 exempt, 0 ratcheted; playground 74 files
+  99.84/99.57/99.65/99.88); export census 3,897 exports / 2,327 with a non-test caller / 1,570
+  orphans in 36 groups (three new names recorded in `playground-surface`); `entry-guard` holds the
+  playground root at 64 files / 710,196 B and the `./node` entry at 73 files / 831,345 B;
+  `install-smoke` 8 packages 1,716 files / 6,807 KiB (playground 231 files / 598 KiB);
+  `manual:check` 12 pages / 114 examples; `docs:crosscheck` 84 of 85 markers (415 documents);
+  release-candidate evidence re-emitted and matching (8 packages, 31 gates, publishable;
+  playground 231 files / 2,609,432 B / `a2f5ec7c25d4…`).
+- SOTA position unchanged: `S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
+  `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656. Round cost ¥0 (cumulative
+  ¥1,090.109243).

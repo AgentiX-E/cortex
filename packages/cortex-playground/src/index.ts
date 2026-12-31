@@ -82,6 +82,7 @@ export {
   renderUploadPage,
   renderValidationPage,
   renderInferencePage,
+  renderConsolidatePage,
   renderBatchConvertPage,
   renderBatchValidationPage,
   renderGraphEditPage,
@@ -107,6 +108,7 @@ export {
   renderStudioPage,
   renderValidationFormPage,
   renderInferenceFormPage,
+  renderConsolidateFormPage,
   renderGraphEditFormPage,
   renderVocabularyFormPage,
   renderXtmFormPage,
@@ -547,3 +549,13 @@ export {
   renderObservabilityPage,
 } from './observability-view.js';
 export type { ObservabilityQuery } from './observability-view.js';
+
+export { consolidationOf, readConsolidation } from './consolidation.js';
+export type {
+  ConsolidationEdgeRow,
+  ConsolidationMemoryRow,
+  ConsolidationReading,
+} from './consolidation.js';
+export { consolidationComponent } from './consolidation-view.js';
+export { MAX_CONSOLIDATION_ROWS, consolidationDiagramOf } from './consolidation-svg.js';
+export type { ConsolidationDiagramView } from './consolidation-svg.js';
