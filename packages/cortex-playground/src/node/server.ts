@@ -103,6 +103,10 @@ import {
   renderXtmPage,
   renderOpenUiFormPage,
   renderOpenUiPage,
+  renderQaFormPage,
+  renderQaPage,
+  renderReasoningFormPage,
+  renderReasoningPage,
   renderSparqlFormPage,
   renderSparqlPage,
 } from '../portal.js';
@@ -460,6 +464,106 @@ async function readValidationUploads(
     throw new HttpProblem(400, `${noun} needs both a "shapes" file and a "data" file`);
   }
   return { shapes, data, format };
+}
+
+/**
+ * Read the question form: a required `question` field, an optional `passages` text box and an
+ * optional text `file` part. A pasted line that starts with `id: ` (letters, digits, dash or
+ * underscore) names its passage and other non-blank pasted lines are numbered `pasted-N` by their
+ * line position; non-blank file lines are numbered `file-N`. Pasted passages come before file
+ * passages, so the ranking input order is deterministic. An empty file input (a browser sends a
+ * blank filename when nothing was chosen) is treated as absent.
+ */
+async function readQaForm(
+  req: IncomingMessage,
+): Promise<{ question: string; passages: readonly Passage[] }> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let question = '';
+  let pasted = '';
+  let file: MultipartPart | undefined;
+  for (const part of parsed.parts) {
+    if (part.name === 'question') {
+      question = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'passages') {
+      pasted = new TextDecoder('utf-8').decode(part.bytes);
+    } else if (part.name === 'file') {
+      if (file !== undefined)
+        throw new HttpProblem(400, 'the form carries more than one file field');
+      if (part.fileName !== undefined && part.fileName.trim() !== '') file = part;
+    }
+  }
+  if (question === '') {
+    throw new HttpProblem(400, 'the question form needs a non-blank "question" field');
+  }
+  const passages: Passage[] = [];
+  const named = /^([A-Za-z0-9_-]+):\s+(.*)$/;
+  let line = 0;
+  for (const raw of pasted.split(/\r?\n/)) {
+    const text = raw.trim();
+    if (text === '') continue;
+    line += 1;
+    const match = named.exec(text);
+    if (match === null) {
+      passages.push({ id: `pasted-${String(line)}`, text });
+    } else {
+      passages.push({ id: match[1] as string, text: (match[2] as string).trim() });
+    }
+  }
+  if (file !== undefined) {
+    let index = 0;
+    for (const raw of new TextDecoder('utf-8').decode(file.bytes).split(/\r?\n/)) {
+      const text = raw.trim();
+      if (text === '') continue;
+      index += 1;
+      passages.push({ id: `file-${String(index)}`, text });
+    }
+  }
+  return { question, passages };
+}
+
+/**
+ * Read the reasoning form: a `document` JSON text box or an uploaded JSON `file`. Pasted text wins
+ * when present; the chosen source is parsed here so a syntax error is a 400 naming the parse
+ * problem rather than an unhandled failure. An empty file input is treated as absent.
+ */
+async function readReasoningForm(req: IncomingMessage): Promise<unknown> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let pasted = '';
+  let file: MultipartPart | undefined;
+  for (const part of parsed.parts) {
+    if (part.name === 'document') {
+      pasted = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'file') {
+      if (file !== undefined)
+        throw new HttpProblem(400, 'the form carries more than one file field');
+      if (part.fileName !== undefined && part.fileName.trim() !== '') file = part;
+    }
+  }
+  const source =
+    pasted !== ''
+      ? pasted
+      : file === undefined
+        ? ''
+        : new TextDecoder('utf-8').decode(file.bytes).trim();
+  if (source === '') {
+    throw new HttpProblem(400, 'the reasoning form needs a "document" field or a JSON "file"');
+  }
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    throw new HttpProblem(
+      400,
+      `the reasoning document is not valid JSON: ${(error as Error).message}`,
+    );
+  }
 }
 
 /**
@@ -1798,6 +1902,30 @@ export function createPlaygroundHandler(
         return;
       }
       sendHtml(res, renderInferencePage(reading));
+      return;
+    }
+    if (method === 'GET' && path === '/qa') {
+      sendHtml(res, renderQaFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/qa') {
+      const form = await readQaForm(req);
+      sendHtml(res, renderQaPage(askKnowledge(form.question, form.passages)));
+      return;
+    }
+    if (method === 'GET' && path === '/reasoning') {
+      sendHtml(res, renderReasoningFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/reasoning') {
+      const document = await readReasoningForm(req);
+      let reasoning: OntologyReasoning;
+      try {
+        reasoning = reasonOntology(document);
+      } catch (error) {
+        throw new HttpProblem(400, (error as Error).message);
+      }
+      sendHtml(res, renderReasoningPage(reasoning));
       return;
     }
     if (method === 'GET' && path === '/api/capabilities') {

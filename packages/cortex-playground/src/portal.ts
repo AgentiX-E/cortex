@@ -471,6 +471,34 @@ export function renderCardMergePage(merge: MergeOutcome, fileName: string): stri
 }
 
 /**
+ * Render the no-script question form: one question box, one passages box (a line may start with
+ * `id: ` to name the passage, other lines are numbered `pasted-N`) and an optional text file. The
+ * form posts to `/qa`, which answers with {@link renderQaPage}.
+ */
+export function renderQaFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Knowledge questions</h1>' +
+    '<p class="pg-notes">Ask a question over passages you paste or upload as text. The answer is ' +
+    'one extractive sentence from the best-scoring passage, with the passage id as its citation; ' +
+    'no model runs and no script executes.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/qa" enctype="multipart/form-data">' +
+    '<p><label>Question <textarea name="question" rows="2" cols="80" required></textarea></label></p>' +
+    '<p><label>Passages <textarea name="passages" rows="8" cols="80"></textarea></label></p>' +
+    '<p class="pg-notes">One passage per line. A line may start with <code>id: </code> (letters, ' +
+    'digits, dash or underscore) to name the passage; other lines are numbered ' +
+    '<code>pasted-N</code> by their line position.</p>' +
+    '<p><label>Passage file (optional, text) <input type="file" name="file"></label></p>' +
+    '<p><button type="submit">Ask</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — knowledge questions', body);
+}
+
+/**
  * Render one knowledge answer to HTML: the summary panel, then the question, the extractive answer
  * and the ranked hits. Question, answer and passages are escaped as text; only counts go through
  * the component tree.
@@ -500,6 +528,32 @@ export function renderQaPage(answer: QaAnswer): string {
           .join('')}</ol>`;
   const body = `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${question}${verdict}${hits}</main>`;
   return documentOf('Cortex playground — knowledge question', body);
+}
+
+/**
+ * Render the no-script ontology reasoning form: one JSON document box or an uploaded JSON file.
+ * The document carries `id`, `classes` (`{id, subClassOf}`) and `properties` (`{id, kind, domain,
+ * range}`); the form posts to `/reasoning`, which answers with {@link renderReasoningPage}.
+ */
+export function renderReasoningFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Ontology reasoning</h1>' +
+    '<p class="pg-notes">Classify one ontology document: the subclass closure, inherited ' +
+    'properties, undeclared references and subclass cycles, computed without a script and without ' +
+    'storing the document.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/reasoning" enctype="multipart/form-data">' +
+    '<p><label>Ontology document <textarea name="document" rows="10" cols="80" ' +
+    'placeholder=\'{"id":"animals","classes":[{"id":"Dog","subClassOf":["Animal"]}],"properties":[]}\'>' +
+    '</textarea></label></p>' +
+    '<p><label>Document file (optional, JSON) <input type="file" name="file"></label></p>' +
+    '<p><button type="submit">Reason over ontology</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — ontology reasoning', body);
 }
 
 /**

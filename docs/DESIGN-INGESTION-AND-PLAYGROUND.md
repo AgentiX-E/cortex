@@ -1209,13 +1209,14 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not (updated round 234).** No tenant isolation on the routes beyond the opt-in
+**What this is still not (updated round 235).** No tenant isolation on the routes beyond the opt-in
 HTTP Basic gate of round 205, no streaming before a run's terminal event, no browser-side persistence
-of the approval queue (the in-tab app keeps its demo state in memory), no portal route that serves a
-question form over uploaded passages (the `POST /api/qa` route, the `qaComponent`/`renderQaPage`
-components and the `reasonOntology`/`reasoningComponent`/`renderReasoningPage` components exist as a
-library and an API, and the live page of round 234 runs `askKnowledge` in the browser over its own
-cards), and no portal route for the ontology-reasoning component yet. The in-tab card replica is now
+of the approval queue (the in-tab app keeps its demo state in memory), and no portal route beyond
+`/qa` and `/reasoning` that exposes the reasoning component over an uploaded corpus (the question
+form `/qa` and the ontology-reasoning form `/reasoning` now exist, as do the JSON routes `POST
+/api/qa` and `POST /api/reasoning`, and the live page of round 234 runs `askKnowledge` in the
+browser over its own cards; what remains open is a route that answers over the chunks of an upload
+in one step instead of a pasted or uploaded passage list). The in-tab card replica is now
 persisted to IndexedDB on the live page (`GET /live`, round 233), while the standalone `./node` card
 store persists the server replica and the in-tab app still keeps cards in memory.
 
@@ -3890,3 +3891,32 @@ question is the portal's floor until the LLM proposer path is wired.
   `POST /api/qa` route and the `qaComponent`/`reasonOntology` component families exist, the live
   page now answers in the browser, and what is still open is a portal route that serves a question
   form over uploaded passages and a portal route for the reasoning component.
+
+## 40. Status after round 235
+
+- The portal now serves the two page routes the library and the JSON API already backed.
+  `GET /qa` is the no-script question form (`question`, `passages`, optional text `file`) and
+  `POST /qa` answers with `renderQaPage(askKnowledge(question, passages))`: a pasted line starting
+  with `id: ` (letters, digits, dash, underscore) names its passage, other non-blank pasted lines
+  are numbered `pasted-N` by line position and non-blank file lines are numbered `file-N`; pasted
+  passages come before file passages, a blank question is a 400 naming the field and an empty
+  passage source is the page's `no-passages` outcome. `GET /reasoning` is the no-script ontology
+  reasoning form (JSON `document` box, optional JSON `file`) and `POST /reasoning` answers with
+  `renderReasoningPage(reasonOntology(document))`; pasted text wins over the file, and malformed
+  JSON or a document the reasoner rejects is a 400 naming the problem. The studio navigation links
+  both pages, and an empty file input (browser sends a blank filename) is treated as absent.
+- `packages/cortex-playground/src/__tests__/qa-reasoning-routes.test.ts` holds 7 tests over a real
+  socket (forms and studio links, named and numbered pasted lines, uploaded file, no-passages and
+  blank-question paths, pasted and uploaded ontology documents, the four reasoning refusals and the
+  duplicate file field); the package is 916 tests in 83 files. Export census: 3,899 exports, 2,332
+  with a non-test caller, 1,567 orphans in 36 groups — `renderQaPage` and `renderReasoningPage`
+  gained callers in `server.ts` and left the ledger while `renderQaFormPage` and
+  `renderReasoningFormPage` are called from declaration, so `playground-surface` falls from 213 to
+  211 declaration sites. Release-candidate evidence re-emitted and matching (8 packages, 31 gates,
+  publishable; `cortex-playground` 231 files / 2,634,178 B / `609dd63672e8…`; `cortex-io`
+  unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`).
+- `tools/corpus-read-census.mjs` measures the `assemble` and `stored` pair in alternating order
+  inside each repetition: two separate `fastest` passes inverted `stored >= assemble` by 2.2% in
+  the full suite (1860.5 ms stored against 1902.61 ms assemble) because the stored pass inherited a
+  warmer JIT from the assembly pass; the paired estimator takes both minima from the same machine
+  state while still timing the public `askStored()` method rather than deriving a sum.

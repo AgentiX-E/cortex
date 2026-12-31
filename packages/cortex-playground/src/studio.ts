@@ -127,6 +127,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
+    '<a href="/qa">Knowledge questions</a> · <a href="/reasoning">Ontology reasoning</a> · ' +
     '<a href="/validate">SHACL validation</a> · <a href="/infer">SHACL 1.2 inference rules</a> · ' +
     '<a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
     '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +

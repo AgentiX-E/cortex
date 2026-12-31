@@ -149,7 +149,10 @@ const timed = async (fn) => {
 };
 const warmRead = await timed(() => corpus.sessions());
 await memory.askStored(question);
-const warm = { readMs: warmRead.ms, assembleMs: (await timed(() => memory.answerSessions(question, warmRead.value))).ms };
+const warm = {
+  readMs: warmRead.ms,
+  assembleMs: (await timed(() => memory.answerSessions(question, warmRead.value))).ms,
+};
 
 /**
  * A read that is genuinely slower, so the gate can be shown to fire.
@@ -209,9 +212,37 @@ const read = await fastest(async () => {
 const readMs = read.ms;
 const readSessions = read.value;
 
-const assembleMs = (await fastest(() => memory.answerSessions(question, readSessions))).ms;
+/**
+ * The decomposition pair, measured in the same repetitions rather than one after the other.
+ *
+ * `stored` runs `read` and `assemble` together, so its time cannot be below the assembly it contains.
+ * Two separate `fastest` passes can still invert that ordering: the assembly pass warms the JIT for the
+ * stored pass that follows it, and a loaded machine's minimum drifts with it. Measured in the full suite on
+ * 2026-12-31: `stored` 1860.5 ms against `assemble` 1902.61 ms, 2.2% inverted on a clause that is an
+ * identity. Alternating the two calls inside every repetition and ordering them oppositely on odd attempts
+ * gives both paths the same warm-up and the same load, so the minimum of each is taken from a comparable
+ * machine state. The stored arm is still the product's public `askStored()`, not a derived sum.
+ */
+async function pairedFastest(first, second) {
+  let firstBest = Number.POSITIVE_INFINITY;
+  let secondBest = Number.POSITIVE_INFINITY;
+  for (let attempt = 0; attempt < REPS; attempt += 1) {
+    const calls = attempt % 2 === 0 ? [first, second] : [second, first];
+    for (const call of calls) {
+      const elapsed = (await timed(call)).ms;
+      if (call === first) firstBest = Math.min(firstBest, elapsed);
+      else secondBest = Math.min(secondBest, elapsed);
+    }
+  }
+  return { firstMs: firstBest, secondMs: secondBest };
+}
 
-const storedMs = (await fastest(() => memory.askStored(question))).ms;
+const decomposition = await pairedFastest(
+  () => memory.answerSessions(question, readSessions),
+  () => memory.askStored(question),
+);
+const assembleMs = decomposition.firstMs;
+const storedMs = decomposition.secondMs;
 
 const turns = await corpus.size();
 const ratio = readMs / assembleMs;

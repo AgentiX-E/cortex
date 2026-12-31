@@ -487,7 +487,13 @@ passage that carries the most term occurrences. The answer is always a substring
 passage — there is no model call — so the same question over the same passages always returns the
 same answer. `qaComponent` is the closed summary of an answer (term, hit and citation counts plus
 an outcome badge) and `renderQaPage` prints the question, the answer and the hits escaped outside
-the tree; `POST /api/qa` takes `{question, passages}` and answers `{answer}`:
+the tree; `POST /api/qa` takes `{question, passages}` and answers `{answer}`. The portal routes are
+`GET /qa` (the no-script form: a `question` box, a `passages` box and an optional text `file`) and
+`POST /qa` (multipart answer page). One passage per line: a line that starts with `id: ` (letters,
+digits, dash or underscore) names its passage, other non-blank pasted lines are numbered
+`pasted-N` by line position and non-blank file lines are numbered `file-N`; a blank question is a
+400 naming the field and an empty passage source is the page's `no-passages` outcome; the studio
+navigation links to `/qa`:
 
 ```ts
 import { askKnowledge, renderQaPage } from '@agentix-e/cortex-playground';
@@ -509,7 +515,11 @@ an ancestor, the `links` total and the `undeclared` class names referenced by `s
 or an object `range`. All lists are sorted by code point, so the result does not depend on input
 order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (four
 counts and a `cyclic` or `closed` badge) and `renderReasoningPage` prints the escaped classes,
-properties and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`:
+properties and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The
+portal routes are `GET /reasoning` (the no-script form: a JSON `document` box and an optional JSON
+`file`) and `POST /reasoning` (multipart reasoning page; pasted text wins over the file; malformed
+JSON and a document the reasoner rejects are 400s naming the problem), and the studio navigation
+links to `/reasoning`:
 
 ```ts
 import { reasonOntology, reasoningComponent, renderReasoningPage } from '@agentix-e/cortex-playground';
