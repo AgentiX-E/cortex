@@ -23,11 +23,24 @@
  * owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property, a named
  * `rdfs:subPropertyOf` states a property parent, and a named `rdfs:domain` / `rdfs:range` states a
  * property's ends. An `rdf:type owl:Ontology` subject names the document; without one the document
- * is named after the file stem. Every other triple — labels, comments, blank-node restrictions,
- * class expressions, `owl:AllDisjointClasses` lists — is counted in `ignored`, never silently
- * dropped. A property that does not end with exactly one domain and one range cannot be written as
- * a `ReasoningProperty`, so it is left out of the document and counted in `droppedProperties`; the
- * page prints both counts so an incomplete model is never presented as a complete one.
+ * is named after the file stem.
+ *
+ * ## Disjointness lists
+ *
+ * OWL's `AllDisjointClasses` axiom is written as a node of type `owl:AllDisjointClasses` with an
+ * `owl:members` RDF list, the way RDF/XML and Turtle state `DisjointClasses(:A :B :C)` (OWL
+ * Functional already lowers to pairwise `owl:disjointWith`). A list whose `rdf:first`/`rdf:rest`
+ * chain reaches `rdf:nil` is walked in order and every pair of named class members becomes a
+ * symmetric `owl:disjointWith` statement, so the reasoner reports the same contradictions it
+ * reports for the pairwise form; the triples that made up a resolved list count as read rather
+ * than ignored. A member that is not a named class (a class expression), a list that dangles or
+ * loops, and every other anonymous node stay out of the document, and the triples of an
+ * unresolved list stay counted in `ignored`. Every other triple — labels, comments, blank-node
+ * restrictions, class expressions, `owl:AllDisjointProperties` lists — is counted in `ignored`,
+ * never silently dropped. A property that does not end with exactly one domain and one range
+ * cannot be written as a `ReasoningProperty`, so it is left out of the document and counted in
+ * `droppedProperties`; the page prints both counts so an incomplete model is never presented as a
+ * complete one.
  *
  * ## What is refused by name
  *
@@ -45,6 +58,9 @@ import type { ChunkRow } from './chunks.js';
 import type { UploadRefusal } from './upload.js';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const RDF_FIRST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#first';
+const RDF_REST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest';
+const RDF_NIL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#nil';
 const RDFS_SUBCLASS = 'http://www.w3.org/2000/01/rdf-schema#subClassOf';
 const RDFS_DOMAIN = 'http://www.w3.org/2000/01/rdf-schema#domain';
 const RDFS_RANGE = 'http://www.w3.org/2000/01/rdf-schema#range';
@@ -57,6 +73,8 @@ const OWL_OBJECT_PROPERTY = `${OWL_NAMESPACE}ObjectProperty`;
 const OWL_DATATYPE_PROPERTY = `${OWL_NAMESPACE}DatatypeProperty`;
 const OWL_EQUIVALENT_CLASS = `${OWL_NAMESPACE}equivalentClass`;
 const OWL_DISJOINT_WITH = `${OWL_NAMESPACE}disjointWith`;
+const OWL_ALL_DISJOINT_CLASSES = `${OWL_NAMESPACE}AllDisjointClasses`;
+const OWL_MEMBERS = `${OWL_NAMESPACE}members`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -138,6 +156,50 @@ function addTo(map: Map<string, Set<string>>, key: string, value: string): void 
   else values.add(value);
 }
 
+/** One resolved RDF list: the members in order and the list nodes that carried them. */
+type ResolvedList = {
+  readonly members: readonly string[];
+  readonly nodes: readonly string[];
+};
+
+/**
+ * Walk an RDF list from `head` to `rdf:nil`. Returns `null` when a node lacks a first or rest
+ * link or the chain loops back on itself, so a malformed list is never expanded from partial
+ * links.
+ */
+function resolveList(
+  head: string,
+  firstOf: ReadonlyMap<string, string>,
+  restOf: ReadonlyMap<string, string>,
+): ResolvedList | null {
+  const members: string[] = [];
+  const nodes: string[] = [];
+  let node = head;
+  while (node !== RDF_NIL) {
+    if (nodes.includes(node)) return null;
+    const member = firstOf.get(node);
+    const rest = restOf.get(node);
+    if (member === undefined || rest === undefined) return null;
+    nodes.push(node);
+    members.push(member);
+    node = rest;
+  }
+  return { members, nodes };
+}
+
+/** Whether a triple belonged to a resolved `owl:AllDisjointClasses` list and was read by it. */
+function isDisjointListTriple(triple: Triple, listNodes: ReadonlySet<string>): boolean {
+  if (!listNodes.has(triple.subject)) return false;
+  if (
+    triple.predicate === RDF_FIRST ||
+    triple.predicate === RDF_REST ||
+    triple.predicate === OWL_MEMBERS
+  ) {
+    return true;
+  }
+  return triple.predicate === RDF_TYPE && triple.object === OWL_ALL_DISJOINT_CLASSES;
+}
+
 function ontologyIdOf(ontologyIri: string | undefined, fileName: string): string {
   if (ontologyIri !== undefined) return ontologyIri;
   const base = fileName.split(/[\\/]/).pop() as string;
@@ -186,6 +248,33 @@ export async function readOntologySource(
   const propertyKinds = new Map<string, 'object' | 'datatype'>();
   const domains = new Map<string, Set<string>>();
   const ranges = new Map<string, Set<string>>();
+  // Index the rdf:first / rdf:rest links and the nodes typed owl:AllDisjointClasses, then expand
+  // each owl:members list that resolves to rdf:nil into pairwise owl:disjointWith statements.
+  const firstOf = new Map<string, string>();
+  const restOf = new Map<string, string>();
+  const allDisjointNodes = new Set<string>();
+  for (const triple of triples) {
+    if (triple.predicate === RDF_FIRST) firstOf.set(triple.subject, triple.object);
+    else if (triple.predicate === RDF_REST) restOf.set(triple.subject, triple.object);
+    else if (triple.predicate === RDF_TYPE && triple.object === OWL_ALL_DISJOINT_CLASSES) {
+      allDisjointNodes.add(triple.subject);
+    }
+  }
+  const listNodes = new Set<string>();
+  for (const triple of triples) {
+    if (triple.predicate !== OWL_MEMBERS || !allDisjointNodes.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null) continue;
+    listNodes.add(triple.subject);
+    for (const node of list.nodes) listNodes.add(node);
+    const named = list.members.filter(isNamed);
+    for (const [index, first] of named.entries()) {
+      for (const second of named.slice(index + 1)) {
+        addTo(disjoints, first, second);
+        addTo(disjoints, second, first);
+      }
+    }
+  }
   let ignored = 0;
   for (const triple of triples) {
     let supported = false;
@@ -258,7 +347,7 @@ export async function readOntologySource(
       addTo(triple.predicate === RDFS_DOMAIN ? domains : ranges, triple.subject, triple.object);
       supported = true;
     }
-    if (!supported) ignored += 1;
+    if (!supported && !isDisjointListTriple(triple, listNodes)) ignored += 1;
   }
   if (classIds.size === 0) {
     return {

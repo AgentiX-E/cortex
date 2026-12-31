@@ -300,6 +300,96 @@ ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:stri
     ).toEqual(['http://example.org/name']);
   });
 
+  it('expands an owl:AllDisjointClasses list into pairwise disjointness and the same contradictions', async () => {
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Animal a owl:Class .
+ex:Plant a owl:Class .
+ex:Hybrid a owl:Class ; rdfs:subClassOf ex:Plant, ex:Animal .
+[ a owl:AllDisjointClasses ; owl:members ( ex:Plant ex:Animal ) ] .
+`;
+    const reading = await readOntologySource('disjoint.ttl', encoder.encode(turtle));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(11);
+    expect(reading.ignored).toBe(0);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/Animal', disjointWith: ['http://example.org/Plant'] },
+      {
+        id: 'http://example.org/Hybrid',
+        subClassOf: ['http://example.org/Animal', 'http://example.org/Plant'],
+      },
+      { id: 'http://example.org/Plant', disjointWith: ['http://example.org/Animal'] },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.contradictions).toEqual([
+      {
+        class: 'http://example.org/Hybrid',
+        disjoint: ['http://example.org/Animal', 'http://example.org/Plant'],
+      },
+    ]);
+
+    const rdfxml = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="http://example.org/Animal"/>
+  <owl:Class rdf:about="http://example.org/Plant"/>
+  <owl:Class rdf:about="http://example.org/Hybrid">
+    <rdfs:subClassOf rdf:resource="http://example.org/Animal"/>
+    <rdfs:subClassOf rdf:resource="http://example.org/Plant"/>
+  </owl:Class>
+  <owl:AllDisjointClasses>
+    <owl:members rdf:parseType="Collection">
+      <owl:Class rdf:about="http://example.org/Animal"/>
+      <owl:Class rdf:about="http://example.org/Plant"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+</rdf:RDF>
+`;
+    const same = await readOntologySource('disjoint.rdf', encoder.encode(rdfxml));
+    expect(same.ok).toBe(true);
+    if (!same.ok) return;
+    expect(same.ignored).toBe(0);
+    expect(same.document).toEqual(reading.document);
+  });
+
+  it('keeps dangling, looping and anonymous disjointness lists out of the document', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+_:loop a owl:AllDisjointClasses ; owl:members _:node .
+_:node rdf:first ex:A ; rdf:rest _:node .
+_:dangling a owl:AllDisjointClasses ; owl:members _:broken .
+_:broken rdf:first ex:B .
+`;
+    const reading = await readOntologySource('broken-lists.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(9);
+    expect(reading.ignored).toBe(7);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/B' },
+    ]);
+
+    const mixed = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+[ a owl:AllDisjointClasses, owl:NamedIndividual ; rdfs:label "pair" ;
+  owl:members ( ex:A [ a owl:Restriction ] ) ] .
+`;
+    const partial = await readOntologySource('mixed.ttl', encoder.encode(mixed));
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) return;
+    expect(partial.ignored).toBe(3);
+    expect(partial.document.classes).toEqual([{ id: 'http://example.org/A' }]);
+  });
+
   it('refuses an undecodable format, a partial decode, a non-triple upload and a classless graph', async () => {
     const unknown = await readOntologySource('notes.txt', encoder.encode('hello'));
     expect(unknown.ok).toBe(false);

@@ -126,6 +126,9 @@ describe('question and reasoning routes', () => {
     expect(html).toContain('<h1>Knowledge question</h1>');
     expect(html).toContain('what keeps hot entries?');
     expect(html).toContain('<p class="pg-answer">The cache keeps hot entries.</p>');
+    expect(html).toContain('<section class="pg-evidence">');
+    expect(html).toContain('<p class="pg-evidence-id"><code>cache</code></p>');
+    expect(html).toContain('<mark class="pg-evidence-mark">The cache keeps hot entries.</mark>');
     expect(html).toContain('<li class="pg-hit"><code>cache</code>');
     expect(html).toContain('<span class="pg-terms">keeps, hot, entries</span>');
   });
@@ -419,6 +422,8 @@ ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:stri
     const html = await response.text();
     expect(html).toContain('<p class="pg-answer">The cache keeps hot entries.</p>');
     expect(html).toContain('<p class="pg-citations">Citations: <code>chunk:section-0</code></p>');
+    expect(html).toContain('<p class="pg-evidence-id"><code>chunk:section-0</code></p>');
+    expect(html).toContain('<mark class="pg-evidence-mark">The cache keeps hot entries.</mark>');
     expect(html).toContain('<li class="pg-hit"><code>chunk:section-0</code>');
     expect(html).toContain('class="pg-corpus"');
     expect(html).toContain('<h2>Chunks</h2>');

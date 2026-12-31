@@ -1979,7 +1979,7 @@ export function createPlaygroundHandler(
         passages.push(...decoded.passages);
         corpus = decoded.reading;
       }
-      sendHtml(res, renderQaPage(askKnowledge(form.question, passages), corpus));
+      sendHtml(res, renderQaPage(askKnowledge(form.question, passages), corpus, passages));
       return;
     }
     if (method === 'GET' && path === '/reasoning') {

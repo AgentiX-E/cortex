@@ -484,8 +484,12 @@ passage that carries the most term occurrences. The answer is always a substring
 passage — there is no model call — so the same question over the same passages always returns the
 same answer. `qaComponent` is the closed summary of an answer (term, hit and citation counts plus
 an outcome badge) and `renderQaPage` prints the question, the answer, the citation list and the
-hits escaped outside the tree; when a corpus was decoded it also draws the corpus reading (format,
-chunks, anchors, refusals) above the question; `POST /api/qa` takes `{question, passages}` and
+hits escaped outside the tree; when the passages are passed as a third argument it also draws an
+`Evidence` panel: the cited passage's text with the answer sentence cut out of it and wrapped in a
+`<mark class="pg-evidence-mark">`, each piece escaped on its own, omitted when there is no answer,
+no passage list, no passage under the first citation or the sentence is not found in that passage;
+when a corpus was decoded it also draws the corpus reading (format, chunks, anchors, refusals)
+above the question; `POST /api/qa` takes `{question, passages}` and
 answers `{answer}`. The portal routes are `GET /qa` (the no-script form: a `question` box, a
 `passages` box, an optional text `file` and an optional `corpus` file in any format the built-in
 registry decodes) and `POST /qa` (multipart answer page). One passage per line: a line that starts
@@ -542,10 +546,16 @@ state a symmetric equivalence or disjointness (both directions are written into 
 `rdfs:subPropertyOf` states a property parent and a named `rdfs:domain` / `rdfs:range` states a
 property's ends. An `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
-become reasoner input through one mapping. The answer page prints an `Imported ontology` panel
+become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`
+RDF list — how RDF/XML and Turtle state `DisjointClasses(:A :B :C)` — is expanded into pairwise
+`owl:disjointWith` statements: the list is walked from its head to `rdf:nil`, every pair of named
+class members becomes a symmetric disjointness, and the triples that made up a resolved list count
+as read rather than ignored; a member that is not a named class (a class expression), a list that
+dangles or loops, and triples left outside a resolved list stay ignored. The answer page prints an
+`Imported ontology` panel
 (format, triples, ignored, dropped properties) before the reasoning summary: `ignored` counts every
 triple outside that subset (labels, individuals, blank-node restrictions, class expressions,
-`owl:AllDisjointClasses` lists) and `droppedProperties` counts properties that do not end with
+`owl:AllDisjointProperties` lists) and `droppedProperties` counts properties that do not end with
 exactly one domain and one range. A JSON document and an ontology
 file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
 decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple

@@ -87,6 +87,38 @@ describe('renderQaPage', () => {
     expect(renderQaPage(empty)).toContain('No passage was offered for this question.');
   });
 
+  it('draws the cited passage with the answer sentence marked and omits the panel without one', () => {
+    const passages: Passage[] = [
+      {
+        id: 'doc-9',
+        text: 'Intro sentence. The cache keeps vectors near the query. Tail <tag>.',
+      },
+    ];
+    const answer = askKnowledge('cache vectors', passages);
+    const html = renderQaPage(answer, undefined, passages);
+    expect(html).toContain('<section class="pg-evidence">');
+    expect(html).toContain('<p class="pg-evidence-id"><code>doc-9</code></p>');
+    expect(html).toContain(
+      'Intro sentence. <mark class="pg-evidence-mark">The cache keeps vectors near the query.</mark> Tail &lt;tag&gt;.',
+    );
+    expect(html.indexOf('class="pg-citations"')).toBeLessThan(html.indexOf('class="pg-evidence"'));
+    expect(html.indexOf('class="pg-evidence"')).toBeLessThan(html.indexOf('class="pg-hits"'));
+
+    // No passage list, no cited passage, no answer and a sentence absent from the passage each
+    // leave the panel out instead of drawing it around a guess.
+    expect(renderQaPage(answer)).not.toContain('class="pg-evidence"');
+    const unmatched = renderQaPage(answer, undefined, [{ id: 'other', text: 'elsewhere' }]);
+    expect(unmatched).not.toContain('class="pg-evidence"');
+    const absent = renderQaPage(
+      { ...answer, answer: 'a sentence that is not there' },
+      undefined,
+      passages,
+    );
+    expect(absent).not.toContain('class="pg-evidence"');
+    const none = renderQaPage(askKnowledge('nothing here', []), undefined, passages);
+    expect(none).not.toContain('class="pg-evidence"');
+  });
+
   it('draws a decoded corpus above the question and refuses a corpus view the catalogue refuses', () => {
     const corpus: ChunksReading = {
       ok: true,

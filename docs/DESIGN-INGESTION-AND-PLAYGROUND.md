@@ -1304,6 +1304,16 @@ matched terms. `POST /api/qa` takes `{ question, passages: [{ id, text }] }` and
 `{ answer }`, refusing a non-object body, a non-string question, a non-array passages field and any
 passage without a non-blank id and string text with 400 and a named message.
 
+**Round 239 extension: the evidence panel.** When the passages are supplied (`renderQaPage(answer,
+corpus?, passages?)`, which `POST /qa` does from the same list it answered over), the page prints
+an `Evidence` section between the citations and the hits: the text of the passage named by the
+first citation with the answer sentence cut out of it and wrapped in
+`<mark class="pg-evidence-mark">`, the surrounding text escaped on its own. Because the answer is a
+substring of the top passage by construction, the mark is an offset into the passage text
+(`indexOf`) rather than a second selection — no second ranking exists that could disagree with the
+cited one. The section is omitted, not drawn around a guess, when there is no answer, no passage
+list was passed, the first citation names no passage, or the sentence is not found in that passage.
+
 **External references (frame, not benchmark).** Extractive question answering and answer
 sentence selection (TREC QA track; Hirschman et al., *Natural Language Question Answering: The View
 from Here*); term-frequency retrieval scoring (BM25 family); the AG-UI binding for the transport
@@ -1369,8 +1379,21 @@ counted once) and `contradictions` metrics and a `contradicted` (gap) or `consis
 badge beside the cycle badge; the page prints `≡` equivalents per class, `⊑` super-properties per
 property and escaped contradiction lines. On the import side `owl:equivalentClass`, `owl:disjointWith`
 and `rdfs:subPropertyOf` between named IRIs are mapped (the two symmetric axioms are written in both
-directions, because the document lists one class per entry); class expressions and
-`owl:AllDisjointClasses` lists stay counted in `ignored`.
+directions, because the document lists one class per entry); class expressions stay counted in
+`ignored`.
+
+**Round 239 extension: `owl:AllDisjointClasses` lists.** RDF/XML and Turtle state
+`DisjointClasses(:A :B :C)` as a node of type `owl:AllDisjointClasses` with an `owl:members` RDF
+list rather than as pairwise `owl:disjointWith` (OWL Functional lowers to the pairwise form
+itself). The import now walks an `owl:members` list from its head to `rdf:nil` through the decoded
+`rdf:first` / `rdf:rest` triples and turns every pair of named class members into a symmetric
+`owl:disjointWith` statement, so the reasoner reports the same contradictions for both
+serialisations without a new rule in `reasoning.ts`. A list that resolves is accounted as read (its
+type, `owl:members` and link triples leave `ignored`); a list that dangles, loops, or names a
+class expression as a member, and every `owl:AllDisjointProperties` list, stays ignored; a member
+named only inside a list counts as undeclared like the object of a `disjointWith` axiom. The
+mapping is still deterministic and syntax-independent: the same axioms in Turtle and RDF/XML
+produce the same document.
 
 ### 7.8 Browser card vault and the persistence probe, as wired in rounds 182–183
 
@@ -4087,3 +4110,49 @@ question is the portal's floor until the LLM proposer path is wired.
   SOTA position unchanged (`S1` 94.55%
   vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400,
   DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).
+
+## 44. Status after round 239
+
+- An `ontology-source.ts` import now expands OWL's n-ary disjointness axiom: a node typed
+  `owl:AllDisjointClasses` with an `owl:members` RDF list (the W3C OWL 2 mapping to RDF graphs
+  writes it that way for `DisjointClasses` over more than two classes; the reverse mapping accepts
+  any list of at least two) is walked through the decoded `rdf:first` / `rdf:rest` triples from its
+  head to `rdf:nil`, and every pair of named class members becomes a symmetric `owl:disjointWith`
+  statement. The reasoner needs no new rule: contradictions come from the same `disjointWith` pairs
+  the pairwise serialisation produces, and the same axioms in Turtle and RDF/XML import to the same
+  document.
+- A list that resolves is accounted as read — its `rdf:type owl:AllDisjointClasses`, `owl:members`
+  and `rdf:first` / `rdf:rest` triples leave `ignored`. A list that dangles (a node without a
+  `first` or `rest` link), a list whose chain loops back on itself, a member that is not a named
+  class (a class expression), every triple outside a resolved list, and `owl:AllDisjointProperties`
+  lists stay counted in `ignored`. Two private helpers carry the work — `resolveList` (walks or
+  returns null) and `isDisjointListTriple` (recognises the read triples) — so the exported surface
+  of the module does not grow.
+- `renderQaPage(answer, corpus?, passages?)` prints an `Evidence` section between the citations and
+  the hits: the text of the passage named by the first citation with the answer sentence cut out by
+  `indexOf` and wrapped in `<mark class="pg-evidence-mark">`, the surrounding text escaped on its
+  own. The section is omitted when there is no answer, no passage list, no passage under the first
+  citation, or the sentence is not found in the passage. `POST /qa` passes the same passage list it
+  answered over; `/api/qa` is unchanged and still answers `{ answer }` without passage text.
+- Tests: `ontology-source.test.ts` 9→11 tests (an `owl:AllDisjointClasses` list in Turtle carries
+  the same document and contradictions as the pairwise form and as the RDF/XML list, 11 triples and
+  nothing ignored; a dangling list, a looping list and an anonymous member stay ignored, with the
+  consumed triples accounted exactly) and `qa-view.test.ts` 7→8 (the marked sentence with escaped
+  surrounding text, panel ordering, and four omission cases); route assertions on `/qa` check the
+  panel for pasted passages and for a corpus chunk. `ontology-source.ts` is at 100% on all four
+  coverage dimensions. The package is 948 tests in 84 files (+3 tests, same file count), 13,051 in
+  718 files across the workspace.
+- Gates: export census unchanged at 3,902 exports / 2,336 with a non-test caller / 1,566 orphans in
+  36 groups (`--check` passes with no new orphan); release-candidate evidence re-emitted and
+  matching (8 packages, 31 gates, publishable; `cortex-playground` 234 files / 2,747,129 B /
+  `8fa73089461eaa…`; `cortex-io` unchanged at 360 files / 4,076,654 B / `1c4ecc039bdd…`).
+  Full gate: `pnpm check` exit 0 (13m22s); 13,051 tests in 718 files (core 2,962/124,
+  io 1,123/77, ai 529/30, memory 2,629/189, eval 4,652/198, storage 195/15, playground 948/84,
+  otel 13/1); tools pytest 4,948 passed / 54 skipped / 331 subtests; `coverage:gate` 534 files on
+  4 dimensions, 31 exempt, 0 ratcheted (playground 75 files at 99.79/99.44/99.65/99.87);
+  `guard:bundle` every bundle `+0`; `guard:install` 8 packages, 1,719 files, 6,851 KiB
+  (playground 234 / 630 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples /
+  97/97 contract options / 24 specifiers; `corpus:census` read 297.27 ms / assemble 1927.45 ms /
+  stored 2177.85 ms / ratio 0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 415 documents.
+  SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1`
+  5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost ¥0 (cumulative ¥1,090.109243).

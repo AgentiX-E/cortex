@@ -17,7 +17,7 @@ import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
 import type { TreeNode } from './components.js';
 import { qaComponent } from './qa-view.js';
-import type { QaAnswer } from './qa.js';
+import type { Passage, QaAnswer } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning, ReasoningContradiction } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
@@ -169,6 +169,9 @@ export const PORTAL_STYLE =
   '.pg-conflict-resolution,.pg-conflict-winner,.pg-conflict-local,.pg-conflict-remote' +
   '{color:#57606a;margin-left:.35rem}' +
   '.pg-answer{border-left:3px solid #1a7f37;padding-left:.75rem}' +
+  '.pg-evidence{border:1px solid #d0d7de;border-radius:8px;padding:.5rem .75rem;margin:.75rem 0}' +
+  '.pg-evidence-id,.pg-evidence-text{margin:.25rem 0}' +
+  '.pg-evidence-mark{background:#fff8c5;padding:0 .1rem}' +
   '.pg-hits{color:#57606a}' +
   '.pg-hit{margin:.25rem 0}' +
   '.pg-classes,.pg-properties{list-style:none;padding:0}' +
@@ -512,11 +515,39 @@ export function renderQaFormPage(): string {
 }
 
 /**
- * Render one knowledge answer to HTML: the summary panel, the corpus reading when a corpus was
- * decoded, then the question, the extractive answer, the citations and the ranked hits. Question,
- * answer and passage ids are escaped as text; only counts go through the component tree.
+ * The evidence panel: the text of the cited passage with the extractive answer sentence marked.
+ * The answer is a substring of that passage by construction, so the mark is cut from the passage
+ * text and every piece is escaped on its own; when no passage list was supplied, the first
+ * citation names no passage, or the sentence is not found in the passage, the panel is omitted
+ * rather than drawn around a guess.
  */
-export function renderQaPage(answer: QaAnswer, corpus?: ChunksReading): string {
+function evidencePanel(answer: QaAnswer, passages: readonly Passage[] | undefined): string {
+  if (answer.answer === null || passages === undefined) return '';
+  const source = passages.find((passage) => passage.id === answer.citations[0]);
+  if (source === undefined) return '';
+  const at = source.text.indexOf(answer.answer);
+  if (at < 0) return '';
+  const before = escapeHtml(source.text.slice(0, at));
+  const after = escapeHtml(source.text.slice(at + answer.answer.length));
+  return (
+    '<section class="pg-evidence"><h2>Evidence</h2>' +
+    `<p class="pg-evidence-id"><code>${escapeHtml(source.id)}</code></p>` +
+    `<p class="pg-evidence-text">${before}<mark class="pg-evidence-mark">` +
+    `${escapeHtml(answer.answer)}</mark>${after}</p></section>`
+  );
+}
+
+/**
+ * Render one knowledge answer to HTML: the summary panel, the corpus reading when a corpus was
+ * decoded, then the question, the extractive answer, the citations, the evidence panel when the
+ * passages were supplied and the ranked hits. Question, answer and passage ids are escaped as
+ * text; only counts go through the component tree.
+ */
+export function renderQaPage(
+  answer: QaAnswer,
+  corpus?: ChunksReading,
+  passages?: readonly Passage[],
+): string {
   const view = renderComponent(qaComponent(answer));
   if (!view.ok) {
     throw new Error(
@@ -548,6 +579,7 @@ export function renderQaPage(answer: QaAnswer, corpus?: ChunksReading): string {
       : `<p class="pg-citations">Citations: ${answer.citations
           .map((id) => `<code>${escapeHtml(id)}</code>`)
           .join(', ')}</p>`;
+  const evidence = evidencePanel(answer, passages);
   const hits =
     answer.hits.length === 0
       ? ''
@@ -561,7 +593,7 @@ export function renderQaPage(answer: QaAnswer, corpus?: ChunksReading): string {
           .join('')}</ol>`;
   const body =
     `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${corpusHtml}` +
-    `${question}${verdict}${citations}${hits}</main>`;
+    `${question}${verdict}${citations}${evidence}${hits}</main>`;
   return documentOf('Cortex playground — knowledge question', body);
 }
 
