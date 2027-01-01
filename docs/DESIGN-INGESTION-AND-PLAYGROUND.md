@@ -4658,3 +4658,64 @@ orphan, and no paid run was dispatched; round cost ¥0.
   unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
   4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
   ¥1,100.323819.
+
+## 53. Status after round 248
+
+- **Document shape.** An object property may carry `symmetric`, `transitive`, `asymmetric` and
+  `irreflexive` boolean flags (absent when false; a non-boolean value or any of them on a datatype
+  property is a named error). `ReasoningProperty` gains the four optional true flags, and the
+  reading gains `propertyViolations`, always present and empty when no assertion violates an
+  asymmetric or irreflexive property, as `{ property, rule: 'prp-asyp' | 'prp-irp', individuals }`
+  sorted by property, rule then pair.
+- **Rules.** `symmetric: true` reads `prp-symp` and `transitive: true` reads `prp-trp` (W3C OWL 2
+  Profiles §4.3 Table 5): a symmetric assertion entails its reverse and a transitive property
+  chains `(x, p, y)` with `(y, p, z)` into `(x, p, z)`, both closed to a fixpoint in the same inner
+  loop as super-properties, chains and inverses, so the new facts also feed `prp-spo1`, `prp-spo2`
+  and the domain and range types. `asymmetric: true` reads `prp-asyp` and `irreflexive: true` reads
+  `prp-irp`; both are inconsistency rules reported rather than refused: an asymmetric property
+  asserted in both directions (a self-loop counts as both) once as the unordered pair sorted by
+  code point, an irreflexive property asserted on itself as `[x, x]`, and a self-loop of a property
+  that is both reported under each rule. Violations are read on the `sameAs` group roots of the
+  closed fact store.
+- **Import.** `rdf:type owl:SymmetricProperty`, `owl:TransitiveProperty`, `owl:AsymmetricProperty`
+  and `owl:IrreflexiveProperty` set the matching flag on a surviving object property and count as
+  read; on a datatype property or a dropped property the triple stays in `ignored`. All six
+  characteristics are read through one `Characteristic` table. `owl:ReflexiveProperty` has no
+  Table 5 rule and is not read.
+- **View.** Each property prints `pg-symmetric` (`symmetric`), `pg-transitive` (`transitive`),
+  `pg-asymmetric` (`asymmetric`) and `pg-irreflexive` (`irreflexive`) markers, a new
+  `pg-property-violations` list prints one `pg-property-violation` line per violation (`a and b
+  are related by p in both directions, which is asymmetric` / `a and a are related by p, which is
+  irreflexive`), the summary panel gains a `property violations` metric after `property clashes`
+  and its `contradicted` badge also fires on a violation. Everything is escaped and a reading
+  without these fields prints none of these nodes.
+- **Tests.** `reasoning.test.ts` 59→67 (symmetric and transitive closure, propagation to a
+  super-property and transitive related closure with domain and range types, asymmetric both
+  directions plus a self-loop and a single quiet direction, irreflexive self-loop, both rules on
+  one property with the sort order, symmetric plus asymmetric clash, false flags read as absent,
+  eight named refusals), `ontology-source.test.ts` 26→28 (Turtle `owl:SymmetricProperty`,
+  `owl:TransitiveProperty`, `owl:AsymmetricProperty` and `owl:IrreflexiveProperty` import and
+  reasoning readback with `ignored` 0; characteristics on a datatype property left in `ignored`,
+  including a second object property for the same characteristic), `reasoning-view.test.ts` 18→19
+  (four markers, both violation sentences, metric and badge, escaped ids),
+  `qa-reasoning-routes.test.ts` 22→23 (uploaded Turtle with the four characteristics). The package
+  is 1,072 tests in 86 files (+12); the whole tree is 13,175 tests in 720 files. `reasoning.ts`,
+  `ontology-source.ts` and `reasoning-view.ts` are 100/100/100/100 on the package run (`portal.ts`
+  unchanged at 99.00 / 98.58 / 98.40 / 99.02).
+- **Gates.** Export census: `ReasoningPropertyViolation` is declared in `src/reasoning.ts` and
+  consumed by `portal.ts`, so it has a non-test caller; totals 3,924 exports / 2,354 with a caller
+  / 1,570 orphans in 36 groups (`playground-surface` stays at 215), baseline rebuilt with a
+  round-248 sentence in the rationale. Release-candidate evidence re-emitted after prettier and
+  build and matching: 8 packages, 31 gates, publishable; `cortex-playground` 240 files /
+  3,164,266 B / `af03d119a342a646…`; `cortex-io` and `cortex-core` unchanged. The portable root
+  entry is 882,022 B inside the 919 KiB budget, so no budget change. Full `pnpm check` exit 0 in
+  13m00s on the first run. Readings: `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0
+  ratcheted (playground 77 files stat 99.81 / branch 99.48 / func 99.61 / line 99.87); tools
+  pytest 4,948 passed / 54 skipped / 331 subtests; `guard:entry` all entries hold; `guard:bundle`
+  every package `+0`; `guard:install` 8 packages, 1,725 files, 6,934 KiB (playground 240 / 713
+  KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples / 97/97 contract options / 24
+  specifiers; `corpus:census` read 302.34 / assemble 1833.28 / stored 2051.03 ms / ratio 0.16x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
+  ¥1,100.323819.

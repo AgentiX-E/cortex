@@ -185,6 +185,7 @@ describe('reasonOntology', () => {
       individualContradictions: [],
       equalityClashes: [],
       propertyClashes: [],
+      propertyViolations: [],
       inferredEqualities: [],
     });
   });
@@ -1941,6 +1942,313 @@ describe('reasonOntology inverse properties and disjoint properties', () => {
     );
     expect(withProperties([{ ...objectProperty, disjointWith: ['d'] }, data])).toThrow(
       'reasonOntology needs the disjointWith of property "p" to name declared object properties, not "d"',
+    );
+  });
+});
+
+describe('reasonOntology symmetric, transitive, asymmetric and irreflexive properties', () => {
+  it('reverses a symmetric assertion and closes a transitive chain to a fixpoint', () => {
+    const reasoning = reasonOntology({
+      id: 'symmetric-transitive',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'before', kind: 'object', domain: 'A', range: 'A', transitive: true },
+        { id: 'near', kind: 'object', domain: 'A', range: 'A', symmetric: true },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'before', object: 'b' },
+            { property: 'near', object: 'b' },
+          ],
+        },
+        { id: 'b', facts: [{ property: 'before', object: 'c' }] },
+        { id: 'c', facts: [{ property: 'before', object: 'd' }] },
+        { id: 'd', facts: [{ property: 'before', object: 'e' }] },
+        { id: 'e' },
+      ],
+    });
+    expect(reasoning.properties).toEqual([
+      {
+        id: 'before',
+        kind: 'object',
+        domain: 'A',
+        range: 'A',
+        superProperties: [],
+        transitive: true,
+      },
+      {
+        id: 'near',
+        kind: 'object',
+        domain: 'A',
+        range: 'A',
+        superProperties: [],
+        symmetric: true,
+      },
+    ]);
+    const a = reasoning.individuals.find((entry) => entry.id === 'a')!;
+    const b = reasoning.individuals.find((entry) => entry.id === 'b')!;
+    const c = reasoning.individuals.find((entry) => entry.id === 'c')!;
+    const d = reasoning.individuals.find((entry) => entry.id === 'd')!;
+    expect(a.facts).toEqual([
+      { property: 'before', object: 'b' },
+      { property: 'before', object: 'c' },
+      { property: 'before', object: 'd' },
+      { property: 'before', object: 'e' },
+      { property: 'near', object: 'b' },
+    ]);
+    expect(a.inferredFacts).toEqual([
+      { property: 'before', object: 'c' },
+      { property: 'before', object: 'd' },
+      { property: 'before', object: 'e' },
+    ]);
+    expect(b.facts).toEqual([
+      { property: 'before', object: 'c' },
+      { property: 'before', object: 'd' },
+      { property: 'before', object: 'e' },
+      { property: 'near', object: 'a' },
+    ]);
+    expect(b.inferredFacts).toEqual([
+      { property: 'before', object: 'd' },
+      { property: 'before', object: 'e' },
+      { property: 'near', object: 'a' },
+    ]);
+    expect(c.facts).toEqual([
+      { property: 'before', object: 'd' },
+      { property: 'before', object: 'e' },
+    ]);
+    expect(d.facts).toEqual([{ property: 'before', object: 'e' }]);
+  });
+
+  it('propagates inferred facts to super-properties and closes related transitively', () => {
+    const reasoning = reasonOntology({
+      id: 'propagate',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [
+        {
+          id: 'knows',
+          kind: 'object',
+          domain: 'A',
+          range: 'B',
+          symmetric: true,
+          subPropertyOf: ['related'],
+        },
+        { id: 'related', kind: 'object', domain: 'B', range: 'A', transitive: true },
+        {
+          id: 'parent',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          transitive: true,
+          subPropertyOf: ['ancestor'],
+        },
+        { id: 'ancestor', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'knows', object: 'b' },
+            { property: 'parent', object: 'b' },
+          ],
+        },
+        { id: 'b', facts: [{ property: 'parent', object: 'c' }] },
+        { id: 'c' },
+      ],
+    });
+    const a = reasoning.individuals.find((entry) => entry.id === 'a')!;
+    const b = reasoning.individuals.find((entry) => entry.id === 'b')!;
+    const c = reasoning.individuals.find((entry) => entry.id === 'c')!;
+    expect(a.facts).toEqual([
+      { property: 'ancestor', object: 'b' },
+      { property: 'ancestor', object: 'c' },
+      { property: 'knows', object: 'b' },
+      { property: 'parent', object: 'b' },
+      { property: 'parent', object: 'c' },
+      { property: 'related', object: 'a' },
+      { property: 'related', object: 'b' },
+    ]);
+    expect(b.facts).toEqual([
+      { property: 'ancestor', object: 'c' },
+      { property: 'knows', object: 'a' },
+      { property: 'parent', object: 'c' },
+      { property: 'related', object: 'a' },
+      { property: 'related', object: 'b' },
+    ]);
+    expect(a.types).toEqual(['A', 'B']);
+    expect(b.types).toEqual(['A', 'B']);
+    expect(c.types).toEqual(['A']);
+  });
+
+  it('reports an asymmetric property asserted in both directions once and on a self-loop', () => {
+    const reasoning = reasonOntology({
+      id: 'asymmetric',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'beats', kind: 'object', domain: 'A', range: 'A', asymmetric: true },
+        { id: 'idle', kind: 'object', domain: 'A', range: 'A', asymmetric: true },
+        { id: 'plain', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'beats', object: 'b' },
+            { property: 'beats', object: 'f' },
+          ],
+        },
+        { id: 'b', facts: [{ property: 'beats', object: 'a' }] },
+        { id: 'c', facts: [{ property: 'beats', object: 'c' }] },
+        { id: 'd', facts: [{ property: 'beats', object: 'e' }] },
+        { id: 'e' },
+        { id: 'f', facts: [{ property: 'beats', object: 'a' }] },
+      ],
+    });
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'beats', rule: 'prp-asyp', individuals: ['a', 'b'] },
+      { property: 'beats', rule: 'prp-asyp', individuals: ['a', 'f'] },
+      { property: 'beats', rule: 'prp-asyp', individuals: ['c', 'c'] },
+    ]);
+  });
+
+  it('reports every self-loop of an irreflexive property and nothing else', () => {
+    const reasoning = reasonOntology({
+      id: 'irreflexive',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'irr', kind: 'object', domain: 'A', range: 'A', irreflexive: true },
+        { id: 'plain', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        { id: 'a', facts: [{ property: 'irr', object: 'a' }] },
+        { id: 'b', facts: [{ property: 'irr', object: 'c' }] },
+        { id: 'c' },
+      ],
+    });
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'irr', rule: 'prp-irp', individuals: ['a', 'a'] },
+    ]);
+  });
+
+  it('reports both rules for a self-loop of a property that is asymmetric and irreflexive', () => {
+    const reasoning = reasonOntology({
+      id: 'both-rules',
+      classes: [{ id: 'A' }],
+      properties: [
+        {
+          id: 'p',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          asymmetric: true,
+          irreflexive: true,
+        },
+      ],
+      individuals: [
+        { id: 'a', facts: [{ property: 'p', object: 'a' }] },
+        { id: 'b', facts: [{ property: 'p', object: 'c' }] },
+        { id: 'c', facts: [{ property: 'p', object: 'b' }] },
+      ],
+    });
+    expect(reasoning.properties).toEqual([
+      {
+        id: 'p',
+        kind: 'object',
+        domain: 'A',
+        range: 'A',
+        superProperties: [],
+        asymmetric: true,
+        irreflexive: true,
+      },
+    ]);
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'p', rule: 'prp-asyp', individuals: ['a', 'a'] },
+      { property: 'p', rule: 'prp-asyp', individuals: ['b', 'c'] },
+      { property: 'p', rule: 'prp-irp', individuals: ['a', 'a'] },
+    ]);
+  });
+
+  it('reads a symmetric assertion as both directions for an asymmetric property', () => {
+    const reasoning = reasonOntology({
+      id: 'symmetric-asymmetric',
+      classes: [{ id: 'A' }],
+      properties: [
+        {
+          id: 'ties',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          symmetric: true,
+          asymmetric: true,
+        },
+      ],
+      individuals: [{ id: 'a', facts: [{ property: 'ties', object: 'b' }] }, { id: 'b' }],
+    });
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'ties', rule: 'prp-asyp', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('reports no property violation for an asymmetric single direction and reads false flags as absent', () => {
+    const reasoning = reasonOntology({
+      id: 'quiet',
+      classes: [{ id: 'A' }],
+      properties: [
+        {
+          id: 'beats',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          asymmetric: true,
+          symmetric: false,
+          transitive: false,
+          irreflexive: false,
+        },
+      ],
+      individuals: [{ id: 'a', facts: [{ property: 'beats', object: 'b' }] }, { id: 'b' }],
+    });
+    expect(reasoning.properties).toEqual([
+      {
+        id: 'beats',
+        kind: 'object',
+        domain: 'A',
+        range: 'A',
+        superProperties: [],
+        asymmetric: true,
+      },
+    ]);
+    expect(reasoning.propertyViolations).toEqual([]);
+  });
+
+  it('refuses a non-boolean or datatype characteristic flag by name', () => {
+    const objectProperty = { id: 'p', kind: 'object', domain: 'A', range: 'A' };
+    const dataProperty = { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' };
+    const withProperties = (properties: unknown) => () =>
+      reasonOntology({ id: 'x', classes: [{ id: 'A' }], properties });
+    expect(withProperties([{ ...objectProperty, symmetric: 'yes' }])).toThrow(
+      'reasonOntology needs the symmetric flag of property "p" to be true or false',
+    );
+    expect(withProperties([{ ...objectProperty, transitive: 1 }])).toThrow(
+      'reasonOntology needs the transitive flag of property "p" to be true or false',
+    );
+    expect(withProperties([{ ...objectProperty, asymmetric: null }])).toThrow(
+      'reasonOntology needs the asymmetric flag of property "p" to be true or false',
+    );
+    expect(withProperties([{ ...objectProperty, irreflexive: [] }])).toThrow(
+      'reasonOntology needs the irreflexive flag of property "p" to be true or false',
+    );
+    expect(withProperties([{ ...dataProperty, symmetric: true }])).toThrow(
+      'reasonOntology needs a symmetric property to be an object property',
+    );
+    expect(withProperties([{ ...dataProperty, transitive: true }])).toThrow(
+      'reasonOntology needs a transitive property to be an object property',
+    );
+    expect(withProperties([{ ...dataProperty, asymmetric: true }])).toThrow(
+      'reasonOntology needs an asymmetric property to be an object property',
+    );
+    expect(withProperties([{ ...dataProperty, irreflexive: true }])).toThrow(
+      'reasonOntology needs an irreflexive property to be an object property',
     );
   });
 });

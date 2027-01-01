@@ -31,9 +31,10 @@ function equivalencePairCount(classes: readonly ReasoningClass[]): number {
 
 /**
  * The reasoning summary tree: one panel with the class, expression, individual, property,
- * closure-link, undeclared, equivalent-pair, contradiction, equality-clash, inferred-equality and
- * property-clash counts and two badges naming the cycle and contradiction state (an individual
- * clash, an equality clash or a disjoint-property clash counts as contradicted).
+ * closure-link, undeclared, equivalent-pair, contradiction, equality-clash, inferred-equality,
+ * property-clash and property-violation counts and two badges naming the cycle and contradiction
+ * state (an individual clash, an equality clash, a disjoint-property clash or an asymmetric or
+ * irreflexive property violation counts as contradicted).
  */
 export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
   const cyclic = reasoning.cyclic.length > 0;
@@ -41,7 +42,8 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
     reasoning.contradictions.length > 0 ||
     reasoning.individualContradictions.length > 0 ||
     reasoning.equalityClashes.length > 0 ||
-    reasoning.propertyClashes.length > 0;
+    reasoning.propertyClashes.length > 0 ||
+    reasoning.propertyViolations.length > 0;
   return {
     kind: 'panel',
     props: { title: 'Ontology reasoning' },
@@ -84,6 +86,10 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
       {
         kind: 'metric',
         props: { label: 'property clashes', value: String(reasoning.propertyClashes.length) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'property violations', value: String(reasoning.propertyViolations.length) },
       },
       {
         kind: 'badge',

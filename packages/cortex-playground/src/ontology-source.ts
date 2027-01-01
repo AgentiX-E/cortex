@@ -77,12 +77,13 @@
  *
  * ## Property characteristics and class keys
  *
- * `rdf:type owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set the matching
- * flag on a surviving object property; on a datatype property they are left in `ignored`, because
- * the document reads no literal values. `owl:hasKey` on a named class with a list of surviving
- * object properties is read as the class's key; a class with more than one key axiom, an empty
- * list or a list naming a non-object property is left in `ignored`, and a resolved key list's
- * triples count as read rather than ignored.
+ * `rdf:type owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:SymmetricProperty`,
+ * `owl:TransitiveProperty`, `owl:AsymmetricProperty` and `owl:IrreflexiveProperty` set the
+ * matching flag on a surviving object property; on a datatype property they are left in `ignored`,
+ * because the document reads no literal values. `owl:hasKey` on a named class with a list of
+ * surviving object properties is read as the class's key; a class with more than one key axiom, an
+ * empty list or a list naming a non-object property is left in `ignored`, and a resolved key
+ * list's triples count as read rather than ignored.
  *
  * ## Inverse properties and disjoint properties
  *
@@ -138,6 +139,10 @@ const OWL_ALL_DIFFERENT = `${OWL_NAMESPACE}AllDifferent`;
 const OWL_DISTINCT_MEMBERS = `${OWL_NAMESPACE}distinctMembers`;
 const OWL_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}FunctionalProperty`;
 const OWL_INVERSE_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}InverseFunctionalProperty`;
+const OWL_SYMMETRIC_PROPERTY = `${OWL_NAMESPACE}SymmetricProperty`;
+const OWL_TRANSITIVE_PROPERTY = `${OWL_NAMESPACE}TransitiveProperty`;
+const OWL_ASYMMETRIC_PROPERTY = `${OWL_NAMESPACE}AsymmetricProperty`;
+const OWL_IRREFLEXIVE_PROPERTY = `${OWL_NAMESPACE}IrreflexiveProperty`;
 const OWL_HAS_KEY = `${OWL_NAMESPACE}hasKey`;
 const OWL_INVERSE_OF = `${OWL_NAMESPACE}inverseOf`;
 const OWL_PROPERTY_DISJOINT_WITH = `${OWL_NAMESPACE}propertyDisjointWith`;
@@ -170,6 +175,10 @@ type ImportedProperty = {
   readonly chain?: readonly string[];
   readonly functional?: boolean;
   readonly inverseFunctional?: boolean;
+  readonly symmetric?: boolean;
+  readonly transitive?: boolean;
+  readonly asymmetric?: boolean;
+  readonly irreflexive?: boolean;
   readonly inverseOf?: readonly string[];
   readonly disjointWith?: readonly string[];
 };
@@ -660,35 +669,45 @@ export async function readOntologySource(
     consumed.add(candidate.index);
     for (const node of candidate.nodes) chainListNodes.add(node);
   }
-  // Property characteristics: `owl:FunctionalProperty` and `owl:InverseFunctionalProperty` are
-  // read on a surviving object property; on a datatype property they stay in `ignored`.
+  // Property characteristics: the OWL property types are read on a surviving object property; on
+  // a datatype property they stay in `ignored`.
+  type Characteristic =
+    'functional' | 'inverseFunctional' | 'symmetric' | 'transitive' | 'asymmetric' | 'irreflexive';
+  const characteristicByType = new Map<string, Characteristic>([
+    [OWL_FUNCTIONAL_PROPERTY, 'functional'],
+    [OWL_INVERSE_FUNCTIONAL_PROPERTY, 'inverseFunctional'],
+    [OWL_SYMMETRIC_PROPERTY, 'symmetric'],
+    [OWL_TRANSITIVE_PROPERTY, 'transitive'],
+    [OWL_ASYMMETRIC_PROPERTY, 'asymmetric'],
+    [OWL_IRREFLEXIVE_PROPERTY, 'irreflexive'],
+  ]);
   const characteristics: {
     readonly index: number;
     readonly property: string;
-    readonly characteristic: 'functional' | 'inverseFunctional';
+    readonly characteristic: Characteristic;
   }[] = [];
   for (const [index, triple] of triples.entries()) {
     if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
     if (!isNamed(triple.subject)) continue;
-    if (triple.object === OWL_FUNCTIONAL_PROPERTY) {
-      characteristics.push({ index, property: triple.subject, characteristic: 'functional' });
-    } else if (triple.object === OWL_INVERSE_FUNCTIONAL_PROPERTY) {
-      characteristics.push({
-        index,
-        property: triple.subject,
-        characteristic: 'inverseFunctional',
-      });
+    const characteristic = characteristicByType.get(triple.object);
+    if (characteristic !== undefined) {
+      characteristics.push({ index, property: triple.subject, characteristic });
     }
   }
-  const functionalProperties = new Set<string>();
-  const inverseFunctionalProperties = new Set<string>();
+  const propertyCharacteristics = new Map<Characteristic, Set<string>>();
   for (const entry of characteristics) {
     if (propertyKinds.get(entry.property) !== 'object') continue;
     if (!survivingProperties.has(entry.property)) continue;
-    if (entry.characteristic === 'functional') functionalProperties.add(entry.property);
-    else inverseFunctionalProperties.add(entry.property);
+    let set = propertyCharacteristics.get(entry.characteristic);
+    if (set === undefined) {
+      set = new Set();
+      propertyCharacteristics.set(entry.characteristic, set);
+    }
+    set.add(entry.property);
     consumed.add(entry.index);
   }
+  const hasCharacteristic = (characteristic: Characteristic, id: string): boolean =>
+    propertyCharacteristics.get(characteristic)?.has(id) ?? false;
   // Class keys: `c owl:hasKey ( p1 ... pn )` on a named class with surviving object property
   // members; a class with more than one key axiom or an unusable list leaves the triples ignored.
   type KeyCandidate = {
@@ -828,8 +847,12 @@ export async function readOntologySource(
       range: declaredRanges.values().next().value as string,
       ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
       ...(chain === undefined ? {} : { chain }),
-      ...(functionalProperties.has(id) ? { functional: true } : {}),
-      ...(inverseFunctionalProperties.has(id) ? { inverseFunctional: true } : {}),
+      ...(hasCharacteristic('functional', id) ? { functional: true } : {}),
+      ...(hasCharacteristic('inverseFunctional', id) ? { inverseFunctional: true } : {}),
+      ...(hasCharacteristic('symmetric', id) ? { symmetric: true } : {}),
+      ...(hasCharacteristic('transitive', id) ? { transitive: true } : {}),
+      ...(hasCharacteristic('asymmetric', id) ? { asymmetric: true } : {}),
+      ...(hasCharacteristic('irreflexive', id) ? { irreflexive: true } : {}),
       ...(inverseOf === undefined ? {} : { inverseOf: [...inverseOf].sort(codePointCompare) }),
       ...(disjointWith === undefined
         ? {}

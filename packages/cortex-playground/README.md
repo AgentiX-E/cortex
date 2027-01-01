@@ -614,16 +614,31 @@ refused; the pair is directional, so `(x, p, y)` with `(y, q, x)` is not a clash
 or `disjointWith` entry on a datatype property or one that names no declared object property is a
 named error.
 
+Four property characteristics close the Table 5 property rules. An object property with
+`symmetric: true` reads `prp-symp`: an assertion `(x, p, y)` entails `(y, p, x)`. One with
+`transitive: true` reads `prp-trp`: `(x, p, y)` and `(y, p, z)` entail `(x, p, z)`, closed to a
+fixpoint in the same inner loop as super-properties, chains and inverses, so symmetric and
+transitive facts feed `prp-spo1`, `prp-spo2` and domain/range types like any other fact. An object
+property with `asymmetric: true` reads `prp-asyp` and one with `irreflexive: true` reads
+`prp-irp`; both are inconsistency rules and report a `propertyViolations` entry
+`{ property, rule, individuals }` sorted by property, rule then pair: an asymmetric property
+asserted in both directions (a self-loop counts as both directions) once as the unordered pair
+sorted by code point, an irreflexive property asserted on itself as the self-pair; a self-loop of
+a property that is both reports under both rules. A non-boolean value for any of these flags or
+any of them on a datatype property is a named error.
+
 `reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
-link, undeclared, equivalent-pair, contradiction, clash, inferred-equality and property-clash
-metrics, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge — an individual
-disjointness, an equality clash or a disjoint-property clash also marks the model contradicted)
+link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash and
+property-violation metrics, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge
+— an individual disjointness, an equality clash, a disjoint-property clash or an asymmetric or
+irreflexive violation also marks the model contradicted)
 and `renderReasoningPage` prints the escaped
 classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
 lines, the individuals with their same-as and different-from links, asserted and inferred types and
 facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
-the property-clash lines, the class key and property characteristic, inverse and disjoint
-markers and warnings, and draws the class
+the property-clash and property-violation lines, the class key and property characteristic,
+inverse, disjoint, symmetric, transitive, asymmetric and irreflexive markers and warnings, and
+draws the class
 hierarchy as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
 several direct parents is drawn once under the first and the extra links are counted, a class whose
@@ -657,8 +672,9 @@ and an `owl:AllDifferent` node whose `owl:members` or `owl:distinctMembers` list
 `rdf:nil` with at least two named individual members expands to pairwise `differentFrom` (the
 triples of a resolved list count as read; a class or literal end, a one-member list, a dangling
 list and a list on a node not typed `owl:AllDifferent` stay in `ignored`). `rdf:type
-owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set the matching flag on a
-surviving object property and stay in `ignored` on a datatype property; an `owl:hasKey` list on a
+owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:SymmetricProperty`,
+`owl:TransitiveProperty`, `owl:AsymmetricProperty` and `owl:IrreflexiveProperty` set the matching
+flag on a surviving object property and stay in `ignored` on a datatype property; an `owl:hasKey` list on a
 named class with surviving object property members becomes that class's `hasKey` (a class with
 more than one key axiom, an empty list or a member that is not a surviving object property stays
 in `ignored`). `owl:inverseOf` and `owl:propertyDisjointWith` between two surviving object

@@ -29,6 +29,7 @@ import type {
   ReasoningIndividualContradiction,
   ReasoningInferredEquality,
   ReasoningPropertyClash,
+  ReasoningPropertyViolation,
 } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
@@ -196,9 +197,9 @@ export const PORTAL_STYLE =
   '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
   '.pg-equality-clashes{list-style:none;padding:0}' +
   '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
-  '.pg-property-clashes{list-style:none;padding:0}' +
-  '.pg-property-clash{color:#cf222e;margin:.35rem 0}' +
-  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with{color:#57606a}' +
+  '.pg-property-clashes,.pg-property-violations{list-style:none;padding:0}' +
+  '.pg-property-clash,.pg-property-violation{color:#cf222e;margin:.35rem 0}' +
+  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with,.pg-symmetric,.pg-transitive,.pg-asymmetric,.pg-irreflexive{color:#57606a}' +
   '.pg-inferred-equalities{list-style:none;padding:0}' +
   '.pg-inferred-equality{margin:.35rem 0}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
@@ -774,6 +775,16 @@ function inferredEqualityItem(entry: ReasoningInferredEquality): string {
   );
 }
 
+/** One property violation line: an asymmetric or irreflexive assertion the model cannot hold. */
+function propertyViolationItem(entry: ReasoningPropertyViolation): string {
+  const [first, second] = entry.individuals;
+  const pair = `<code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code>`;
+  if (entry.rule === 'prp-irp') {
+    return `<li class="pg-property-violation">${pair} are related by <code>${escapeHtml(entry.property)}</code>, which is irreflexive</li>`;
+  }
+  return `<li class="pg-property-violation">${pair} are related by <code>${escapeHtml(entry.property)}</code> in both directions, which is asymmetric</li>`;
+}
+
 /** One disjoint-property clash line: one assertion carries two disjoint properties. */
 function propertyClashItem(entry: ReasoningPropertyClash): string {
   const [first, second] = entry.properties;
@@ -844,6 +855,12 @@ export function renderReasoningPage(
       : `<ul class="pg-property-clashes">${reasoning.propertyClashes
           .map(propertyClashItem)
           .join('')}</ul>`;
+  const propertyViolations =
+    reasoning.propertyViolations.length === 0
+      ? ''
+      : `<ul class="pg-property-violations">${reasoning.propertyViolations
+          .map(propertyViolationItem)
+          .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
       ? ''
@@ -905,6 +922,16 @@ export function renderReasoningPage(
               property.inverseFunctional === true
                 ? ' <span class="pg-inverse-functional">inverse functional</span>'
                 : '';
+            const symmetric =
+              property.symmetric === true ? ' <span class="pg-symmetric">symmetric</span>' : '';
+            const transitive =
+              property.transitive === true ? ' <span class="pg-transitive">transitive</span>' : '';
+            const asymmetric =
+              property.asymmetric === true ? ' <span class="pg-asymmetric">asymmetric</span>' : '';
+            const irreflexive =
+              property.irreflexive === true
+                ? ' <span class="pg-irreflexive">irreflexive</span>'
+                : '';
             const inverseOf = property.inverseOf;
             const inverseOfSpan =
               inverseOf === undefined
@@ -919,13 +946,13 @@ export function renderReasoningPage(
               `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
               `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
               `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
-              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}${functional}${inverseFunctional}${inverseOfSpan}${disjointWithSpan}</li>`
+              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}${functional}${inverseFunctional}${symmetric}${transitive}${asymmetric}${irreflexive}${inverseOfSpan}${disjointWithSpan}</li>`
             );
           })
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${propertyViolations}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

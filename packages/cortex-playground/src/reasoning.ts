@@ -129,11 +129,30 @@
  * importer expands `owl:AllDisjointProperties` lists to pairwise `disjointWith` statements
  * (`prp-adp`), so the same reading covers both the pairwise and the list form.
  *
+ * ## Symmetric, transitive, asymmetric and irreflexive properties
+ *
+ * Four property characteristics complete the OWL 2 RL Table 5 property rules. `symmetric: true` on
+ * an object property reads `prp-symp`: `(x, p, y)` entails `(y, p, x)`. `transitive: true` reads
+ * `prp-trp`: `(x, p, y)` with `(y, p, z)` entails `(x, p, z)`, closed to a fixpoint inside the same
+ * inner loop as super-properties, chains and inverses, so symmetric and transitive facts feed
+ * `prp-spo1`, `prp-spo2` and the domain and range types like any other fact. The two are
+ * inferences and report nothing on their own.
+ *
+ * `asymmetric: true` reads `prp-asyp` and `irreflexive: true` reads `prp-irp`: both are
+ * inconsistency rules, so an assertion that violates them lands in `propertyViolations` rather
+ * than being refused. An asymmetric property with both `(x, p, y)` and `(y, p, x)` (including a
+ * self-loop `(x, p, x)`) is one violation reported as the unordered pair sorted by code point; an
+ * irreflexive property with `(x, p, x)` is a violation with the self-pair. A property that is both
+ * asymmetric and irreflexive reports a self-loop under both rules, because each rule stands on its
+ * own. Violations carry the property, the rule (`prp-asyp` or `prp-irp`) and the pair, sorted by
+ * property, rule, then pair, on the `sameAs` group roots after the model is closed.
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
- * names no declared object property, a `functional` or `inverseFunctional` flag that is not a
- * boolean, either flag on a datatype property, a `hasKey` member that names no declared object
+ * names no declared object property, a `functional`, `inverseFunctional`, `symmetric`, `transitive`,
+ * `asymmetric` or `irreflexive` flag that is not a boolean, any of those flags on a datatype
+ * property, a `hasKey` member that names no declared object
  * property, an `inverseOf` or `disjointWith` entry on a datatype property or one that names no
  * declared object property, an individual id that is also a class or property id, a type that names an
  * expression, a fact whose property is not a declared object property, a fact whose object is not
@@ -165,8 +184,9 @@
  * axioms were written in. Equivalence groups take the smallest code point as their root, which
  * makes every group-derived answer independent of which class was named first. `definition` text
  * sorts operands by code point for the same reason. Inverse and disjoint property links are
- * symmetric and sorted by code point, and property clashes are sorted by properties then subject
- * then object. Individuals are sorted by id, their types and
+ * symmetric and sorted by code point, property clashes are sorted by properties then subject then
+ * object, and property violations by property, rule then pair. Individuals are sorted by id, their
+ * types and
  * inferred types by code point, their facts by property then object, and their `sameAs` and
  * `differentFrom` lists by code point; an equality group takes its smallest id as its root, so a
  * group's shared types, facts and differences do not depend on which member stated them. The one
@@ -212,6 +232,14 @@ export type ReasoningProperty = {
    * absent otherwise.
    */
   readonly inverseFunctional?: boolean;
+  /** True when the property is symmetric (`owl:SymmetricProperty`, prp-symp); absent otherwise. */
+  readonly symmetric?: boolean;
+  /** True when the property is transitive (`owl:TransitiveProperty`, prp-trp); absent otherwise. */
+  readonly transitive?: boolean;
+  /** True when the property is asymmetric (`owl:AsymmetricProperty`, prp-asyp); absent otherwise. */
+  readonly asymmetric?: boolean;
+  /** True when the property is irreflexive (`owl:IrreflexiveProperty`, prp-irp); absent otherwise. */
+  readonly irreflexive?: boolean;
   /**
    * The object properties this one is the inverse of (`owl:inverseOf`, prp-inv1/prp-inv2), sorted
    * by code point; symmetric, so both ends name each other.
@@ -278,6 +306,19 @@ export type ReasoningPropertyClash = {
   readonly individuals: readonly [string, string];
 };
 
+/** One assertion that violates an asymmetric or irreflexive property (prp-asyp, prp-irp). */
+export type ReasoningPropertyViolation = {
+  /** The object property that carries the characteristic violated. */
+  readonly property: string;
+  /** The OWL 2 RL rule the assertion violates: asymmetric or irreflexive property. */
+  readonly rule: 'prp-asyp' | 'prp-irp';
+  /**
+   * The pair the violation is about: sorted by code point for prp-asyp (both directions hold, so
+   * the order carries no meaning) and `[x, x]` for a prp-irp self-loop.
+   */
+  readonly individuals: readonly [string, string];
+};
+
 /** One unsatisfiable class: both ends of a `disjointWith` pair lie inside its closure. */
 export type ReasoningContradiction = {
   readonly class: string;
@@ -310,6 +351,8 @@ export type OntologyReasoning = {
   readonly equalityClashes: readonly ReasoningEqualityClash[];
   /** Assertions of two disjoint properties on one pair, sorted by properties then individuals. */
   readonly propertyClashes: readonly ReasoningPropertyClash[];
+  /** Assertions violating an asymmetric or irreflexive property, sorted by property, rule, pair. */
+  readonly propertyViolations: readonly ReasoningPropertyViolation[];
   /** Equalities derived by prp-fp, prp-ifp and prp-key, sorted by rule, via then pair. */
   readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
@@ -366,6 +409,10 @@ type CheckedProperty = {
   readonly chain: readonly string[];
   readonly functional: boolean;
   readonly inverseFunctional: boolean;
+  readonly symmetric: boolean;
+  readonly transitive: boolean;
+  readonly asymmetric: boolean;
+  readonly irreflexive: boolean;
   readonly inverseOf: readonly string[];
   readonly disjointWith: readonly string[];
 };
@@ -409,6 +456,22 @@ function checkProperty(raw: unknown): CheckedProperty {
   if (inverseFunctional && kind !== 'object') {
     throw new Error('reasonOntology needs an inverse functional property to be an object property');
   }
+  const symmetric = checkFlag(raw['symmetric'], 'symmetric', raw['id']);
+  if (symmetric && kind !== 'object') {
+    throw new Error('reasonOntology needs a symmetric property to be an object property');
+  }
+  const transitive = checkFlag(raw['transitive'], 'transitive', raw['id']);
+  if (transitive && kind !== 'object') {
+    throw new Error('reasonOntology needs a transitive property to be an object property');
+  }
+  const asymmetric = checkFlag(raw['asymmetric'], 'asymmetric', raw['id']);
+  if (asymmetric && kind !== 'object') {
+    throw new Error('reasonOntology needs an asymmetric property to be an object property');
+  }
+  const irreflexive = checkFlag(raw['irreflexive'], 'irreflexive', raw['id']);
+  if (irreflexive && kind !== 'object') {
+    throw new Error('reasonOntology needs an irreflexive property to be an object property');
+  }
   const inverseOf = checkIdList(raw['inverseOf'], 'inverseOf', 'property');
   const disjointWith = checkIdList(raw['disjointWith'], 'disjointWith', 'property');
   if (inverseOf.length > 0 && kind !== 'object') {
@@ -426,6 +489,10 @@ function checkProperty(raw: unknown): CheckedProperty {
     chain,
     functional,
     inverseFunctional,
+    symmetric,
+    transitive,
+    asymmetric,
+    irreflexive,
     inverseOf,
     disjointWith,
   };
@@ -985,6 +1052,10 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           : { chain: Object.freeze([...property.chain]) as readonly string[] }),
         ...(property.functional ? { functional: true } : {}),
         ...(property.inverseFunctional ? { inverseFunctional: true } : {}),
+        ...(property.symmetric ? { symmetric: true } : {}),
+        ...(property.transitive ? { transitive: true } : {}),
+        ...(property.asymmetric ? { asymmetric: true } : {}),
+        ...(property.irreflexive ? { irreflexive: true } : {}),
         ...(inverseOf === undefined ? {} : { inverseOf }),
         ...(disjointWith === undefined ? {} : { disjointWith }),
       });
@@ -1134,9 +1205,10 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   // eq-trans, eq-rep-s, eq-rep-o). Functional properties (prp-fp), inverse functional properties
   // (prp-ifp) and class keys (prp-key) derive further equalities, so the group table, the fact
   // store and the type closures are rebuilt until a round derives no new equality. Inside a
-  // round, facts close under super-properties (prp-spo1) and property chains (prp-spo2), and
-  // types close under the subsumption closure plus the domain and range of every fact (prp-dom,
-  // prp-rng).
+  // round, facts close under super-properties (prp-spo1), property chains (prp-spo2), inverse
+  // properties (prp-inv1/prp-inv2), symmetric properties (prp-symp) and transitive properties
+  // (prp-trp), and types close under the subsumption closure plus the domain and range of every
+  // fact (prp-dom, prp-rng).
   const orderedIndividuals = [...checkedIndividuals].sort((left, right) =>
     codePointCompare(left.id, right.id),
   );
@@ -1303,6 +1375,31 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           for (const object of objects) {
             for (const inverseId of inverses) {
               if (addFact(inverseId, object, subject)) closureGrowth = true;
+            }
+          }
+        }
+      }
+      // prp-symp: an assertion of a symmetric property entails the reversed assertion.
+      for (const property of properties) {
+        if (!property.symmetric) continue;
+        const edges = factStore.get(property.id);
+        if (edges === undefined) continue;
+        for (const [subject, objects] of [...edges]) {
+          for (const object of [...objects]) {
+            if (addFact(property.id, object, subject)) closureGrowth = true;
+          }
+        }
+      }
+      // prp-trp: two assertions of a transitive property chain their endpoints; the outer closure
+      // loop repeats until no new pair is added.
+      for (const property of properties) {
+        if (!property.transitive) continue;
+        const edges = factStore.get(property.id);
+        if (edges === undefined) continue;
+        for (const [subject, objects] of [...edges]) {
+          for (const middle of [...objects]) {
+            for (const target of edges.get(middle) ?? []) {
+              if (addFact(property.id, subject, target)) closureGrowth = true;
             }
           }
         }
@@ -1534,6 +1631,49 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       codePointCompare(left.individuals[1], right.individuals[1]),
   );
 
+  // prp-asyp and prp-irp: inconsistency rules rather than inferences. An asymmetric property
+  // cannot relate two individuals in both directions (a self-loop counts as both directions); an
+  // irreflexive property cannot relate an individual to itself. Both are reported on the group
+  // roots of the closed fact store, the asymmetric pair sorted because its direction carries no
+  // meaning.
+  const propertyViolations: ReasoningPropertyViolation[] = [];
+  for (const property of properties) {
+    if (!property.asymmetric && !property.irreflexive) continue;
+    const edges = factStore.get(property.id);
+    if (edges === undefined) continue;
+    for (const subject of [...edges.keys()].sort(codePointCompare)) {
+      for (const object of [...(edges.get(subject) as Set<string>)].sort(codePointCompare)) {
+        if (property.irreflexive && subject === object) {
+          propertyViolations.push(
+            Object.freeze({
+              property: property.id,
+              rule: 'prp-irp',
+              individuals: Object.freeze([subject, object]) as readonly [string, string],
+            }),
+          );
+        }
+        if (!property.asymmetric) continue;
+        if (codePointCompare(subject, object) > 0) continue;
+        const both = subject === object || (edges.get(object)?.has(subject) ?? false);
+        if (!both) continue;
+        propertyViolations.push(
+          Object.freeze({
+            property: property.id,
+            rule: 'prp-asyp',
+            individuals: Object.freeze([subject, object]) as readonly [string, string],
+          }),
+        );
+      }
+    }
+  }
+  propertyViolations.sort(
+    (left, right) =>
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.rule, right.rule) ||
+      codePointCompare(left.individuals[0], right.individuals[0]) ||
+      codePointCompare(left.individuals[1], right.individuals[1]),
+  );
+
   const links = classes.reduce((total, entry) => total + entry.ancestors.length, 0);
   return Object.freeze({
     id,
@@ -1548,6 +1688,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     individualContradictions: Object.freeze(individualContradictions),
     equalityClashes: Object.freeze(equalityClashes),
     propertyClashes: Object.freeze(propertyClashes),
+    propertyViolations: Object.freeze(propertyViolations),
     inferredEqualities: Object.freeze(
       [...inferredEqualities].sort(
         (left, right) =>

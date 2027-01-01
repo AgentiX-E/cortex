@@ -36,6 +36,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
+        { kind: 'metric', props: { label: 'property violations', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -66,6 +67,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
+        { kind: 'metric', props: { label: 'property violations', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -367,6 +369,7 @@ describe('renderReasoningPage individuals', () => {
         { kind: 'metric', props: { label: 'clashes', value: '2' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
+        { kind: 'metric', props: { label: 'property violations', value: '0' } },
         { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
       ]),
     );
@@ -471,6 +474,50 @@ describe('renderReasoningPage individuals', () => {
     );
     expect(html).toContain(
       '<li class="pg-property-clash"><code>b</code> and <code>b</code> are related by <code>s</code>, which is disjoint with itself</li>',
+    );
+  });
+
+  it('prints symmetric, transitive, asymmetric and irreflexive flags and both violation sentences', () => {
+    const reasoning = reasonOntology({
+      id: 'characteristics',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'asym', kind: 'object', domain: 'A', range: 'A', asymmetric: true },
+        { id: 'irr', kind: 'object', domain: 'A', range: 'A', irreflexive: true },
+        { id: 'sym', kind: 'object', domain: 'A', range: 'A', symmetric: true },
+        { id: 'tr', kind: 'object', domain: 'A', range: 'A', transitive: true },
+      ],
+      individuals: [
+        {
+          id: 'a<x>',
+          facts: [
+            { property: 'asym', object: 'b' },
+            { property: 'irr', object: 'a<x>' },
+          ],
+        },
+        { id: 'b', facts: [{ property: 'asym', object: 'a<x>' }] },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'asym', rule: 'prp-asyp', individuals: ['a<x>', 'b'] },
+      { property: 'irr', rule: 'prp-irp', individuals: ['a<x>', 'a<x>'] },
+    ]);
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'property violations', value: '2' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
+    expect(html).toContain('<span class="pg-asymmetric">asymmetric</span>');
+    expect(html).toContain('<span class="pg-irreflexive">irreflexive</span>');
+    expect(html).toContain('<span class="pg-symmetric">symmetric</span>');
+    expect(html).toContain('<span class="pg-transitive">transitive</span>');
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>a&lt;x&gt;</code> and <code>b</code> are related by <code>asym</code> in both directions, which is asymmetric</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>a&lt;x&gt;</code> and <code>a&lt;x&gt;</code> are related by <code>irr</code>, which is irreflexive</li>',
     );
   });
 });

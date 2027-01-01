@@ -760,4 +760,47 @@ ex:bob a ex:Person .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports symmetric, transitive, asymmetric and irreflexive properties and prints their violations', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parent a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:TransitiveProperty .
+ex:friend a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:SymmetricProperty .
+ex:enemy a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:AsymmetricProperty .
+ex:strictSibling a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:IrreflexiveProperty .
+ex:ann a ex:Person ; ex:parent ex:bob ; ex:friend ex:bob ; ex:enemy ex:bob ; ex:strictSibling ex:ann .
+ex:bob a ex:Person ; ex:parent ex:cat ; ex:friend ex:cat ; ex:enemy ex:ann .
+ex:cat a ex:Person .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'characteristics.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">property violations</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain('<span class="pg-transitive">transitive</span>');
+    expect(html).toContain('<span class="pg-symmetric">symmetric</span>');
+    expect(html).toContain('<span class="pg-asymmetric">asymmetric</span>');
+    expect(html).toContain('<span class="pg-irreflexive">irreflexive</span>');
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>http://example.org/ann</code> and ' +
+        '<code>http://example.org/bob</code> are related by <code>http://example.org/enemy</code> ' +
+        'in both directions, which is asymmetric</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>http://example.org/ann</code> and ' +
+        '<code>http://example.org/ann</code> are related by ' +
+        '<code>http://example.org/strictSibling</code>, which is irreflexive</li>',
+    );
+    expect(html).toContain(
+      '<span class="pg-inferred-facts">⊨ http://example.org/parent → http://example.org/cat</span>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

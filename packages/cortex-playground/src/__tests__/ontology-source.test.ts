@@ -1203,11 +1203,13 @@ ex:r a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
 [] a owl:AllDisjointProperties ; owl:members ( ex:r ex:d ) .
 [] a owl:AllDisjointProperties ; owl:members ( ex:r ) .
 [] a owl:AllDisjointProperties ; owl:members _:missing .
+[] owl:inverseOf ex:r .
+ex:r owl:inverseOf "not-a-property" .
 `;
     const reading = await readOntologySource('bad-inverse.ttl', encoder.encode(text));
     expect(reading.ok).toBe(true);
     if (!reading.ok) return;
-    expect(reading.ignored).toBe(15);
+    expect(reading.ignored).toBe(17);
     expect(reading.document.properties.map((property) => property.id)).toEqual([
       'http://example.org/d',
       'http://example.org/p',
@@ -1219,5 +1221,126 @@ ex:r a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
         (property) => property.inverseOf === undefined && property.disjointWith === undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe('readOntologySource symmetric, transitive, asymmetric and irreflexive properties', () => {
+  it('reads the four property characteristics from Turtle and reasons over them', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parent a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:TransitiveProperty .
+ex:friend a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:SymmetricProperty .
+ex:enemy a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:AsymmetricProperty .
+ex:strictSibling a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:IrreflexiveProperty .
+ex:ann a ex:Person ; ex:parent ex:bob ; ex:friend ex:bob ; ex:enemy ex:bob ; ex:strictSibling ex:ann .
+ex:bob a ex:Person ; ex:parent ex:cat ; ex:friend ex:cat ; ex:enemy ex:ann .
+ex:cat a ex:Person ; ex:parent ex:dave .
+ex:dave a ex:Person .
+`;
+    const reading = await readOntologySource('characteristics.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(0);
+    expect(reading.droppedProperties).toBe(0);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/enemy',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        asymmetric: true,
+      },
+      {
+        id: 'http://example.org/friend',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        symmetric: true,
+      },
+      {
+        id: 'http://example.org/parent',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        transitive: true,
+      },
+      {
+        id: 'http://example.org/strictSibling',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        irreflexive: true,
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.propertyViolations).toEqual([
+      {
+        property: 'http://example.org/enemy',
+        rule: 'prp-asyp',
+        individuals: ['http://example.org/ann', 'http://example.org/bob'],
+      },
+      {
+        property: 'http://example.org/strictSibling',
+        rule: 'prp-irp',
+        individuals: ['http://example.org/ann', 'http://example.org/ann'],
+      },
+    ]);
+    const ann = reasoning.individuals.find((entry) => entry.id === 'http://example.org/ann')!;
+    const bob = reasoning.individuals.find((entry) => entry.id === 'http://example.org/bob')!;
+    const cat = reasoning.individuals.find((entry) => entry.id === 'http://example.org/cat')!;
+    expect(ann.facts).toContainEqual({
+      property: 'http://example.org/parent',
+      object: 'http://example.org/dave',
+    });
+    expect(bob.facts).toContainEqual({
+      property: 'http://example.org/friend',
+      object: 'http://example.org/ann',
+    });
+    expect(cat.facts).toContainEqual({
+      property: 'http://example.org/friend',
+      object: 'http://example.org/bob',
+    });
+  });
+
+  it('leaves characteristics on a datatype property in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class .
+ex:label a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string ; a owl:SymmetricProperty , owl:TransitiveProperty , owl:AsymmetricProperty , owl:IrreflexiveProperty .
+ex:knows a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:SymmetricProperty , owl:TransitiveProperty .
+ex:cares a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a owl:SymmetricProperty , owl:TransitiveProperty .
+`;
+    const reading = await readOntologySource('datatype-characteristics.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(4);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/cares',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        symmetric: true,
+        transitive: true,
+      },
+      {
+        id: 'http://example.org/knows',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        symmetric: true,
+        transitive: true,
+      },
+      {
+        id: 'http://example.org/label',
+        kind: 'datatype',
+        domain: 'http://example.org/Person',
+        range: 'http://www.w3.org/2001/XMLSchema#string',
+      },
+    ]);
   });
 });
