@@ -227,11 +227,15 @@ const PLAN = {
     // union-find groups, `superProperties` chains and the `contradictions` list, the
     // `equivalencePairCount`/`contradictionItem` views and the three import mappings): 65 files,
     // 742,123 B (724.7 KiB); 724.7 x 1.08 = 782.7 KiB, recorded as 782 so the budget stays under
-    // its own arithmetic.
+    // its own arithmetic. Rounds 239 to 242 (the disjointness list import, the document-version
+    // filter, the multi-step consolidation schedule and the class-expression closure) stayed under
+    // that budget. Round 243 added the ontology class hierarchy drawing (`reasoning-svg.ts`, with
+    // the portal figure and its CSS) to the root entry: 67 files, 804,473 B (785.6 KiB);
+    // 785.6 x 1.08 = 848.5 KiB, recorded as 848 so the budget stays under its own arithmetic.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 782 * 1024,
+      budget: 848 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

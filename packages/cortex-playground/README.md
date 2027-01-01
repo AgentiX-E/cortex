@@ -562,7 +562,14 @@ class is reported in `undeclared`. `reasoningComponent` is the closed summary (o
 expression, property, link, undeclared, equivalent-pair and contradiction metrics, a `cyclic` or
 `closed` badge and a `contradicted` or `consistent` badge) and
 `renderReasoningPage` prints the escaped classes, ancestors, equivalents, inherited properties,
-definitions, super-properties, contradiction lines and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The portal
+definitions, super-properties, contradiction lines and warnings, and draws the class hierarchy
+as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
+parents the closure implies (an ancestor with no other declared ancestor above it), a class with
+several direct parents is drawn once under the first and the extra links are counted, a class whose
+closure holds both ends of a disjoint pair is marked, a class's rendered definitions stay on its
+tooltip, a subclass cycle starts its own tree, and at most 48 classes are placed with any
+omission stated in the caption; `POST /api/reasoning` takes `{document}` and answers
+`{reasoning}`. The portal
 routes are `GET /reasoning` (the no-script form: a JSON `document` box, an optional JSON `file` and
 an optional RDF/OWL `ontology` file) and `POST /reasoning` (multipart reasoning page; pasted text
 wins over the JSON file; malformed JSON and a document the reasoner rejects are 400s naming the
@@ -606,6 +613,7 @@ shaped chunk is `no-triples` and a graph that declares no class is `no-classes`:
 import {
   reasonOntology,
   reasoningComponent,
+  reasoningDiagramOf,
   renderReasoningPage,
 } from '@agentix-e/cortex-playground';
 
@@ -616,6 +624,7 @@ const reasoning = reasonOntology({
 });
 const ancestors = reasoning.classes[0]?.ancestors; // ['Entity'] for Customer
 void reasoningComponent(reasoning);
+void reasoningDiagramOf(reasoning);
 void renderReasoningPage(reasoning);
 ```
 

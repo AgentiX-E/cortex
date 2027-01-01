@@ -182,6 +182,8 @@ export type {
   ReasoningContradiction,
 } from './reasoning.js';
 export { reasoningComponent } from './reasoning-view.js';
+export { reasoningDiagramOf } from './reasoning-svg.js';
+export type { ReasoningDiagramView } from './reasoning-svg.js';
 
 export { okfOf, readOkf } from './okf.js';
 export type {

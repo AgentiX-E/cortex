@@ -19,6 +19,7 @@ import type { TreeNode } from './components.js';
 import { qaComponent } from './qa-view.js';
 import type { Passage, QaAnswer, QaVersionFilter } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
+import { reasoningDiagramOf } from './reasoning-svg.js';
 import type { OntologyReasoning, ReasoningContradiction } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
@@ -228,6 +229,7 @@ export const PORTAL_STYLE =
   '.pg-svg-edge{stroke:#8c959f;stroke-width:1;fill:none}' +
   '.pg-svg-node rect{fill:#f6f8fa;stroke:#afb8c1}' +
   '.pg-svg-node-deprecated rect{fill:#fff8c5;stroke:#d4a72c}' +
+  '.pg-svg-node-contradicted rect{fill:#ffebe9;stroke:#cf222e}' +
   '.pg-svg-topic circle{fill:#ddf4ff;stroke:#54aeff;stroke-width:1.5}' +
   '.pg-svg-association{fill:#ffffff;stroke:#8250df;stroke-width:1.5}' +
   '.pg-svg-role{fill:#57606a;font-size:9px}' +
@@ -764,7 +766,9 @@ export function renderReasoningPage(
             );
           })
           .join('')}</ul>`;
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${contradictions}${cyclic}${undeclared}${classes}${properties}</main>`;
+  const diagram = reasoningDiagramOf(reasoning);
+  const figure = diagram === undefined ? '' : figureOf(diagram);
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${cyclic}${undeclared}${classes}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

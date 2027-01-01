@@ -4332,3 +4332,59 @@ added, and no paid run was dispatched; the single confirmation run from round 24
   0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA position unchanged (`S1` 94.55% vs
   Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
   `R+` 0.9656).
+
+## 48. Status after round 243
+
+Round 243 adds a server-rendered class hierarchy drawing to the ontology reasoning page. No
+dependency was added, no export gained a caller beyond the diagram entry point, and no paid run was
+dispatched; round cost ¥0.
+
+- **The drawing.** `reasoningDiagramOf(reasoning)` in `src/reasoning-svg.ts` projects a reading
+  into an indented-tree SVG, or `undefined` when the reading declares no class. The portal prints
+  it as a `pg-figure` between the reasoning summary and the contradiction and class lists, the same
+  placement the vocabulary tree has on the SKOS page. The drawing is server-rendered like the other
+  portal diagrams: no script, no layout engine, deterministic markup.
+- **Cover parents from the closure.** `ReasoningClass.ancestors` is the transitive closure; drawing
+  every pair would place one class at every level below each root. A class is drawn one indent
+  below each ancestor `p` for which no other declared ancestor `q` of the class has `p` as its own
+  ancestor. A class with several direct parents (a diamond) is placed once, under the first parent
+  the traversal reaches, and every later parent edge to it is counted in `skippedLinks` and stated
+  in the caption. An ancestor naming a class the reading does not verify is counted in
+  `undeclaredAncestors` and left off the picture; an equivalent class is not a parent, so the
+  equivalence list stays on the text list. A subclass cycle has no root, so its first class in
+  order starts a tree of its own and the closing link is counted as skipped.
+- **Marks.** A class named in `contradictions` is drawn with `pg-svg-node-contradicted` (the CSS
+  rule after `pg-svg-node` overrides the fill and stroke, the way `pg-svg-node-deprecated` does). A
+  class's rendered `definitions` (round 242) stay on the node's `<title>` tooltip. Both the id and
+  the definition reach the markup through `escapeHtml`.
+- **Determinism and caps.** Roots, siblings and rows are ordered by local name and then by id (code
+  point order). At most `MAX_HIERARCHY_CLASSES` = 48 classes are placed; the caption and the `<desc>`
+  state placed/total, roots, depth, any omitted classes, skipped parent links, undeclared ancestor
+  references and marked contradicted classes. The SVG carries `role="img"`, a `<title>` and a
+  `<desc>` wired by `aria-labelledby`, like the other drawings.
+- **Tests.** New `reasoning-svg.test.ts` with 12 tests: the chain indent and elbow edge, the diamond
+  cover with a skipped link and a sibling sort, undeclared ancestors (including an undeclared class
+  between two declared ones), contradicted marking, the definition on the tooltip, a two-class
+  cycle, same-local-name ordering by id, escaping, the 48-class cap and a second-pass cap over
+  independent cycles, the empty reading, and the figure on the reasoning page with its CSS rule.
+  `reasoning-svg.ts` is at 100% on all four coverage dimensions (statements, branches, functions,
+  lines). The package is 1,005 tests in 86 files (+12 tests); the full workspace is
+  13,108 tests in 720 files (core 2,962/124, io 1,123/77, ai 529/30,
+  memory 2,629/189, eval 4,652/198, storage 195/15, playground 1,005/86, otel 13/1).
+- **Gates.** Export census: 3 overloads of the new module's surface add two recorded orphans
+  (`MAX_HIERARCHY_CLASSES`, `ReasoningDiagramView` — the positions `MAX_TREE_CONCEPTS` and
+  `VocabularyTreeView` occupy) and one export with a caller (`reasoningDiagramOf`, called by
+  `renderReasoningPage`); totals 3,917 exports / 2,346 with a caller / 1,571 orphans in 36 groups
+  (`playground-surface` 213→215), baseline rebuilt with a round-243 sentence in the rationale.
+  Release-candidate evidence re-emitted and matching: 8 packages, 31 gates, publishable;
+  `cortex-playground` 240 files / 2,932,575 B / `417d26149d332f10…`; `cortex-io` and `cortex-core` unchanged.
+  Full `pnpm check` exit 0 in 13m08s; `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0
+  ratcheted (playground 77 files stat 99.78 / branch 99.40 / func 99.59 / line 99.86); `guard:install` 8 packages, 1,725 files, 6,891 KiB (playground
+  240 / 670 KiB, io 360 / 956 KiB);
+  `manual:check` 12 pages / 114 examples / 97/97 contract options / 24 specifiers; `corpus:census` read 301.01 ms / assemble 1918.99 ms / stored 2117.03 ms / ratio 0.16x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents. The first `pnpm check` run of the
+  round stopped at `guard:entry`: the portable root entry reached 67 files / 804,473 B (785.6 KiB)
+  against the 782 KiB recorded at round 238, so the budget moved to 848 KiB by the same 1.08 rule
+  with the arithmetic in the guard's comment; the second run is the one that passed. SOTA position unchanged (`S1` 94.55% vs
+  Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
+  `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
