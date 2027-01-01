@@ -1082,6 +1082,25 @@ function discoverCustomComponents(index: QuadIndex): {
 }
 
 /**
+ * The IRIs of the SHACL functions a shapes graph declares, from both declaration families
+ * (`sh:SPARQLFunction` and `sh:JSFunction`).
+ *
+ * `readNodeExpression` takes this set as its fourth argument: a single-triple blank node whose
+ * predicate is one of these IRIs is a function expression (SHACL-AF §6.4) rather than an unknown
+ * node-expression function. The evaluation side looks the same declarations up again in the
+ * validation context, so knowing the IRI here does not grant a call the host cannot make.
+ */
+function declaredFunctionIds(
+  sparqlFunctions: readonly SparqlFunction[] | undefined,
+  jsFunctions: readonly JsFunction[] | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const fn of sparqlFunctions ?? []) ids.add(fn.id);
+  for (const fn of jsFunctions ?? []) ids.add(fn.id);
+  return ids;
+}
+
+/**
  * Reads a shapes graph out of RDF.
  *
  * The walk starts from every node that could be a shape and follows references, because a shape can
@@ -1114,6 +1133,8 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   if (sparqlFunctionBlankNodes > 0) {
     ignored.add('sh:SPARQLFunction (a blank node declares no function)');
   }
+  // The function IRIs a node expression may call (SHACL-AF §6.4): both declaration families.
+  const declaredFunctions = declaredFunctionIds(sparqlFunctions, jsFunctions);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -1133,6 +1154,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       notes,
       components,
       functions,
+      declaredFunctions,
       ruleClasses,
       targetTypes,
     );
@@ -1239,7 +1261,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     const key = termKey(quadruple.s);
     if (linkedRules.has(key) || seenGlobal.has(key)) continue;
     seenGlobal.add(key);
-    const rule = readRule(index, quadruple.s, parse, functions, ruleClasses);
+    const rule = readRule(index, quadruple.s, parse, functions, declaredFunctions, ruleClasses);
     if (rule !== null) globalRules.push(rule);
   }
   const ruleSets: RuleSet[] = [];
@@ -2521,6 +2543,7 @@ function readRule(
   node: Term,
   parse: (target: Term) => Draft,
   functions: NodeExprFunctions,
+  shaclFunctions: ReadonlySet<string>,
   ruleClasses: ReadonlyMap<string, RuleTemplate>,
 ): ShaclRule | null {
   if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
@@ -2665,7 +2688,7 @@ function readRule(
       }
       const term = terms[0];
       if (term === undefined) continue;
-      parts[property] = readNodeExpression(index, term, functions);
+      parts[property] = readNodeExpression(index, term, functions, shaclFunctions);
     }
     return { ...base, ...parts, kind: 'triple', construct: '' };
   }
@@ -2687,6 +2710,7 @@ function fill(
   notes: ReifierNotes,
   components: readonly CustomComponent[],
   functions: NodeExprFunctions,
+  shaclFunctions: ReadonlySet<string>,
   ruleClasses: ReadonlyMap<string, RuleTemplate>,
   targetTypes: ReadonlyMap<string, TargetType>,
 ): void {
@@ -2752,7 +2776,9 @@ function fill(
   if (defaultValue !== undefined) draft.defaultValue = defaultValue;
   const valuesTerms = read('values');
   if (valuesTerms.length > 0) {
-    draft.values = valuesTerms.map((term) => readNodeExpression(index, term, functions));
+    draft.values = valuesTerms.map((term) =>
+      readNodeExpression(index, term, functions, shaclFunctions),
+    );
   }
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
   const order = numberAt(read, 'order', ignored);
@@ -2788,13 +2814,13 @@ function fill(
   for (const expression of read('expression')) {
     draft.constraints.push({
       component: 'sh:ExpressionConstraintComponent',
-      expression: readNodeExpression(index, expression, functions),
+      expression: readNodeExpression(index, expression, functions, shaclFunctions),
     });
   }
   for (const expression of read('nodeByExpression')) {
     draft.constraints.push({
       component: 'sh:NodeByExpressionConstraintComponent',
-      expression: readNodeExpression(index, expression, functions),
+      expression: readNodeExpression(index, expression, functions, shaclFunctions),
     });
   }
   const rules: ShaclRule[] = [];
@@ -2803,7 +2829,7 @@ function fill(
       ignored.add('sh:rule (value is not a node)');
       continue;
     }
-    const rule = readRule(index, ruleNode, parse, functions, ruleClasses);
+    const rule = readRule(index, ruleNode, parse, functions, shaclFunctions, ruleClasses);
     if (rule !== null) rules.push(rule);
   }
   if (rules.length > 0) draft.rules = rules;
@@ -3588,6 +3614,10 @@ type Context = {
   readonly queryPort?: QueryPort;
   /** The JavaScript runtime that executes `sh:js` constraints, bound at the host's edge. */
   readonly jsPort?: JsPort;
+  /** The `sh:SPARQLFunction` declarations a function expression (SHACL-AF §6.4) may call. */
+  readonly sparqlFunctions?: readonly SparqlFunction[];
+  /** The `sh:JSFunction` declarations a function expression (SHACL-AF §6.4) may call. */
+  readonly jsFunctions?: readonly JsFunction[];
   /** Failures collected while evaluating: unsupported entailment, refused queries, bad rules. */
   readonly failures: readonly string[];
   /** The non-deterministic source one validation shares across its expressions and rules. */
@@ -3823,6 +3853,9 @@ function nodeExprHost(context: Context, depth: number): NodeExprHost {
   const host: NodeExprHost = {
     index: context.index,
     source: context.source,
+    callFunction(functionIri, args) {
+      return callFunctionExpression(context, functionIri, args);
+    },
     conforms(shapeId, node) {
       const shape = context.shapes.get(shapeId);
       if (shape === undefined) return { ok: true, value: true };
@@ -3861,6 +3894,50 @@ function nodeExprHost(context: Context, depth: number): NodeExprHost {
     },
   };
   return host;
+}
+
+/**
+ * Evaluate one declared SHACL function for a function expression (SHACL-AF §6.4).
+ *
+ * `args` is positional with one entry per argument expression; an `undefined` entry is an
+ * argument expression that produced no node, which `callSparqlFunction` and `callJsFunction` read
+ * as an absent optional parameter or, for a mandatory one, the §5.2 "no result node" answer. A
+ * function IRI is looked up in both declaration families: declared as both a `sh:SPARQLFunction`
+ * and a `sh:JSFunction` it is ambiguous and fails by name rather than choosing one body, and an
+ * IRI declared in neither fails by name too (the reader only builds a call for a declared one, so
+ * this arm answers a hand-built expression or a context whose shapes graph lacks the declaration).
+ */
+function callFunctionExpression(
+  context: Context,
+  functionIri: string,
+  args: readonly (Term | undefined)[],
+): NodeExprOutcome {
+  const sparql = (context.sparqlFunctions ?? []).find((fn) => fn.id === functionIri);
+  const js = (context.jsFunctions ?? []).find((fn) => fn.id === functionIri);
+  if (sparql !== undefined && js !== undefined) {
+    return {
+      ok: false,
+      failure: `the function ${functionIri} is declared both as a SPARQL function and as a JavaScript function`,
+    };
+  }
+  if (sparql === undefined && js === undefined) {
+    return {
+      ok: false,
+      failure: `the SHACL function ${functionIri} is not declared in the shapes graph`,
+    };
+  }
+  const outcome =
+    sparql !== undefined
+      ? callSparqlFunction([sparql], functionIri, args, {
+          ...(context.queryPort === undefined ? {} : { queryPort: context.queryPort }),
+          data: context.index.quads,
+        })
+      : callJsFunction([js as JsFunction], functionIri, args, {
+          ...(context.jsPort === undefined ? {} : { jsPort: context.jsPort }),
+          data: context.index.quads,
+        });
+  if (!outcome.ok) return { ok: false, failure: outcome.detail };
+  return outcome.kind === 'none' ? { ok: true, nodes: [] } : { ok: true, nodes: [outcome.term] };
 }
 
 /** Whether `focus` is a focus node of `shape`: one of its targets, or of a shape that owns it. */
@@ -4063,12 +4140,15 @@ function jsFunctionTerm(value: JsResult, returnType: string | undefined): Term |
  *
  * `args` are positional, in the order `readShapesGraph` put the function's parameters (SHACL-AF
  * §5.2: ascending `sh:order` when any parameter states one, otherwise the local names of the
- * `sh:path` values). The function is called through `options.jsPort` with `purpose: 'function'`,
- * `$data` bound to `options.data` and each declared parameter bound by its local name; `$shapes`
- * stays unbound, as §8.2 says. An argument list shorter than the mandatory parameters answers
- * `none` (SHACL-AF §5.2: "returns no result node"), and so does a value §8.2's conversion does
- * not cast; an undeclared function, a declaration with a `problem`, a missing port, a refused call
- * and more arguments than the declaration has are named failures.
+ * `sh:path` values). An `undefined` entry is a position with no argument: a list shorter than the
+ * declaration leaves its tail undefined, and a node expression whose argument produced no node
+ * leaves a hole (SHACL-AF §6.4), so an optional parameter can be omitted between two given ones.
+ * The function is called through `options.jsPort` with `purpose: 'function'`, `$data` bound to
+ * `options.data` and each given argument bound to its parameter's local name; `$shapes` stays
+ * unbound, as §8.2 says. A mandatory parameter missing at its position answers `none`
+ * (SHACL-AF §5.2: "returns no result node"), and so does a value §8.2's conversion does not cast;
+ * an undeclared function, a declaration with a `problem`, a missing port, a refused call and more
+ * arguments than the declaration has are named failures.
  *
  * The layer keeps no SPARQL engine, so this is the contract a host for it binds:
  * `readShapesGraph` gives the declarations, this answers `ex:square(4)` for the host's function
@@ -4078,7 +4158,7 @@ function jsFunctionTerm(value: JsResult, returnType: string | undefined): Term |
 export function callJsFunction(
   functions: readonly JsFunction[],
   id: string,
-  args: readonly Term[],
+  args: readonly (Term | undefined)[],
   options: JsFunctionCallOptions,
 ): JsFunctionOutcome {
   const declared = functions.find((candidate) => candidate.id === id);
@@ -4100,8 +4180,14 @@ export function callJsFunction(
       detail: `the JavaScript function ${id} was called with ${args.length} arguments but declares ${declared.parameters.length}`,
     };
   }
-  const mandatory = declared.parameters.filter((parameter) => !parameter.optional).length;
-  if (args.length < mandatory) return { ok: true, kind: 'none' };
+  // A mandatory parameter with no argument at its own position — past the end of the list or an
+  // explicit `undefined` from a node expression whose argument produced no node — is the §5.2
+  // missing-parameter case: no result node, and no port call. Checking by position rather than by
+  // length also catches an optional parameter stated before a mandatory one.
+  const missing = declared.parameters.some(
+    (parameter, index) => !parameter.optional && args[index] === undefined,
+  );
+  if (missing) return { ok: true, kind: 'none' };
   const port = options.jsPort;
   if (port === undefined) {
     return {
@@ -4158,19 +4244,22 @@ export type SparqlFunctionCallOptions = {
  * Call one SPARQL-based function a shapes graph declares (`sh:SPARQLFunction`, SHACL-AF §5.4).
  *
  * `args` are positional, in the order `readShapesGraph` put the function's parameters (SHACL-AF
- * §5.2); each argument is pre-bound to the `$name` variable of its parameter and the query runs
- * through `options.queryPort` over `options.data`. An ASK function answers its boolean as an
+ * §5.2); each given argument is pre-bound to the `$name` variable of its parameter and the query
+ * runs through `options.queryPort` over `options.data`. An `undefined` entry is a position with
+ * no argument: a list shorter than the declaration leaves its tail undefined, and a node
+ * expression whose argument produced no node leaves a hole (SHACL-AF §6.4), so an optional
+ * parameter can be omitted between two given ones. An ASK function answers its boolean as an
  * `xsd:boolean` literal; a SELECT function answers the binding of its single result variable in
  * the first solution, and a result variable that one solution does not bind is the SPARQL error
- * §5.4 names rather than a `none`. An argument list shorter than the mandatory parameters answers
- * `none` without calling the engine, as §5.2 says; an undeclared function, a declaration with a
+ * §5.4 names rather than a `none`. A mandatory parameter missing at its position answers `none`
+ * without calling the engine, as §5.2 says; an undeclared function, a declaration with a
  * `problem`, more arguments than the declaration has, a missing port, a refusal and an answer of
  * the wrong kind are named failures.
  */
 export function callSparqlFunction(
   functions: readonly SparqlFunction[],
   id: string,
-  args: readonly Term[],
+  args: readonly (Term | undefined)[],
   options: SparqlFunctionCallOptions,
 ): SparqlFunctionOutcome {
   const declared = functions.find((candidate) => candidate.id === id);
@@ -4192,8 +4281,14 @@ export function callSparqlFunction(
       detail: `the SPARQL function ${id} was called with ${args.length} arguments but declares ${declared.parameters.length}`,
     };
   }
-  const mandatory = declared.parameters.filter((parameter) => !parameter.optional).length;
-  if (args.length < mandatory) return { ok: true, kind: 'none' };
+  // A mandatory parameter with no argument at its own position — past the end of the list or an
+  // explicit `undefined` from a node expression whose argument produced no node — is the §5.2
+  // missing-parameter case: no result node, and no port call. Checking by position rather than by
+  // length also catches an optional parameter stated before a mandatory one.
+  const missing = declared.parameters.some(
+    (parameter, index) => !parameter.optional && args[index] === undefined,
+  );
+  if (missing) return { ok: true, kind: 'none' };
   const port = options.queryPort;
   if (port === undefined) {
     return {
@@ -5209,6 +5304,8 @@ function buildContext(
   jsPort: JsPort | undefined,
   failures: readonly string[],
   source: SparqlSource,
+  sparqlFunctions: readonly SparqlFunction[] | undefined,
+  jsFunctions: readonly JsFunction[] | undefined,
 ): Context {
   return {
     index,
@@ -5217,6 +5314,8 @@ function buildContext(
     ...(closedTypes === undefined ? {} : { closedTypes }),
     ...(queryPort === undefined ? {} : { queryPort }),
     ...(jsPort === undefined ? {} : { jsPort }),
+    ...(sparqlFunctions === undefined ? {} : { sparqlFunctions }),
+    ...(jsFunctions === undefined ? {} : { jsFunctions }),
     failures,
     source,
   };
@@ -5563,9 +5662,11 @@ export function executeRules(
         byId,
         shapes.closedTypes,
         options.queryPort,
-        undefined,
+        options.jsPort,
         failures,
         source,
+        shapes.sparqlFunctions,
+        shapes.jsFunctions,
       );
       const produced: Quad[] = [];
       const pending: {
@@ -5651,9 +5752,11 @@ export function executeRules(
       byId,
       shapes.closedTypes,
       options.queryPort,
-      undefined,
+      options.jsPort,
       failures,
       source,
+      shapes.sparqlFunctions,
+      shapes.jsFunctions,
     );
     const host = nodeExprHost(context, 0);
     const added: Quad[] = [];
@@ -5863,6 +5966,8 @@ export function validateShapes(
     options.jsPort,
     failures,
     source,
+    shapes.sparqlFunctions,
+    shapes.jsFunctions,
   );
 
   // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
@@ -5914,6 +6019,8 @@ export type NodeExpressionRequest = {
   readonly focusNode?: Term;
   readonly scope?: Readonly<Record<string, Term>>;
   readonly queryPort?: QueryPort;
+  /** The JavaScript port a `sh:JSFunction` call from a function expression runs through. */
+  readonly jsPort?: JsPort;
   /**
    * The non-deterministic inputs of the SPARQL functions. Omitted, one deterministic source is
    * used, so the same graphs answer the same result on every run.
@@ -5944,15 +6051,18 @@ export function evaluateStandaloneNodeExpression(request: NodeExpressionRequest)
     byId,
     shapesGraph.closedTypes,
     request.queryPort,
-    undefined,
+    request.jsPort,
     failures,
     request.source ?? deterministicSparqlSource(),
+    shapesGraph.sparqlFunctions,
+    shapesGraph.jsFunctions,
   );
   const shapesIndex = indexQuads(request.shapes);
   const expression = readNodeExpression(
     shapesIndex,
     request.expression,
     readNodeExprFunctions(shapesIndex),
+    declaredFunctionIds(shapesGraph.sparqlFunctions, shapesGraph.jsFunctions),
   );
   return evaluateNodeExpression(
     expression,

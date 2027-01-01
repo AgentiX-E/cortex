@@ -68,6 +68,7 @@ network. With no arguments the tool verifies the committed files against the man
 | JavaScript rules | `sh:JSRule` with `sh:jsFunctionName` / `sh:jsLibrary` over the same `JsPort`, per focus node with `$this`, returning `[subject, predicate, object]` triples or `{subject, predicate, object}` members per SHACL-JS §9 (§21) |
 | JavaScript functions | `sh:JSFunction` with `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.jsFunctions` and invoked through `callJsFunction` over the same `JsPort`, with the §8.2 result conversion (§23) |
 | SPARQL functions | `sh:SPARQLFunction` with one `sh:ask` or `sh:select`, `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.sparqlFunctions` and invoked through `callSparqlFunction` over the `QueryPort`, with the §5.4 result reading (§24) |
+| function expressions | a node expression that is one `ex:f ( ... )` triple whose predicate names a declared `sh:SPARQLFunction` or `sh:JSFunction`: the object is a well-formed SHACL list of node expressions and the call runs once per combination of argument nodes (SHACL-AF §6.4) over the same `QueryPort` / `JsPort` (§25) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -92,7 +93,10 @@ cannot claim a capability the code does not have.
   is read and run over the same port (§21), since round 257 a `sh:JSValidator` in a
   constraint component's validator slot is read and run over the same port (§22), and since
   round 258 a `sh:JSFunction` is read into `ShapesGraph.jsFunctions` and called through
-  `callJsFunction` over that port (§23).
+  `callJsFunction` over that port (§23). Since round 259 a `sh:SPARQLFunction` is read into
+  `ShapesGraph.sparqlFunctions` and called through `callSparqlFunction` over the `QueryPort`
+  (§24), and since round 260 a node expression that calls a declared function of either kind
+  reaches both contracts (§25).
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -1113,8 +1117,9 @@ that evaluates the declared query through the host's `QueryPort` with the argume
   a custom function that evaluates the same `sh:select`), and can evaluate a declared function
   through `callSparqlFunction` with its `QueryPort`. `QueryPort` is unchanged — pre-binding is the
   `bindings` field `sh:sparql` constraints already use. Node-expression function expressions
-  (§6.4) still call only the built-in function library; a `sh:SPARQLFunction` is not a node
-  expression function, a limit shared with `sh:JSFunction`.
+  (§6.4) called only the built-in function library until round 260; a `sh:SPARQLFunction` or
+  `sh:JSFunction` is not itself a node expression function, but a §6.4 call to a declared one is
+  now evaluated through the same two contracts (§25).
 - **Tests.** `ontology-sparql-declarations.test.ts` is new with eleven cases: the §5.1 declaration
   read with no shapes and no ignored entry, parameter ordering by name and by `sh:order` with a
   zero default, prefix lines prepended to the query, two declarations in IRI order with both
@@ -1129,3 +1134,80 @@ that evaluates the declared query through the host's `QueryPort` with the argume
   sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite carries a `sh:SPARQLFunction`
   case, so the evidence is the SHACL-AF §5.2–§5.4 text, the pySHACL 0.40.2 source
   (`pyshacl/extras/js/function.py`, `shacl_function.py`) and the unit suite.
+
+## 25. SHACL-AF function expressions over the declared functions (round 260)
+
+SHACL-AF §6.4 makes a blank node a function expression when it "does not fulfill any of the syntax
+rules of the other node expression types" and consists of exactly one triple `T` whose object is a
+well-formed SHACL list of well-formed node expressions and whose predicate is the IRI of a declared
+SHACL function. That call is now read and evaluated, against the same `sh:SPARQLFunction` and
+`sh:JSFunction` declarations §23 and §24 read. The syntax is the SHACL-AF 1.0 one: the SHACL 1.2
+Node Expressions draft spells the same idea in the `shnex:` library and adds a single-argument
+shorthand, which this reader does not accept, because §6.4's own rule names a list-valued triple —
+`[ ex:f 4 ]` is reported as an ill-formed argument list rather than guessed at.
+
+- **Reading.** `readNodeExpression` takes a fourth argument, the set of SHACL function IRIs the
+  shapes graph declares (`declaredFunctionIds(sparqlFunctions, jsFunctions)`), and reaches it from
+  every place a node expression can appear: shape constraints (`sh:expression`,
+  `sh:values`, `sh:nodeByExpression`, a rule's `sh:subject`/`sh:predicate`/`sh:object`), global
+  rules, and the standalone entry point. A single-predicate blank node whose predicate is in that
+  set parses its object as a SHACL list; a non-list, a literal and a node with `rdf:first` but no
+  `rdf:rest` are all reported as `the arguments of the function call <iri> are not a well-formed
+  SHACL list` and no function is called. A predicate that is not a declared function keeps the
+  existing `blocked` wording (`the node expression function <iri> is not implemented`): an unknown
+  IRI is not a new error class.
+- **Evaluation.** Every argument is evaluated first. A failed or blocked argument is returned
+  unchanged, so the failure surfaces where it was raised. An argument that yields no node
+  occupies its position as `undefined` rather than being dropped — the position of the remaining
+  arguments is what the call contract reads, and dropping an empty optional in the middle would
+  shift the parameters after it. The evaluator then takes the Cartesian product of the argument
+  node sets and calls the function once per combination (SHACL-AF §6.4: "the function is called
+  for each combination of argument nodes"), collects the result nodes and de-duplicates them by
+  `termKey` in first-seen order.
+- **The call contract.** `callFunctionExpression(context, functionIri, args)` finds the IRI in
+  `Context.sparqlFunctions` / `Context.jsFunctions`. Declared as both is a named failure — `the
+  function <iri> is declared both as a SPARQL function and as a JavaScript function` — because the
+  two declarations would carry different queries; declared as neither is `the SHACL function <iri>
+  is not declared in the shapes graph`. Otherwise the call is forwarded verbatim to
+  `callSparqlFunction` or `callJsFunction` with the context's `QueryPort` / `JsPort` and the
+  indexed data quads, so a §6.4 call and a direct host call are the same evaluation.
+- **Missing and optional arguments.** Both contracts take `readonly (Term | undefined)[]` now. A
+  parameter is missing when its position is `undefined` or absent; if it is not `sh:optional true`
+  the call answers `{ ok: true, kind: 'none' }` without reaching the port — SHACL-AF §5.2's "returns
+  no result node" — and an optional parameter in that position is simply left out of the
+  `bindings`. This is positional rather than counted from the end, so it also repairs the earlier
+  check `args.length < mandatory`, which let a call with an optional parameter first and its
+  mandatory neighbour absent through to the port.
+- **Wiring.** `validateShapes` and both `executeRules` paths (`sh:values` derivation and every
+  rule iteration) build a context carrying the shapes graph's function declarations; the rules
+  path now passes `options.jsPort` (it previously passed `undefined`), so a `sh:JSFunction` call
+  from a rule's function expression reaches the host's port. `evaluateStandaloneNodeExpression`
+  accepts `jsPort` on its request for the same reason. A host that binds no `callFunction` on
+  `NodeExprHost` still fails by name (`the function expression <iri> was not evaluated: the host
+  binds no SHACL function`) rather than silently answering nothing.
+- **Limits.** The SHACL-AF 1.0 spelling of the other node expression forms (`sh:this`, `sh:path`,
+  `sh:filterShape` with `sh:nodes`, `sh:intersection`, `sh:union`) is still not read — only the
+  call form is new; the SHACL 1.2 `shnex:` library remains the reader for those. The playground
+  binds no port, so a playground expression that calls a SPARQL or JS function reports the
+  no-port failure; `cortex-io` is unchanged.
+- **Tests.** `ontology-function-expressions.test.ts` is new with twenty cases: a two-argument
+  `shnex:pathValues` call into `sh:SPARQLFunction` with the exact port request, the read keeping
+  the declaration on the graph and out of `shapes`/`ignored`, a zero-argument ASK (`rdf:nil`
+  object) and constant arguments, three malformed argument lists (an IRI, a literal, a `rdf:first`
+  without `rdf:rest`), an undeclared predicate staying `blocked`, a declaration with a `problem`, a
+  port-less SPARQL call and a port-less JS call, a `sh:JSFunction` call with the exact JS request
+  (`purpose: 'function'`, `library`, `bindings`, empty `data`), a 2×2 argument product making four
+  calls and yielding three distinct nodes, a mandatory argument with no nodes answering with no
+  call, an optional empty argument in the middle of a call leaving the positions after it intact, a
+  failed argument and a blocked argument travelling up with no call, three arguments for a
+  two-parameter declaration, a double declaration naming the ambiguity, `sh:values` +
+  `sh:minInclusive` validation through a function call, a `sh:expression` with a `sh:ask` function,
+  a `sh:TripleRule` object calling a function (one call per fixpoint pass), the positional
+  missing-argument reading for both contracts, a hand-built AST with no `callFunction` host, and a
+  hand-built shapes graph with no declaration table. Coverage of the two changed files is
+  `node-expr.ts` 99.19 / 97.29 / 100 / 99.56 and `shapes.ts` 99.05 / 96.95 / 98.47 / 99.86
+  (statements / branches / functions / lines), and the five W3C suite readings are unchanged
+  (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite
+  carries a §6.4 call to a declared `sh:SPARQLFunction` or `sh:JSFunction`, so the evidence is the
+  SHACL-AF §6.4 text, the pySHACL 0.40.2 source (`nodes_from_node_expression`,
+  `pyshacl/extras/js/function.py`) and the unit suite.

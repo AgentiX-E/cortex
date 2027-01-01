@@ -5379,3 +5379,74 @@ orphan, and no paid run was dispatched; round cost ¥0.
   cases); `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR`
   89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost
   ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 65. Status after round 260
+
+- **Port.** Unchanged: a SHACL-AF §6.4 function expression calls a declared `sh:SPARQLFunction`
+  or `sh:JSFunction` through the same `QueryPort` / `JsPort` and the same `callSparqlFunction` /
+  `callJsFunction` contracts the direct callers use. Neither a SPARQL engine nor a JavaScript
+  runtime enters the core or the browser bundle; the declaration tables and the evaluator stay
+  pure, and a host that binds no port sees the existing no-port failure.
+- **Reading.** `readNodeExpression` takes a fourth argument, the set of function IRIs the shapes
+  graph declares (`declaredFunctionIds(sparqlFunctions, jsFunctions)`), and every caller passes it:
+  `fill`'s `sh:values` / `sh:expression` / `sh:nodeByExpression`, `readRule`'s
+  `sh:subject` / `sh:predicate` / `sh:object`, the global rules and
+  `evaluateStandaloneNodeExpression`. A single-predicate blank node whose predicate is in that set
+  parses its object as a SHACL list (`rdf:nil` is a zero-argument call); a non-list, a literal
+  object and a node with `rdf:first` and no `rdf:rest` are all reported as
+  `the arguments of the function call <iri> are not a well-formed SHACL list` and no port is
+  called. The SHACL 1.2 single-argument shorthand is not accepted, because §6.4 names a list.
+  A predicate that is not a declared function keeps the existing `blocked` wording
+  (`the node expression function <iri> is not implemented`).
+- **Evaluation.** The new AST kind is `{ kind: 'shaclFunction', functionIri, args }`; the host
+  gains `callFunction?(functionIri, args)`. Each argument is evaluated first (a failure or block
+  travels up unchanged), an argument that yields no node holds its position as `undefined` rather
+  than being dropped, the evaluator takes the Cartesian product of the argument node sets, calls
+  the function once per combination and de-duplicates result nodes by `termKey` in first-seen
+  order. A host without `callFunction` fails by name
+  (`the function expression <iri> was not evaluated: the host binds no SHACL function`).
+- **Contracts.** `Context` now carries `sparqlFunctions` and `jsFunctions`;
+  `callFunctionExpression` looks the IRI up in both tables: a double declaration is
+  `the function <iri> is declared both as a SPARQL function and as a JavaScript function`, no
+  declaration is `the SHACL function <iri> is not declared in the shapes graph`, and a hit is
+  forwarded to `callSparqlFunction` or `callJsFunction` (`term` → one node, `none` → none,
+  failure → the named failure). Both contracts now take `readonly (Term | undefined)[]` and read
+  a missing argument by position (`parameters.some((p, i) => !p.optional && args[i] === undefined)`)
+  instead of by count, which also closes the old hole where an optional parameter in front of a
+  missing mandatory one passed the `args.length < mandatory` check.
+- **Wiring.** `validateShapes`, both `executeRules` paths (the `sh:values` derivation and every
+  rule iteration) and `evaluateStandaloneNodeExpression` build the context with the shapes
+  graph's two declaration tables; the rules path now passes `options.jsPort` (it was `undefined`
+  before), and `NodeExpressionRequest` gained `jsPort` so the standalone entry is symmetric with
+  `queryPort`.
+- **Portal.** Unchanged: the page binds no `JsPort` and no `QueryPort` for functions, so a §6.4
+  call from a playground expression reports the no-port failure; a declared function is still
+  read, never executed by the page.
+- **Tests and gates.** Core **3,069 tests in 127 files** (3,049 → +20, a new
+  `ontology-function-expressions.test.ts`); playground **1,112 in 86 files** unchanged; whole
+  tree **13,322 in 723 files**. `node-expr.ts` coverage **99.19 / 97.29 / 100 / 99.56**,
+  `shapes.ts` **99.05 / 96.95 / 98.47 / 99.86** (up from 99.04 / 96.90 / 98.44 / 99.86), core
+  aggregate **99.60 / 98.52 / 99.72 / 99.87**; `coverage:gate` 536 files × 4 dimensions / 32
+  exempt / 0 ratcheted. Five SHACL suite readings hold (core 98/98, core12 173/173, sparql 23/23
+  full 22, nodeexpr 284/284, rules 49/49, blocked 0); export census **3,939 / 2,358 / 1,581 in
+  36 groups** with no new orphan — the only movement is `callSparqlFunction` and
+  `callJsFunction` moving from `unreferenced` to `referenced-locally` (1,355 → 1,357 and
+  226 → 224) because the evaluator calls them; capability ledger unchanged at 184 reached / 150
+  named by none. `guard:entry` holds with the core `./ontology` budget re-derived from the 1.08
+  rule (closure 63 files, 1,191,011 → 1,200,344 B; budget 1,256 → 1,265 KiB); playground portable
+  root 67 files / 934,476 B ≤ 941,056 B; `guard:bundle` every subpath `+0` after the core
+  `./ontology` baseline moved 107,067 → **107,549 B gzip (+482, +0.45%)** and the header gained
+  "The tenth move: SHACL-AF function expressions, round 260". The release candidate was re-emitted
+  and matches in one `--check` (8 packages, 31 gates, publishable): `cortex-core` **399 files /
+  5,462,161 B / `039bdd9bcc758b40e60dec45b3f9c11550ea4e010db44d02ec1e531f6fe7f2fa`** (was 5,438,150 B),
+  `cortex-playground` **240 / 3,322,446 B / `e4a5f9a9b202…`** unchanged, `cortex-io` **360 /
+  4,076,654 B / `1c4ecc039bdd…`** unchanged. `guard:install` 8 packages, 1,728 files, 7,010 KiB;
+  `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0 open; `guard:browser` 24 checks;
+  `manual:check` 12 pages / 114 examples / 97/97 options / 24 specifiers; `corpus:census` read
+  290.42 / assemble 1,871.53 / stored 2,100.95 ms / ratio 0.16x; `docs:crosscheck` 84 of 85
+  with 1 skipped over 416 documents; `format` passes; `pnpm check` exits 0 on the first pass
+  (13m25s); pytest 4,948 passed / 54 skipped / 331 subtests (496.32s).
+  `shapes.ts` +135/−25, `node-expr.ts` +76/−2, `ontology-function-expressions.test.ts` new (20
+  cases, 756 lines); `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap
+  95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656);
+  round cost ¥0, cumulative confirmed spend ¥1,100.323819.

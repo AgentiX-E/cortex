@@ -160,6 +160,18 @@ const REPO = resolve(HERE, '..');
  * nodes, and `callSparqlFunction`, which pre-binds each argument to its parameter's `$name`
  * variable over the existing `QueryPort`. No SPARQL engine enters the bundle; a consumer that
  * declares no `sh:SPARQLFunction` pays 703 B and no behaviour change.
+ *
+ * ## The tenth move: SHACL-AF function expressions, round 260
+ *
+ * `./ontology` 107,067 -> 107,549 B gzip (+482, +0.45%). The bytes are the §6.4 reader branch
+ * (a single-predicate blank node whose predicate is a declared function and whose object is a
+ * well-formed SHACL list of node expressions, with the `the arguments of the function call ... are
+ * not a well-formed SHACL list` refusal), the `shaclFunction` evaluator (an empty argument kept
+ * as `undefined` in place, the Cartesian product over argument node sets, `termKey`
+ * de-duplication) and the host-side `callFunctionExpression` that resolves an IRI against the two
+ * declaration tables and forwards to the existing call contracts. Neither a SPARQL engine nor a
+ * JavaScript runtime enters the bundle; a consumer that writes no §6.4 call pays 482 B and no
+ * behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

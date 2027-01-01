@@ -159,10 +159,12 @@ const PLAN = {
       // is consulted at all. Rounds 254-257 added the SHACL-JS executable families (`sh:js`,
       // `sh:JSTarget`, `sh:JSRule` and `sh:JSValidator` in `shapes.ts`, with the port contract in
       // `js-port.ts`), round 258 the last JavaScript one (`sh:JSFunction` declarations and
-      // `callJsFunction`), and round 259 the SPARQL counterpart (`sh:SPARQLFunction` declarations
-      // and `callSparqlFunction`): 63 files, 1,191,011 B (1163 KiB); 1163 x 1.08 = 1256.0 KiB,
-      // recorded as 1256 so the budget stays under its own arithmetic.
-      budget: 1256 * 1024,
+      // `callJsFunction`), round 259 the SPARQL counterpart (`sh:SPARQLFunction` declarations
+      // and `callSparqlFunction`), and round 260 the SHACL-AF §6.4 function expressions (the
+      // `shaclFunction` node expression and `callFunctionExpression`): 63 files, 1,200,344 B
+      // (1172 KiB); 1172 x 1.08 = 1265.8 KiB, recorded as 1265 so the budget stays under its own
+      // arithmetic.
+      budget: 1265 * 1024,
     },
   ],
   'packages/cortex-ai': [

@@ -128,6 +128,11 @@ export type NodeExpr =
       readonly body: NodeExpr;
       readonly args: readonly NodeExpr[];
     }
+  | {
+      readonly kind: 'shaclFunction';
+      readonly functionIri: string;
+      readonly args: readonly NodeExpr[];
+    }
   | { readonly kind: 'conformsToShape'; readonly node: NodeExpr; readonly shape: NodeExpr }
   | { readonly kind: 'blocked'; readonly reason: string }
   | { readonly kind: 'problem'; readonly reason: string };
@@ -165,6 +170,15 @@ export type NodeExprHost = {
    * same report on every run; a host that wants the wall clock or real entropy passes its own.
    */
   readonly source?: SparqlSource;
+  /**
+   * Call one SHACL function (`sh:SPARQLFunction` or `sh:JSFunction`) declared in the shapes graph
+   * for a function expression (SHACL-AF §6.4). `args` is positional with one entry per argument
+   * expression; an `undefined` entry is an argument expression that produced no node, which is an
+   * absent optional parameter or, for a mandatory one, the §5.2 "no result node" answer. The
+   * returned outcome carries the nodes the function answered (`[]` for "no result") or the
+   * failure. Omitted, a function expression fails by name instead of silently passing.
+   */
+  callFunction?(functionIri: string, args: readonly (Term | undefined)[]): NodeExprOutcome;
 };
 
 function ok(nodes: readonly Term[]): NodeExprOutcome {
@@ -430,6 +444,7 @@ export function readNodeExprFunctions(index: QuadIndex): NodeExprFunctions {
 type ReadContext = {
   readonly index: QuadIndex;
   readonly functions: NodeExprFunctions;
+  readonly shaclFunctions: ReadonlySet<string>;
   readonly bodies: Map<string, NodeExpr>;
   readonly reading: Set<string>;
 };
@@ -441,14 +456,20 @@ type ReadContext = {
  * function defines and nothing else; an extra predicate is reported as a problem rather than
  * ignored, because the specification's syntax rules make it ill-formed. `functions` supplies the
  * custom functions declared in the shapes graph (§6), without which a call to one is blocked by
- * name rather than misread as a malformed expression.
+ * name rather than misread as a malformed expression. `shaclFunctions` names the declared SHACL
+ * functions (`sh:SPARQLFunction` and `sh:JSFunction` IRIs), which turn a single-triple blank node
+ * into a function expression (SHACL-AF §6.4) instead of leaving it blocked as an unknown function.
  */
 export function readNodeExpression(
   index: QuadIndex,
   term: Term,
   functions: NodeExprFunctions = new Map(),
+  shaclFunctions: ReadonlySet<string> = new Set(),
 ): NodeExpr {
-  return readExpression({ index, functions, bodies: new Map(), reading: new Set() }, term);
+  return readExpression(
+    { index, functions, shaclFunctions, bodies: new Map(), reading: new Set() },
+    term,
+  );
 }
 
 function readExpression(context: ReadContext, term: Term): NodeExpr {
@@ -719,6 +740,21 @@ function readExpression(context: ReadContext, term: Term): NodeExpr {
       if (typeof args === 'string') return fail(args);
       return { kind: 'listCall', functionIri: listFunction.iri, body: bodyOf(listFunction), args };
     }
+    if (context.shaclFunctions.has(name)) {
+      // SHACL-AF §6.4: the object is a well-formed SHACL list whose members are well-formed node
+      // expressions. The single-argument shorthand of SHACL 1.2 §3.2.2 is not accepted here:
+      // the §6.4 syntax rule names a list-valued triple, so `[ ex:f 4 ]` is reported as ill-formed
+      // rather than read as a call with one argument.
+      const members = readList(index, values[0] as Term);
+      if (members === null) {
+        return fail(`the arguments of the function call ${name} are not a well-formed SHACL list`);
+      }
+      return {
+        kind: 'shaclFunction',
+        functionIri: name,
+        args: members.map((member) => readExpression(context, member)),
+      };
+    }
   }
 
   for (const fn of context.functions.values()) {
@@ -959,6 +995,44 @@ export function evaluateNodeExpression(
           return failed('a list parameter function body produced more than one node');
         }
         return evaluated;
+      }
+      case 'shaclFunction': {
+        // SHACL-AF §6.4: one call per combination of argument nodes. A member that yields no
+        // node occupies its position as `undefined`, so the host answers "no result" for a
+        // mandatory parameter (§5.2) and calls on for an optional one without shifting the rest.
+        const valueSets: (Term | undefined)[][] = [];
+        for (const argument of expr.args) {
+          const evaluated = go(argument, at, vars, args);
+          if (!evaluated.ok) return evaluated;
+          valueSets.push(evaluated.nodes.length === 0 ? [undefined] : [...evaluated.nodes]);
+        }
+        const callFunction = host.callFunction;
+        if (callFunction === undefined) {
+          return failed(
+            `the function expression ${expr.functionIri} was not evaluated: the host binds no SHACL function`,
+          );
+        }
+        let combinations: (Term | undefined)[][] = [[]];
+        for (const valueSet of valueSets) {
+          const next: (Term | undefined)[][] = [];
+          for (const prefix of combinations) {
+            for (const value of valueSet) next.push([...prefix, value]);
+          }
+          combinations = next;
+        }
+        const seen = new Set<string>();
+        const out: Term[] = [];
+        for (const combination of combinations) {
+          const outcome = callFunction.call(host, expr.functionIri, combination);
+          if (!outcome.ok) return outcome;
+          for (const node of outcome.nodes) {
+            const key = termKey(node);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(node);
+          }
+        }
+        return ok(out);
       }
       case 'pathValues': {
         let node: Term;
