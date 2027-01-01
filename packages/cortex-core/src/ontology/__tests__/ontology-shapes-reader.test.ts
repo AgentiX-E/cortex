@@ -666,17 +666,32 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
     return readShapesGraph(parseNTriples([...BASE, ...lines].join('\n')));
   }
 
-  const unimplemented: readonly (readonly [string, string])[] = [
-    ['js', 'sh:js (JavaScript-based constraints are not implemented) on B_:shape'],
-  ];
+  // No named family is unread since round 254; the two tests below stand in for the empty table.
+  it('reports a malformed sh:js value as unread while the rest still runs', () => {
+    // `sh:js` is interpreted now (SHACL-JS §6), but its value must be a node; a literal is malformed
+    // and is counted rather than dropped in silence, while the constraints the reader understands
+    // still run.
+    const graph = graphOf(
+      `_:shape <${SH}js> "not a node" .`,
+      `_:shape <${SH}property> _:property .`,
+      `_:property <${SH}path> <${EX}name> .`,
+      `_:property <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    expect(graph.ignored).toEqual(['sh:js (value is not a node)']);
+    expect(validateShapes([], graph).results).toHaveLength(1);
+    expect(
+      validateShapes([{ s: iri(`${EX}alice`), p: iri(`${EX}name`), o: literal('a') }], graph)
+        .results,
+    ).toEqual([]);
+  });
 
-  for (const [property, message] of unimplemented) {
-    it(`reports sh:${property} with what it would have required`, () => {
-      // The value is deliberately a node nothing else uses: the census is about the predicate, so it
-      // must fire whether or not the object is well-formed RDF for that predicate.
-      expect(graphOf(`_:shape <${SH}${property}> _:object .`).ignored).toEqual([message]);
-    });
-  }
+  it('reports a shape predicate nobody read with the generic message, not a family name', () => {
+    // The named-family table is empty since round 254. A predicate outside it still cannot vanish:
+    // the census says it was not interpreted, which is a different sentence from a known gap.
+    expect(graphOf(`_:shape <${SH}futureComponent> _:object .`).ignored).toEqual([
+      'sh:futureComponent (not interpreted) on B_:shape',
+    ]);
+  });
 
   it('reports a malformed sh:sparql value as unread while the rest still runs', () => {
     // `sh:sparql` is interpreted now, but its value must be a node; a literal is malformed and is
@@ -755,7 +770,7 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
           `_:shape <${SH}target> _:selector .`,
           `_:other <${RDF}type> <${SH}NodeShape> .`,
           `_:other <${SH}targetNode> <${EX}alice> .`,
-          `_:other <${SH}js> _:function .`,
+          `_:other <${SH}futureComponent> _:function .`,
           `_:third <${RDF}type> <${SH}NodeShape> .`,
           `_:third <${SH}targetNode> <${EX}alice> .`,
           `_:third <${SH}target> _:otherSelector .`,
@@ -765,7 +780,7 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
     // Two shapes stating an untyped `sh:target` give two entries, and the entries are sorted: a
     // census that collapsed them would report one gap where there are two.
     expect(graph.ignored).toEqual([
-      'sh:js (JavaScript-based constraints are not implemented) on B_:other',
+      'sh:futureComponent (not interpreted) on B_:other',
       'sh:target (custom target has no rdf:type) on B_:shape',
       'sh:target (custom target has no rdf:type) on B_:third',
     ]);
@@ -890,6 +905,15 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       [
         `_:shape <${SH}sparql> _:constraint .`,
         `_:constraint <${SH}select> "SELECT ?this WHERE { }" .`,
+      ],
+    ],
+    [
+      'js',
+      [
+        `_:shape <${SH}js> _:javascript .`,
+        `_:javascript <${SH}jsFunctionName> "validate" .`,
+        `_:javascript <${SH}jsLibrary> _:library .`,
+        `_:library <${SH}jsLibraryURL> "https://example.test/validate.js"^^<${XSD}anyURI> .`,
       ],
     ],
     [

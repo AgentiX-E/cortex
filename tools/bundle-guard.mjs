@@ -101,6 +101,17 @@ const REPO = resolve(HERE, '..');
  * read "the page never became ready" with an empty body. The repair is the dependency-free
  * `@agentix-e/cortex-core/isolation` subpath (694 B gzip here) plus an import map in the page that
  * points it at the emitted module; the root barrel keeps the exports for Node consumers.
+ *
+ * ## The fourth move: SHACL-JS through an injected port, round 254
+ *
+ * `./ontology` 103,869 -> 104,507 B gzip (+638, +0.61%). The change is the last unread shape family:
+ * the shapes reader now consumes `sh:js` (`sh:JSConstraintComponent`), checks `sh:jsFunctionName` and
+ * the `sh:jsLibrary` closure, and evaluates each focus x value pair by calling a host-supplied
+ * `JsPort`. No JavaScript runtime enters the bundle -- the port is a function the host binds, exactly
+ * like the SPARQL query port -- so the bytes are the reader and the result mapping, not an engine. A
+ * consumer that never declares `sh:js` pays 638 B and no behaviour change; the unread-family table is
+ * now empty, so every remaining shape predicate reports as `(not interpreted)` rather than as a named
+ * gap.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

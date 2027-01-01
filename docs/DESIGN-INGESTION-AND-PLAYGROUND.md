@@ -5055,3 +5055,48 @@ orphan, and no paid run was dispatched; round cost ¥0.
   tests in 720 files. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs
   MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0,
   cumulative confirmed spend ¥1,100.323819.
+
+## 59. Status after round 254
+
+- **Port.** `src/ontology/js-port.ts` publishes the SHACL-JS execution contract beside `QueryPort`:
+  a `JsRequest` (`functionName`, `libraries` in execution order, `bindings` without the `$` sigil), a
+  closed `JsResult` tree (boolean, string, object with `message`/`value`/`path`, array, other) and a
+  `JsOutcome` that is either that tree or a refusal (`library`, `function`, `exception`,
+  `unsupported`). The core still executes no JavaScript; a browser or Node host binds a `JsPort`.
+- **Reading.** `sh:js` values are read by `readJsConstraint`: exactly one `sh:jsFunctionName` as a
+  non-empty `xsd:string` literal, at least one `sh:jsLibrary`, `sh:jsLibraryURL` values typed
+  `xsd:anyURI` or `xsd:string` (the note's syntax rule names `anyURI` while its own §6.1 example
+  writes a plain literal). The library closure is flattened dependency-first with each URL once and
+  a cycle is a named problem. `sh:message` on the constraint node and `sh:deactivated true` are
+  honoured; a literal `sh:js` value is the `sh:js (value is not a node)` ignored row.
+- **Evaluation.** `evaluateJs` calls the port once per focus node and value node with `{ this, value }`
+  and maps the result by SHACL-JS §6.3: `false` is a violation on the value node, a string is a
+  message, an object may carry `message` / `value` / a named-node `path` (node shapes only), an array
+  contributes its members recursively, and anything else conforms. A missing port, a refusal and a
+  malformed declaration are named `failures` with `conforms false`.
+- **Census.** `IMPLEMENTED_COMPONENTS` grows 41 → 42 (`sh:JSConstraintComponent`) and
+  `UNREAD_FAMILIES` becomes empty; the portal's `ontologySupport().unreadFamilies` is `[]`, while an
+  uninterpreted `sh:` predicate keeps the generic `(not interpreted)` line in `ignored`.
+- **Portal.** `/validate` reads a `sh:js` constraint; with no port bound the reading carries the
+  named failure `sh:js on <shape> was not evaluated: no JavaScript port is bound` (the browser page
+  stays script-free), and a malformed `sh:js` node is a named failure rather than an unread predicate.
+- **Tests and gates.** Core 2,994 tests in 125 files (2,980 → +14: `ontology-js.test.ts` 12 new cases
+  with a real `new Function` evaluator plus the updated reader and conformance fixtures);
+  playground 1,108 → 1,110 (`validation.test.ts` 25 → 27); whole tree 13,229 → 13,245 in 721 files
+  (counting the unchanged suites); `shapes.ts` coverage 98.91 / 96.55 / 98.65 / 99.84 and the package
+  aggregate 121 files 99.59 / 98.50 / 99.77 / 99.87. The five SHACL suite readings hold (core 98/98,
+  core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, all blocked 0); export census
+  3,930 / 2,358 / 1,572 in 36 groups (two new port types recorded in the baseline rationale); the
+  capability ledger records 184 modules reached and 150 named by no row (183/149 → +1 for `js-port.ts`);
+  `guard:entry` all entries hold (core `./ontology` closure 62 → 63 files, 1,123,621 → 1,143,569 B;
+  playground portable root 67 files / 934,469 B ≤ 941,056 B); `guard:bundle` every subpath `+0` after
+  the core `./ontology` baseline moved 103,869 → 104,507 B gzip (+638, +0.61%); `guard:install` 8
+  packages, 1,728 files, 6,980 KiB; `guard:assemble` 46 fields, 40 forwarded, 6 explained, 0 open;
+  `guard:browser` 24 checks identical; `manual:check` 12 pages / 114 examples / 97/97 options /
+  24 specifiers; `corpus:census` read 402.14 / assemble 2720.96 / stored 3039.43 ms / ratio 0.15x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. `pnpm check` exits 0
+  (13m17s plus 4m33s for the tail after the ledger was regenerated: `docs/PRODUCT-CAPABILITY-LEDGER.md`
+  was the one gate that failed on the first pass, because a new reachable module moves the reported
+  module census). SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
+  92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
+  confirmed spend ¥1,100.323819.

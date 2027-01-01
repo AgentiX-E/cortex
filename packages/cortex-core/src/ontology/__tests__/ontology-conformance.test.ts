@@ -244,14 +244,16 @@ describe('reading a suite, on the cases a suite can contain but this one does no
 
   it('blocks a case whose expected report names a component this build does not implement', () => {
     // The distinction that matters: an unimplemented component is a missing capability, so the case
-    // is not runnable. Reading the IRI and comparing would report a wrong answer instead.
+    // is not runnable. Reading the IRI and comparing would report a wrong answer instead. Since
+    // round 254 the implemented table covers every family the suites use, `sh:JSConstraintComponent`
+    // included, so the fixture names a component outside it.
     const files = suite({
-      name: 'core/expression-001',
+      name: 'core/future-001',
       lines: [
         ...entry({ conforms: 'false', extra: [`_:result <${SH}result> _:row .`] }),
         `_:row <${SH}focusNode> <${EX}alice> .`,
         `_:row <${SH}resultSeverity> <${SH}Violation> .`,
-        `_:row <${SH}sourceConstraintComponent> <${SH}JSConstraintComponent> .`,
+        `_:row <${SH}sourceConstraintComponent> <${SH}FutureConstraintComponent> .`,
         `_:row <${SH}sourceShape> <${EX}shape> .`,
       ],
     });
@@ -483,7 +485,7 @@ describe('failure expectations and suites that need a query port', () => {
         ...entry({}),
         `_:shape <${RDF}type> <${SH}NodeShape> .`,
         `_:shape <${SH}targetNode> <${EX}alice> .`,
-        `_:shape <${SH}js> _:x .`,
+        `_:shape <${SH}js> "not a node" .`,
         `_:shape <${SH}target> _:y .`,
       ],
     });

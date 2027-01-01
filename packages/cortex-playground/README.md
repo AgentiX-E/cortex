@@ -1111,7 +1111,9 @@ input that is not an RDF graph is refused by name (`shapes-not-a-graph`, `data-n
 shapesFileName, dataFileName, shapesFormat, dataFormat, shapeCount, ignored, conforms, results,
 focusCensus }` plus `failures` when a check could not execute (an unsupported `sh:entailment`
 regime, a refused, missing-port or malformed `sh:sparql` or `sh:target` query, a failing
-`sh:rule`); the server passes
+`sh:rule`, or a `sh:js` JavaScript constraint — the kernel reads `sh:js` since round 254 but the
+portal binds no `JsPort`, so such a shape reports the named failure `sh:js on <shape> was not
+evaluated: no JavaScript port is bound`); the server passes
 `sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules`,
 `sh:entailment <http://www.w3.org/ns/entailment/RDFS>` and SHACL-AF SPARQL custom targets
 (`sh:target` with `sh:SPARQLTarget` or a parameterised `sh:SPARQLTargetType`) run end to end on the

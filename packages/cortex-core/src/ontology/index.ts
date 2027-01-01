@@ -883,3 +883,5 @@ export {
   type QueryRequest,
   type QueryRow,
 } from './query-port.js';
+
+export { type JsOutcome, type JsPort, type JsRequest, type JsResult } from './js-port.js';

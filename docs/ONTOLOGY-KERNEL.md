@@ -243,7 +243,7 @@ random source, a network or a store; the six are at 100% coverage on all four di
 | `terms.ts`               | Term and quad values, the one code-point comparator, content-addressed blank nodes, fingerprints                                                                                                                                                                                                                                                                                                | generate an id from a counter; rely on `Array.sort`'s UTF-16 order                                                                                                                     |
 | `quad-index.ts`          | An in-memory index over an immutable quad array, as the replacement for a graph store                                                                                                                                                                                                                                                                                                           | outlive the call; cache across calls                                                                                                                                                   |
 | `paths.ts`               | The six SHACL property path constructors, a cycle-safe evaluator, and the one renderer that both a reported path and an expected path go through                                                                                                                                                                                                                                                | iterate a data graph it does not own; recurse without a depth budget                                                                                                                   |
-| `shapes.ts`              | SHACL 1.0 and 1.2 Core: thirty-eight constraint components, all five Core target selectors plus `sh:targetWhere` and SPARQL custom targets, `sh:resultAnnotation` result annotations, structured report, the suite's asymmetric rule for `sh:message`, W3C normalisation                                                                                                                              | reach a SPARQL engine or a script runtime; drop an `sh:` predicate it does not interpret without saying so                                                                             |
+| `shapes.ts`              | SHACL 1.0 and 1.2 Core: forty-two constraint components (SHACL-JS `sh:js` over `JsPort`), all five Core target selectors plus `sh:targetWhere` and SPARQL custom targets, `sh:resultAnnotation` result annotations, structured report, the suite's asymmetric rule for `sh:message`, W3C normalisation                                                                                                                              | embed a SPARQL engine or a script runtime (both are host ports); drop an `sh:` predicate it does not interpret without saying so                                                                             |
 | `ntriples.ts`            | N-Triples in and out, with a line number on every refusal                                                                                                                                                                                                                                                                                                                                       | skip a line it cannot read                                                                                                                                                             |
 | `conformance.ts`         | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named                                                                                                                                                                                                                                                                      | filter a case before counting it; treat an unimplemented component as a wrong answer                                                                                                   |
 | `projection.ts`          | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint                                                                                                                                                                                                                                                                                                                                   | read a graph back into the model                                                                                                                                                       |
@@ -1926,13 +1926,17 @@ to an LLMs4OL, OAEI or SHACL number as if the two shared a denominator.
 
 ### The SHACL claim, measured rather than described
 
-The validator implements **thirty-eight** constraint components — the twenty-eight of SHACL 1.0 Core
-from `sh:minCount` to the `sh:qualifiedValueShape` family plus ten SHACL 1.2 additions (list
+The validator implements **forty-two** constraint components — the twenty-eight of SHACL 1.0 Core
+from `sh:minCount` to the `sh:qualifiedValueShape` family, twelve SHACL 1.2 additions (list
 constraints, `sh:someValue`, `sh:singleLine`, `sh:subsetOf`, `sh:rootClass`, `sh:uniqueValuesFor`,
-`sh:reifierShape`) — all five Core target selectors plus the implicit class target, `sh:targetWhere`
-and the SHACL-AF SPARQL custom targets (`sh:target` with `sh:SPARQLTarget` or a
-`sh:SPARQLTargetType` class and its parameters, §17 of `docs/SHACL-CONFORMANCE.md`), the SHACL-AF result annotations (`sh:resultAnnotation` with `sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue`, §18), all six property path constructors, and shapes read from RDF rather than from a
-JavaScript literal. That is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
+`sh:reifierShape`, `sh:expression`, `sh:nodeByExpression`), and the SHACL-SPARQL and SHACL-JS
+components (`sh:SPARQLConstraintComponent`, `sh:JSConstraintComponent`) — all five Core target
+selectors plus the implicit class target, `sh:targetWhere` and the SHACL-AF SPARQL custom targets
+(`sh:target` with `sh:SPARQLTarget` or a `sh:SPARQLTargetType` class and its parameters, §17 of
+`docs/SHACL-CONFORMANCE.md`), the SHACL-AF result annotations (`sh:resultAnnotation` with
+`sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue`, §18), `sh:js` JavaScript
+constraints over the host-injected `JsPort` (§19), all six property path constructors, and shapes
+read from RDF rather than from a literal. That is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
 loads a pinned snapshot of the W3C suite (121 files, 98 approved cases, digest `512a8e3f4beba453`),
 runs every case, and prints the counts a reader needs in one line.
 
@@ -2017,12 +2021,13 @@ Before that, the suite was only readable by a tool that imports `dist/`, so the 
 the claim depended on sat at 45% statement coverage: the claim was true and no test could break it.
 §7 of `docs/SHACL-CONFORMANCE.md` maps each row of the reading onto the surface a user reaches.
 
-`ontologySupport().unreadFamilies` publishes the family that remains unread _before_ a file
+`ontologySupport().unreadFamilies` publishes the families that remain unread _before_ a file
 arrives, so a caller choosing a shapes graph does not have to validate it to find out that part of
-it is out of scope: `sh:js`, with what reading it would have required. `sh:expression` left that
-list in round 219 with the node-expression library, `sh:target` left it in round 252 with the
-SPARQL custom targets (§17 of `docs/SHACL-CONFORMANCE.md`), and `sh:sparql`, `sh:rule` and
-`sh:entailment` left it in round 216: `validateShapes`
+it is out of scope. The table is empty since round 254, when `sh:js` left it with the JavaScript
+constraints read over the injected `JsPort` (§19 of `docs/SHACL-CONFORMANCE.md`).
+`sh:expression` left that list in round 219 with the node-expression library, `sh:target` left it
+in round 252 with the SPARQL custom targets (§17), and `sh:sparql`, `sh:rule` and `sh:entailment`
+left it in round 216: `validateShapes`
 runs them through the optional `queryPort` and the RDFS closure (`materializeRdfs`) and reports
 every check that could not execute in `ValidationReport.failures`. `createShapesGate(...).ignored` is the same table applied to one
 graph, which is why the two cannot disagree.

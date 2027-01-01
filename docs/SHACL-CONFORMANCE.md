@@ -57,31 +57,33 @@ network. With no arguments the tool verifies the committed files against the man
 
 | feature | state |
 |---|---|
-| constraint components | 28 of 28 in SHACL 1.0 Core, 12 SHACL 1.2 components and `sh:SPARQLConstraintComponent` (41 total), listed in `IMPLEMENTED_COMPONENTS` |
+| constraint components | 28 of 28 in SHACL 1.0 Core, 12 SHACL 1.2 components, `sh:SPARQLConstraintComponent` and `sh:JSConstraintComponent` (42 total), listed in `IMPLEMENTED_COMPONENTS` |
 | target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere`, and `sh:target` with `sh:SPARQLTarget` / `sh:SPARQLTargetType` (§17) |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
 | result annotations | `sh:resultAnnotation` with `sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue` on `sh:sparql` constraints and custom validators (§18) |
+| JavaScript constraints | `sh:js` with `sh:jsFunctionName` / `sh:jsLibrary` / `sh:jsLibraryURL` over the host-injected `JsPort`, result mapping per SHACL-JS §6.3 (§19) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
-Deliberately not implemented, and therefore counted as **blocked** rather than passed. The
-mechanism is one census rather than three special cases: `fill` records every predicate it reads, and
+Anything outside the implemented surface is counted as **blocked** rather than passed. The mechanism
+is one census rather than a list of special cases: `fill` records every predicate it reads, and
 `readShapesGraph` subtracts those from what each shape node states in the SHACL namespace. A
-predicate in the difference is reported, per shape, as `sh:js (JavaScript-based constraints are not
-implemented) on <shape>`. Because the subtraction is computed from the reads themselves, a constraint
-cannot be implemented without leaving the census, and the census cannot claim a capability the code
-does not have.
+predicate in the difference is reported, per shape, as `sh:<predicate> (not interpreted) on <shape>`,
+or with the requirement text a named family carries. Because the subtraction is computed from the
+reads themselves, a constraint cannot be implemented without leaving the census, and the census
+cannot claim a capability the code does not have.
 
-- `sh:js` — the one family a shape can state that changes the report and that this build does not
-  implement. It needs a JavaScript runtime, and the Core suite uses none of it, which is why the
-  reading below is `blocked 0` with the census on. `sh:expression` left this list in round 219 with
-  the SHACL 1.2 node-expression library (§12); `sh:target` left it in round 252 with the SPARQL
-  custom targets (§17). A custom target that is not SPARQL-based (`sh:JSTarget`, `sh:JSTargetType`,
-  or a type carrying neither `rdf:type`) is reported under the type it names rather than dropped.
-- `sh:sparql`, `sh:rule` and `sh:entailment` left the census in round 216: they are implemented over
-  the `QueryPort` contract and the RDFS closure, described in §9.
+- Every named family has left the census: `sh:expression` in round 219 with the SHACL 1.2
+  node-expression library (§12); `sh:sparql`, `sh:rule` and `sh:entailment` in round 216 over the
+  `QueryPort` contract and the RDFS closure (§9); `sh:target` in round 252 with the SPARQL custom
+  targets (§17); `sh:resultAnnotation` in round 253 (§18); and `sh:js` in round 254 over the
+  host-injected `JsPort` (§19). `UNREAD_FAMILIES` is empty since round 254, and an uninterpreted
+  `sh:` predicate keeps the generic `(not interpreted)` wording. A custom target that is not
+  SPARQL-based (`sh:JSTarget`, `sh:JSTargetType`, or a type carrying neither `rdf:type`) is still
+  reported under the type it names rather than dropped, and a rule with no supported rule type
+  (`sh:JSRule` included) keeps its named problem.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -743,3 +745,38 @@ that supports it must follow those rules.
   graph); `validation-view.test.ts` grows 17 → 19 (the summary metric and the escaped result row);
   `ontology-shapes-reader.test.ts`'s lock tables are unchanged. Core is 2,980 tests in 124 files,
   playground 1,108 tests in 86 files.
+
+## 19. SHACL-JS constraints over an injected port (round 254)
+
+`sh:js` is read as a SHACL-JS §6 constraint component. The core does not execute JavaScript: like
+`sh:sparql` over `QueryPort`, the contract is published as `src/ontology/js-port.ts` and a host binds
+a `JsPort` at its own edge. The request carries the function name (`sh:jsFunctionName`), the script
+URLs of the `sh:jsLibrary` closure in execution order, and the bindings `{ this, value }`; the answer
+is a closed result tree (§6.3: boolean, string, object with `message`/`value`/`path`, an array, or
+`other`) or a refusal with a closed code (`library`, `function`, `exception`, `unsupported`).
+
+- **Declaration.** `sh:js` takes a node (a literal is counted as `sh:js (value is not a node)` in
+  `ignored`). The node has exactly one `sh:jsFunctionName` as an `xsd:string` literal (non-empty
+  after trimming) and at least one `sh:jsLibrary`; each library node's `sh:jsLibraryURL` values are
+  literals typed `xsd:anyURI` or `xsd:string` — the syntax rule names `anyURI`, while the note's own
+  §6.1 example writes a plain literal, so both are read. The library closure is flattened
+  dependency-first with each URL once, and a dependency cycle is a named problem because the note
+  requires a cycle to be reported as a failure. `sh:message` on the constraint node and
+  `sh:deactivated true` are honoured; an optional `a sh:JSConstraint` type is not required.
+- **Evaluation.** For each focus node and each value node the port is called with `{ this, value }`.
+  A missing port, a refusal, an exception and a malformed declaration are named failures in
+  `ValidationReport.failures` with `conforms false`; a check that was declared and could not run
+  never reads as conformance.
+- **Results.** `false` is a violation on the value node carrying the constraint message or the
+  shape's; a string is a message on the value node; an object may carry its own `message`, `value`
+  and — for a node shape only — a named-node `path`; an array contributes each member; anything else
+  conforms. All results name `sh:JSConstraintComponent`.
+- **Census.** `IMPLEMENTED_COMPONENTS` grows 41 → 42 and `UNREAD_FAMILIES` is empty. The five suite
+  readings are unchanged (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules
+  49/49): the W3C SHACL 1.0 suite carries no `sh:js` case, so this family's evidence is the unit
+  suite and the spec clauses above rather than a suite score.
+- **Tests.** `ontology-js.test.ts` adds 12 cases over a real `new Function` evaluator (no mock):
+  `false`/`true`, string messages, object fields and the node-shape-only path, arrays, per-value
+  calls on a property shape, message fallback, missing port / refusal / exception, a missing
+  function, a non-result return, nine malformed declarations and the dependency-first library
+  flattening, and `sh:deactivated`.

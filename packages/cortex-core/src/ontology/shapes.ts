@@ -80,6 +80,7 @@ import {
 } from './paths.js';
 import { materializeRdfs, RDFS_ENTAILMENT } from './rdfs.js';
 import type { QueryPort, QueryRow } from './query-port.js';
+import type { JsPort, JsResult } from './js-port.js';
 import { deterministicSparqlSource, type SparqlSource } from './sparql-functions.js';
 import {
   SHNEX,
@@ -136,6 +137,7 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:UniqueValuesForConstraintComponent',
   'sh:ReifierShapeConstraintComponent',
   'sh:SPARQLConstraintComponent',
+  'sh:JSConstraintComponent',
   'sh:ExpressionConstraintComponent',
   'sh:NodeByExpressionConstraintComponent',
 ] as const;
@@ -274,6 +276,10 @@ type ConstraintCore =
       readonly sparql: SparqlConstraint;
     }
   | {
+      readonly component: 'sh:JSConstraintComponent';
+      readonly js: JsConstraint;
+    }
+  | {
       readonly component: 'sh:CustomConstraintComponent';
       readonly componentIri: string;
       readonly customBindings: readonly CustomBinding[];
@@ -337,6 +343,22 @@ export type SparqlConstraint = {
   readonly select: string;
   readonly message?: string;
   readonly annotations?: readonly ResultAnnotation[];
+  readonly problem?: string;
+};
+
+/**
+ * One JavaScript-based constraint (`sh:js`, SHACL-JS §6).
+ *
+ * `functionName` is the value of `sh:jsFunctionName` and `libraries` the script URLs of the
+ * `sh:jsLibrary` closure in execution order — dependencies before their dependants, each URL once,
+ * because the note forbids executing one library twice and requires a cycle to be reported as a
+ * failure. `problem` records a read-time refusal (a syntax rule or a library cycle): the constraint
+ * stays on the shape so validation reports a failure instead of a silently dropped check.
+ */
+type JsConstraint = {
+  readonly functionName: string;
+  readonly libraries: readonly string[];
+  readonly message?: string;
   readonly problem?: string;
 };
 
@@ -599,10 +621,14 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
  * for this layer needs the list *before* validating, and `ignored` only says it per shape afterwards.
  * Publishing the table means the message and the published list cannot disagree, because the message
  * is formatted from it.
+ *
+ * The table is empty since round 254: `sh:js` was the last family, and SHACL-JS constraints are now
+ * read over the injected `JsPort`. It stays exported and read by the census because an empty table
+ * is itself the claim — "no named family is unread" — that a caller can check before handing a
+ * shapes graph in. Any other `sh:` predicate a shape states is still reported per shape as
+ * `sh:<predicate> (not interpreted) on <shape>`.
  */
-export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
-  ['js', 'JavaScript-based constraints are not implemented'],
-]);
+export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map<string, string>();
 
 /**
  * One unread predicate, named with what reading it would have required.
@@ -1493,6 +1519,77 @@ function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | 
   return { select: query, ...withMessage };
 }
 
+/**
+ * Read one `sh:js` value into a JavaScript constraint, or `null` when it is deactivated.
+ *
+ * The syntax rules are SHACL-JS §5: exactly one `sh:jsFunctionName` as an `xsd:string` literal, at
+ * least one `sh:jsLibrary`, each library node carrying `sh:jsLibraryURL` values. The `sh:jsLibrary`
+ * closure is flattened here, dependency-first and deduplicated, and a dependency cycle is refused
+ * with a named problem because the note requires it to be reported as a failure. `sh:jsLibraryURL`
+ * accepts `xsd:string` beside `xsd:anyURI`: the note's syntax rule names the latter, but its own
+ * §6.1 example writes the URL as a plain literal.
+ */
+function readJsConstraint(index: QuadIndex, node: Term): JsConstraint | null {
+  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
+  const messageTerm = index.objectsOf(node, iri(`${SHACL}message`))[0];
+  const message =
+    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+  const failed = (problem: string): JsConstraint => ({
+    functionName: '',
+    libraries: [],
+    ...(message === undefined ? {} : { message }),
+    problem,
+  });
+  const names = index.objectsOf(node, iri(`${SHACL}jsFunctionName`));
+  if (names.length === 0) return failed('the JavaScript constraint has no sh:jsFunctionName');
+  if (names.length > 1) return failed('sh:js has more than one sh:jsFunctionName');
+  const name = names[0] as Term;
+  if (name.kind !== 'literal' || name.datatype !== `${XSD}string`) {
+    return failed('sh:jsFunctionName is not an xsd:string literal');
+  }
+  if (name.value.trim().length === 0) return failed('sh:jsFunctionName is empty');
+  const declared = index.objectsOf(node, iri(`${SHACL}jsLibrary`));
+  if (declared.length === 0) return failed('the JavaScript constraint has no sh:jsLibrary');
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const walk = (library: Term): string | undefined => {
+    if (library.kind === 'literal' || library.kind === 'triple') {
+      return 'a sh:jsLibrary value is not a node';
+    }
+    const key = termKey(library);
+    if (visited.has(key)) return undefined;
+    if (visiting.has(key)) return 'the sh:jsLibrary closure has a cycle';
+    visiting.add(key);
+    for (const nested of index.objectsOf(library, iri(`${SHACL}jsLibrary`))) {
+      const problem = walk(nested);
+      if (problem !== undefined) return problem;
+    }
+    for (const url of index.objectsOf(library, iri(`${SHACL}jsLibraryURL`))) {
+      if (url.kind !== 'literal') return 'a sh:jsLibraryURL is not a literal';
+      if (url.datatype !== `${XSD}anyURI` && url.datatype !== `${XSD}string`) {
+        return `sh:jsLibraryURL ${url.value} is not an xsd:anyURI literal`;
+      }
+      if (seen.has(url.value)) continue;
+      seen.add(url.value);
+      urls.push(url.value);
+    }
+    visiting.delete(key);
+    visited.add(key);
+    return undefined;
+  };
+  for (const library of declared) {
+    const problem = walk(library);
+    if (problem !== undefined) return failed(problem);
+  }
+  return {
+    functionName: name.value,
+    libraries: urls,
+    ...(message === undefined ? {} : { message }),
+  };
+}
+
 /** Read one `sh:rule` value. `parse` pulls referenced condition shapes into the graph. */
 /** Whether a node is typed as a shape: `sh:NodeShape`, `sh:PropertyShape` or `sh:ShapeClass`. */
 function isShapeTyped(index: QuadIndex, candidate: Term): boolean {
@@ -2125,6 +2222,16 @@ function fill(
       consumed.add('resultAnnotation');
     }
   }
+  for (const jsNode of read('js')) {
+    if (jsNode.kind === 'literal' || jsNode.kind === 'triple') {
+      ignored.add('sh:js (value is not a node)');
+      continue;
+    }
+    const constraint = readJsConstraint(index, jsNode);
+    if (constraint !== null) {
+      draft.constraints.push({ component: 'sh:JSConstraintComponent', js: constraint });
+    }
+  }
   for (const expression of read('expression')) {
     draft.constraints.push({
       component: 'sh:ExpressionConstraintComponent',
@@ -2702,6 +2809,7 @@ const COMPONENT_PARAMETER: Readonly<Record<string, string>> = {
   'sh:UniqueValuesForConstraintComponent': 'uniqueValuesFor',
   'sh:ReifierShapeConstraintComponent': 'reifierShape',
   'sh:SPARQLConstraintComponent': 'sparql',
+  'sh:JSConstraintComponent': 'js',
 };
 
 /**
@@ -2921,6 +3029,8 @@ type Context = {
   readonly reifiers: ReadonlyMap<string, readonly Term[]>;
   readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
   readonly queryPort?: QueryPort;
+  /** The JavaScript runtime that executes `sh:js` constraints, bound at the host's edge. */
+  readonly jsPort?: JsPort;
   /** Failures collected while evaluating: unsupported entailment, refused queries, bad rules. */
   readonly failures: readonly string[];
   /** The non-deterministic source one validation shares across its expressions and rules. */
@@ -3279,6 +3389,98 @@ function evaluateSparql(
       ...(message === undefined ? {} : { message }),
       ...(annotations === undefined ? {} : { annotations }),
     });
+  }
+  return results;
+}
+
+/**
+ * Flatten a SHACL-JS result tree into its leaves: an array contributes its members, recursively,
+ * and every other kind is one result (or none, for `other`).
+ */
+function jsLeaves(result: JsResult): readonly JsResult[] {
+  if (result.kind !== 'array') return [result];
+  const out: JsResult[] = [];
+  for (const item of result.items) out.push(...jsLeaves(item));
+  return out;
+}
+
+/**
+ * Evaluate one JavaScript-based constraint (`sh:js`, SHACL-JS §6) over the value nodes.
+ *
+ * The function is called once per (focus node, value node) pair with `{ this, value }` pre-bound,
+ * as the note's §6.2 process requires. Every returned value is mapped by §6.3: a string is a
+ * message, `false` is a violation on the value node, an object may carry `value`/`message`/`path`
+ * (the path only for a node shape), an array contributes each member, and anything else conforms.
+ * A missing port, a port refusal and a malformed declaration are named failures: a check that was
+ * declared and could not run must not read as conformance.
+ */
+function evaluateJs(
+  context: Context,
+  shape: Shape,
+  focus: Term,
+  values: readonly Term[],
+  constraint: Extract<Constraint, { readonly component: 'sh:JSConstraintComponent' }>,
+  severity: ShapeSeverity,
+  shapeMessage: string | undefined,
+  resultPath: string | undefined,
+): ValidationResult[] {
+  const js = constraint.js;
+  if (js.problem !== undefined) {
+    addFailure(context, `sh:js on ${shape.id}: ${js.problem}`);
+    return [];
+  }
+  const port = context.jsPort;
+  if (port === undefined) {
+    addFailure(context, `sh:js on ${shape.id} was not evaluated: no JavaScript port is bound`);
+    return [];
+  }
+  const defaultMessage = js.message ?? constraint.message ?? shapeMessage;
+  const results: ValidationResult[] = [];
+  const push = (
+    value: Term | undefined,
+    message: string | undefined,
+    path: string | undefined,
+  ): void => {
+    results.push({
+      focusNode: focus,
+      ...(path === undefined ? {} : { resultPath: path }),
+      sourceConstraintComponent: 'sh:JSConstraintComponent',
+      sourceShape: shape.id,
+      severity: constraint.severity ?? severity,
+      ...(value === undefined ? {} : { value }),
+      ...(message === undefined ? {} : { message }),
+    });
+  };
+  for (const value of values) {
+    const outcome = port({
+      functionName: js.functionName,
+      libraries: js.libraries,
+      bindings: { this: focus, value },
+    });
+    if (!outcome.ok) {
+      addFailure(context, `sh:js on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`);
+      continue;
+    }
+    for (const leaf of jsLeaves(outcome.value)) {
+      if (leaf.kind === 'boolean') {
+        if (!leaf.value) push(value, defaultMessage, resultPath);
+        continue;
+      }
+      if (leaf.kind === 'string') {
+        push(value, leaf.value, resultPath);
+        continue;
+      }
+      if (leaf.kind === 'object') {
+        // SHACL-JS §6.3: an object's path overrides the result path only for a node shape, and only
+        // when it is a named node; for a property shape the shape's own path stands.
+        const path =
+          shape.path === undefined && leaf.path !== undefined && leaf.path.kind === 'iri'
+            ? leaf.path.value
+            : resultPath;
+        const message = leaf.message ?? defaultMessage;
+        push(leaf.value, message, path);
+      }
+    }
   }
   return results;
 }
@@ -3863,6 +4065,20 @@ function evaluateShape(
           ),
         );
         break;
+      case 'sh:JSConstraintComponent':
+        out.push(
+          ...evaluateJs(
+            context,
+            shape,
+            focus,
+            values,
+            constraint,
+            active?.severity ?? severity,
+            message,
+            resultPath,
+          ),
+        );
+        break;
       case 'sh:CustomConstraintComponent':
         out.push(
           ...evaluateCustom(
@@ -3989,6 +4205,7 @@ function buildContext(
   shapes: ReadonlyMap<string, Shape>,
   closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
   queryPort: QueryPort | undefined,
+  jsPort: JsPort | undefined,
   failures: readonly string[],
   source: SparqlSource,
 ): Context {
@@ -3998,6 +4215,7 @@ function buildContext(
     reifiers: reifiersOf(index),
     ...(closedTypes === undefined ? {} : { closedTypes }),
     ...(queryPort === undefined ? {} : { queryPort }),
+    ...(jsPort === undefined ? {} : { jsPort }),
     failures,
     source,
   };
@@ -4304,6 +4522,7 @@ export function executeRules(
         byId,
         shapes.closedTypes,
         options.queryPort,
+        undefined,
         failures,
         source,
       );
@@ -4391,6 +4610,7 @@ export function executeRules(
       byId,
       shapes.closedTypes,
       options.queryPort,
+      undefined,
       failures,
       source,
     );
@@ -4526,14 +4746,17 @@ export function executeRules(
  * Validates `data` against `shapes`.
  *
  * Pure: the same two values produce the same report, byte for byte. No clock, no environment, no
- * I/O — which is what makes the no-database acceptance path possible at all. The query port is the
- * one injected capability: `sh:sparql` constraints and `sh:Rules` SPARQL rules execute through it,
- * and without one they produce named failures instead of silently passing.
+ * I/O — which is what makes the no-database acceptance path possible at all. The two injected
+ * capabilities are the query port (`sh:sparql` constraints and `sh:Rules` SPARQL rules) and the
+ * JavaScript port (`sh:js` constraints); without either, the checks that need it produce named
+ * failures instead of silently passing.
  */
 type ValidationOptions = {
   readonly conformanceDisallows?: readonly ShapeSeverity[];
   /** The query engine that executes `sh:sparql` constraints and `sh:Rules` SPARQL rules. */
   readonly queryPort?: QueryPort;
+  /** The JavaScript runtime that executes `sh:js` constraints; without one they fail by name. */
+  readonly jsPort?: JsPort;
   /**
    * The non-deterministic inputs of the SPARQL node-expression functions, shared by the run.
    * Omitted, one deterministic source is used, so the report is reproducible.
@@ -4595,6 +4818,7 @@ export function validateShapes(
     byId,
     shapes.closedTypes,
     options.queryPort,
+    options.jsPort,
     failures,
     source,
   );
@@ -4678,6 +4902,7 @@ export function evaluateStandaloneNodeExpression(request: NodeExpressionRequest)
     byId,
     shapesGraph.closedTypes,
     request.queryPort,
+    undefined,
     failures,
     request.source ?? deterministicSparqlSource(),
   );

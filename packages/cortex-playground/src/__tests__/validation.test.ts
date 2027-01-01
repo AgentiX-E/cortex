@@ -191,7 +191,7 @@ const SHAPES_BASE = [
 
 const SHAPES_TTL = SHAPES_BASE.replace(
   '  sh:property ex:AgeShape .',
-  '  sh:property ex:AgeShape ;\n  sh:js [ a sh:JSConstraint ] .',
+  '  sh:property ex:AgeShape ;\n  sh:futureComponent [ ] .',
 );
 
 const DATA_TTL = [
@@ -214,9 +214,7 @@ describe('readValidation', () => {
       shapesFormat: 'turtle',
       dataFormat: 'turtle',
       shapeCount: 3,
-      ignored: [
-        'sh:js (JavaScript-based constraints are not implemented) on I<http://example.org/PersonShape>',
-      ],
+      ignored: ['sh:futureComponent (not interpreted) on I<http://example.org/PersonShape>'],
       conforms: false,
       results: [
         {
@@ -238,6 +236,56 @@ describe('readValidation', () => {
       ],
       focusCensus: [{ shape: 'I<http://example.org/PersonShape>', focus: 1 }],
     });
+  });
+
+  it('reports a malformed sh:js constraint as a named failure rather than an unread predicate', async () => {
+    const reading = await readValidation(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:S a sh:NodeShape ; sh:targetNode ex:alice ; sh:js [ a sh:JSConstraint ] .\n',
+        ),
+      },
+      {
+        fileName: 'data.ttl',
+        bytes: encode('@prefix ex: <http://example.org/> .\nex:alice a ex:Person .\n'),
+      },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toEqual([]);
+    expect(reading.failures).toEqual([
+      'sh:js on I<http://example.org/S>: the JavaScript constraint has no sh:jsFunctionName',
+    ]);
+    expect(reading.conforms).toBe(false);
+    expect(reading.results).toEqual([]);
+  });
+
+  it('reports a JavaScript constraint as failing when no JavaScript port is bound', async () => {
+    const reading = await readValidation(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:S a sh:NodeShape ; sh:targetNode ex:alice ;\n' +
+            '  sh:js [ sh:jsFunctionName "validate" ; sh:jsLibrary [ sh:jsLibraryURL "https://example.org/v.js"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] ] .\n',
+        ),
+      },
+      {
+        fileName: 'data.ttl',
+        bytes: encode('@prefix ex: <http://example.org/> .\nex:alice a ex:Person .\n'),
+      },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toEqual([]);
+    expect(reading.failures).toEqual([
+      'sh:js on I<http://example.org/S> was not evaluated: no JavaScript port is bound',
+    ]);
+    expect(reading.conforms).toBe(false);
   });
 
   it('reports a conforming data graph, a second syntax and a sorted focus census', async () => {

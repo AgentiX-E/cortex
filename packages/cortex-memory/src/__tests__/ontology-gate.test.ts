@@ -167,17 +167,20 @@ describe('ontologySupport', () => {
 
   it('lists every implemented component by its specification name', () => {
     const support = ontologySupport();
-    // Forty-one, and the number is asserted rather than described: a component list that shrank
-    // would make the validator smaller than its claim without failing anything else.
-    expect(support.components).toHaveLength(41);
+    // Forty-two, and the number is asserted rather than described: a component list that shrank
+    // would make the validator smaller than its claim without failing anything else. The
+    // forty-second is `sh:JSConstraintComponent`, read over the injected JavaScript port since
+    // round 254.
+    expect(support.components).toHaveLength(42);
     expect(support.components).toContain('sh:ClassConstraintComponent');
     expect(support.components).toContain('sh:MinLengthConstraintComponent');
     expect(support.components).toContain('sh:UniqueValuesForConstraintComponent');
     expect(support.components).toContain('sh:SPARQLConstraintComponent');
     expect(support.components).toContain('sh:ExpressionConstraintComponent');
     expect(support.components).toContain('sh:NodeByExpressionConstraintComponent');
+    expect(support.components).toContain('sh:JSConstraintComponent');
     // The three disjunctions count as one component each, not as three.
-    expect(new Set(support.components).size).toBe(41);
+    expect(new Set(support.components).size).toBe(42);
   });
 
   it('declares the datatypes it declines to check lexically', () => {
@@ -334,27 +337,26 @@ describe('the families this build does not read, published before the file arriv
     const families: readonly UnreadFamily[] = support.unreadFamilies;
     // The published list is what a caller deciding whether a shapes graph is in scope reads. It is
     // the same table `createShapesGate` formats its `ignored` lines from, so the two cannot drift.
-    // `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library,
-    // and `sh:target` left it when SPARQL-based custom targets were implemented.
-    expect(families.map((family) => family.predicate)).toEqual(['sh:js']);
+    // Every family has left this list: `sh:expression` in round 219 with the SHACL 1.2 node-expression
+    // library, `sh:target` in round 252 with SPARQL custom targets, and `sh:js` in round 254 with
+    // SHACL-JS constraints over the injected JavaScript port. An empty list is the claim itself.
+    expect(families.map((family) => family.predicate)).toEqual([]);
     for (const family of families) {
       expect(family.requirement.length).toBeGreaterThan(10);
     }
   });
 
-  it('agrees with the line the gate prints for a file that states one', () => {
-    const [family] = ontologySupport().unreadFamilies;
-    if (family === undefined) throw new Error('the support surface named no unread family');
+  it('prints a predicate outside the table as not interpreted, not as a named gap', () => {
     const gate = createShapesGate(
       [
         `_:node <${RDF}type> <${SH}NodeShape> .`,
         `_:node <${SH}targetNode> <${EX}alice> .`,
-        `_:node <${SH}${family.predicate.slice('sh:'.length)}> _:constraint .`,
+        `_:node <${SH}futureComponent> _:constraint .`,
       ].join('\n'),
     );
-    // One table, two renderings: the published `requirement` and the line in `ignored` are the same
-    // sentence about the same predicate.
-    expect(gate.ignored).toEqual([`${family.predicate} (${family.requirement}) on B_:node`]);
+    // The census still fires for a predicate nothing read: the empty family table removed the name,
+    // not the channel. A one-rendering rule means a caller sees the same sentence and the same shape.
+    expect(gate.ignored).toEqual(['sh:futureComponent (not interpreted) on B_:node']);
   });
 });
 

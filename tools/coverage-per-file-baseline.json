@@ -58,9 +58,17 @@
       "kind": "nothing-to-execute",
       "reason": "Declaration-only: `VectorIndex`, `VectorHit` and `VectorFilter`. No runtime export."
     },
+    "cortex-core/src/observability/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The `./observability` subpath barrel: `export ... from` only, so it produces no counter under the v8 provider while every module it re-exports (`contract.ts`, `catalog.ts`, `dimensions.ts`, `telemetry.ts`) is measured on its own entry."
+    },
     "cortex-core/src/ontology/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The `./ontology` subpath entry: `export ... from` statements over the five ontology modules and no runtime code of its own. A re-export produces no counter under the v8 provider, so the file reports 0/0 while each module it names is measured on its own entry."
+    },
+    "cortex-core/src/ontology/js-port.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "Declaration-only: the `JsPort` contract (the `JsRequest` call, the closed `JsResult` union, the `JsOutcome` outcome and the port signature) that `sh:js` evaluation in `shapes.ts` calls. Every export is a `type`, so the instrumenter records no statement; the contract is exercised by `ontology-js.test.ts`, which binds a real `new Function` evaluator to it. Round 254."
     },
     "cortex-core/src/ontology/query-port.ts": {
       "kind": "nothing-to-execute",
@@ -129,10 +137,6 @@
     "cortex-storage/src/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The root exports nothing on purpose (`export {}`), so importing the package root cannot link a native addon or a socket client; each backend is its own subpath. Zero statements by design, not a gap."
-    },
-    "cortex-core/src/observability/index.ts": {
-      "kind": "nothing-to-execute",
-      "reason": "The `./observability` subpath barrel: `export ... from` only, so it produces no counter under the v8 provider while every module it re-exports (`contract.ts`, `catalog.ts`, `dimensions.ts`, `telemetry.ts`) is measured on its own entry."
     }
   },
   "files": {
