@@ -27,6 +27,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'ontology', value: 'animals' } },
         { kind: 'metric', props: { label: 'classes', value: '3' } },
         { kind: 'metric', props: { label: 'expressions', value: '0' } },
+        { kind: 'metric', props: { label: 'restrictions', value: '0' } },
         { kind: 'metric', props: { label: 'individuals', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '2' } },
         { kind: 'metric', props: { label: 'links', value: '3' } },
@@ -59,6 +60,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'ontology', value: 'loop' } },
         { kind: 'metric', props: { label: 'classes', value: '2' } },
         { kind: 'metric', props: { label: 'expressions', value: '0' } },
+        { kind: 'metric', props: { label: 'restrictions', value: '0' } },
         { kind: 'metric', props: { label: 'individuals', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '0' } },
         { kind: 'metric', props: { label: 'links', value: '2' } },
@@ -159,6 +161,7 @@ describe('renderReasoningPage', () => {
       ignored: 2,
       droppedProperties: 1,
       expressions: 0,
+      restrictions: 0,
       individuals: 0,
     });
     const sourceAt = html.indexOf('<section class="pg-source">');
@@ -208,6 +211,31 @@ describe('renderReasoningPage', () => {
     expect(html).not.toContain('<tag>');
   });
 
+  it('counts restrictions and prints their definitions with escaped ids', () => {
+    const reasoning = reasonOntology({
+      id: 'restricted',
+      classes: [
+        { id: 'Fixed', equivalentClass: ['r1'] },
+        { id: 'Safe', equivalentClass: ['r2'] },
+        { id: 'Parent', equivalentClass: ['r3'] },
+      ],
+      properties: [{ id: 'p<', kind: 'object', domain: 'Parent', range: 'Parent' }],
+      individuals: [{ id: 'a<' }],
+      restrictions: [
+        { id: 'r1', kind: 'hasValue', onProperty: 'p<', value: 'a<' },
+        { id: 'r2', kind: 'allValuesFrom', onProperty: 'p<', onClass: '<tag>' },
+        { id: 'r3', kind: 'someValuesFrom', onProperty: 'p<', onClass: 'r2' },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-metric-label">restrictions</span><strong class="pg-metric-value">3</strong>',
+    );
+    expect(html).toContain('<span class="pg-definition">∃p&lt;.{a&lt;}</span>');
+    expect(html).toContain('<span class="pg-definition">∀p&lt;.&lt;tag&gt;</span>');
+    expect(html).not.toContain('<tag>');
+  });
+
   it('refuses to print an import summary the catalogue refuses', () => {
     expect(() =>
       renderReasoningPage(model(), {
@@ -216,6 +244,7 @@ describe('renderReasoningPage', () => {
         ignored: 0,
         droppedProperties: 0,
         expressions: 0,
+        restrictions: 0,
         individuals: 0,
       }),
     ).toThrow(/portal refused the ontology source view/);
@@ -342,6 +371,7 @@ describe('renderReasoningPage individuals', () => {
       ignored: 0,
       droppedProperties: 0,
       expressions: 0,
+      restrictions: 0,
       individuals: 3,
     });
     expect(html).toContain(

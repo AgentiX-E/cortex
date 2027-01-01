@@ -188,6 +188,7 @@ describe('reasonOntology', () => {
       propertyViolations: [],
       negativeAssertions: [],
       inferredEqualities: [],
+      restrictionCount: 0,
     });
   });
 
@@ -2428,5 +2429,229 @@ describe('equivalent properties and negative assertions', () => {
     expect(withNegatives([{ source: 'a', property: 'p', target: 'z' }])).toThrow(
       'reasonOntology needs the negative assertion to name declared individuals, not "z"',
     );
+  });
+});
+
+describe('property restrictions', () => {
+  const TOP = 'http://www.w3.org/2002/07/owl#Thing';
+
+  it('derives facts for hasValue members and types for matching facts', () => {
+    const reasoning = reasonOntology({
+      id: 'has-value',
+      classes: [
+        { id: 'Holder', subClassOf: ['R'] },
+        { id: 'Chosen', equivalentClass: ['R'] },
+        { id: 'Found' },
+        { id: 'Marked' },
+      ],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'Holder', range: 'Marked' },
+        { id: 'q', kind: 'object', domain: 'Other', range: 'Other' },
+        { id: 'unused', kind: 'object', domain: 'Holder', range: 'Marked' },
+      ],
+      individuals: [
+        { id: 'x', types: ['Holder'] },
+        { id: 'y', facts: [{ property: 'p', object: 'bob' }] },
+        { id: 'z', facts: [{ property: 'p', object: 'eve' }] },
+        { id: 'w', facts: [{ property: 'q', object: 'bob' }] },
+        { id: 'bob' },
+        { id: 'eve' },
+      ],
+      restrictions: [
+        { id: 'R', kind: 'hasValue', onProperty: 'p', value: 'bob', subClassOf: ['Marked'] },
+        { id: 'Rquiet', kind: 'hasValue', onProperty: 'unused', value: 'bob' },
+        { id: 'Rq', kind: 'hasValue', onProperty: 'q', value: 'bob', subClassOf: ['Found'] },
+      ],
+    });
+    expect(reasoning.restrictionCount).toBe(3);
+    expect(reasoning.expressionCount).toBe(0);
+    const byId = (id: string) => reasoning.individuals.find((entry) => entry.id === id);
+    expect(reasoning.classes.find((entry) => entry.id === 'Chosen')?.definitions).toEqual([
+      '∃p.{bob}',
+    ]);
+    expect(byId('x')?.types).toEqual(['Chosen', 'Holder', 'Marked']);
+    expect(byId('x')?.facts).toEqual([{ property: 'p', object: 'bob' }]);
+    expect(byId('x')?.inferredFacts).toEqual([{ property: 'p', object: 'bob' }]);
+    expect(byId('y')?.types).toEqual(['Chosen', 'Holder', 'Marked']);
+    expect(byId('y')?.inferredTypes).toEqual(['Chosen', 'Holder', 'Marked']);
+    expect(byId('z')?.types).toEqual(['Chosen', 'Holder', 'Marked']);
+    expect(byId('z')?.facts).toEqual([
+      { property: 'p', object: 'bob' },
+      { property: 'p', object: 'eve' },
+    ]);
+    expect(byId('z')?.inferredFacts).toEqual([{ property: 'p', object: 'bob' }]);
+    expect(byId('bob')?.types).toEqual(['Marked', 'Other']);
+    expect(byId('eve')?.types).toEqual(['Marked']);
+    expect(byId('w')?.types).toEqual(['Found', 'Other']);
+    expect(byId('w')?.inferredTypes).toEqual(['Found', 'Other']);
+  });
+
+  it('types members through someValuesFrom and allValuesFrom and renders definitions', () => {
+    const reasoning = reasonOntology({
+      id: 'quantified',
+      classes: [
+        { id: 'A' },
+        { id: 'B' },
+        { id: 'Connected' },
+        { id: 'Guarded', equivalentClass: ['Rall'] },
+        { id: 'Nested', equivalentClass: ['Rnest'] },
+        { id: 'Open', equivalentClass: ['Rtop'] },
+        { id: 'Parent', equivalentClass: ['Rsome'] },
+        { id: 'Person' },
+        { id: 'Safe', subClassOf: ['Rall'] },
+        { id: 'Target' },
+      ],
+      expressions: [{ id: 'E', kind: 'union', of: ['A', 'B'] }],
+      properties: [
+        { id: 'hasChild', kind: 'object', domain: 'Parent', range: 'Person' },
+        { id: 'label', kind: 'datatype', domain: 'Person', range: 'xsd:string' },
+        { id: 'lonely', kind: 'object', domain: 'Person', range: 'Person' },
+        { id: 'related', kind: 'object', domain: 'Person', range: 'Person' },
+      ],
+      individuals: [
+        { id: 'ann', types: ['Person'], facts: [{ property: 'related', object: 'bob' }] },
+        { id: 'bob', types: ['Target'] },
+        { id: 'cat', types: ['Safe'], facts: [{ property: 'hasChild', object: 'kid' }] },
+        { id: 'kid' },
+        { id: 'open', types: ['Open'], facts: [{ property: 'hasChild', object: 'kid' }] },
+        { id: 'quietG', types: ['Guarded'] },
+        { id: 'some', facts: [{ property: 'related', object: 'to' }] },
+        { id: 'to' },
+      ],
+      restrictions: [
+        { id: 'Rall', kind: 'allValuesFrom', onProperty: 'hasChild', onClass: 'Target' },
+        { id: 'Rlonely', kind: 'allValuesFrom', onProperty: 'lonely', onClass: 'Target' },
+        { id: 'Rnest', kind: 'someValuesFrom', onProperty: 'related', onClass: 'E' },
+        { id: 'Rsome', kind: 'someValuesFrom', onProperty: 'hasChild', onClass: 'Person' },
+        { id: 'Rtop', kind: 'allValuesFrom', onProperty: 'hasChild', onClass: TOP },
+        {
+          id: 'Rthing',
+          kind: 'someValuesFrom',
+          onProperty: 'related',
+          onClass: TOP,
+          subClassOf: ['Connected'],
+        },
+      ],
+    });
+    expect(reasoning.restrictionCount).toBe(6);
+    const byId = (id: string) => reasoning.individuals.find((entry) => entry.id === id);
+    expect(reasoning.classes.find((entry) => entry.id === 'Parent')?.definitions).toEqual([
+      '∃hasChild.Person',
+    ]);
+    expect(reasoning.classes.find((entry) => entry.id === 'Guarded')?.definitions).toEqual([
+      '∀hasChild.Target',
+    ]);
+    expect(reasoning.classes.find((entry) => entry.id === 'Nested')?.definitions).toEqual([
+      '∃related.(A ⊔ B)',
+    ]);
+    expect(byId('kid')?.types).toEqual(['Person', 'Target']);
+    expect(byId('kid')?.types).not.toContain(TOP);
+    expect(byId('cat')?.types).toEqual(['Guarded', 'Parent', 'Safe']);
+    expect(byId('cat')?.inferredTypes).toEqual(['Guarded', 'Parent']);
+    expect(byId('ann')?.types).toEqual(['Connected', 'Person']);
+    expect(byId('ann')?.inferredTypes).toEqual(['Connected']);
+    expect(byId('to')?.types).toEqual(['Person']);
+    expect(byId('some')?.types).toEqual(['Connected', 'Person']);
+    expect(byId('quietG')?.types).toEqual(['Guarded']);
+    expect(byId('quietG')?.inferredTypes).toEqual([]);
+  });
+
+  it('closes a restriction cycle in a definition and refuses malformed restrictions', () => {
+    const reasoning = reasonOntology({
+      id: 'loop',
+      classes: [{ id: 'Loop', equivalentClass: ['R1'] }],
+      properties: [{ id: 'p', kind: 'object', domain: 'Loop', range: 'Loop' }],
+      individuals: [{ id: 'a' }],
+      restrictions: [
+        { id: 'R1', kind: 'someValuesFrom', onProperty: 'p', onClass: 'R2' },
+        { id: 'R2', kind: 'someValuesFrom', onProperty: 'p', onClass: 'R1' },
+      ],
+    });
+    expect(reasoning.classes[0]?.definitions).toEqual(['∃p.∃p.R1']);
+
+    const base = {
+      id: 'x',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+        { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+      ],
+      individuals: [{ id: 'a' }],
+    };
+    const withRestrictions = (extra: Record<string, unknown>, restrictions: unknown) => () =>
+      reasonOntology({ ...base, ...extra, restrictions });
+    expect(withRestrictions({}, 'no')).toThrow('reasonOntology needs restrictions as an array');
+    expect(withRestrictions({}, [null])).toThrow(
+      'reasonOntology needs every restriction to carry a non-blank id',
+    );
+    expect(
+      withRestrictions({}, [
+        { id: 'R', kind: 'hasValue', onProperty: 'p', value: 'a' },
+        { id: 'R', kind: 'hasValue', onProperty: 'p', value: 'a' },
+      ]),
+    ).toThrow('reasonOntology received duplicate restriction id "R"');
+    expect(
+      withRestrictions({ expressions: [{ id: 'E', kind: 'complement', of: ['A'] }] }, [
+        { id: 'E', kind: 'hasValue', onProperty: 'p', value: 'a' },
+      ]),
+    ).toThrow('reasonOntology received a restriction id "E" that is also a class expression id');
+    expect(
+      withRestrictions({}, [{ id: 'A', kind: 'hasValue', onProperty: 'p', value: 'a' }]),
+    ).toThrow('reasonOntology received a restriction id "A" that is also a class id');
+    expect(withRestrictions({}, [{ id: 'R', kind: 'maxCardinality', onProperty: 'p' }])).toThrow(
+      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom or allValuesFrom',
+    );
+    expect(withRestrictions({}, [{ id: 'R', kind: 'hasValue', value: 'a' }])).toThrow(
+      'reasonOntology needs every restriction to carry a non-blank onProperty',
+    );
+    expect(
+      withRestrictions({}, [{ id: 'R', kind: 'hasValue', onProperty: 'd', value: 'a' }]),
+    ).toThrow('reasonOntology needs the restriction on "d" to name a declared object property');
+    expect(withRestrictions({}, [{ id: 'R', kind: 'hasValue', onProperty: 'p' }])).toThrow(
+      'reasonOntology needs a hasValue restriction to carry a non-blank value',
+    );
+    expect(withRestrictions({}, [{ id: 'R', kind: 'someValuesFrom', onProperty: 'p' }])).toThrow(
+      'reasonOntology needs a someValuesFrom or allValuesFrom restriction to carry a non-blank onClass',
+    );
+    expect(
+      withRestrictions({}, [{ id: 'R', kind: 'hasValue', onProperty: 'p', value: 'missing' }]),
+    ).toThrow(
+      'reasonOntology needs the hasValue restriction to name a declared individual, not "missing"',
+    );
+  });
+});
+
+describe('property restriction wiring', () => {
+  it('wires restriction parents and equivalents through the closure and referenced classes', () => {
+    const reasoning = reasonOntology({
+      id: 'wired',
+      classes: [{ id: 'A' }, { id: 'Subject', subClassOf: ['R1'] }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+      individuals: [
+        {
+          id: 'a',
+          types: ['Subject'],
+          facts: [{ property: 'p', object: 'a' }],
+          differentFrom: ['a', 'a'],
+        },
+      ],
+      restrictions: [
+        {
+          id: 'R1',
+          kind: 'someValuesFrom',
+          onProperty: 'p',
+          onClass: 'A',
+          equivalentClass: ['A', 'Phantom', 'R2'],
+          subClassOf: ['R2', 'Ghost'],
+        },
+        { id: 'R2', kind: 'hasValue', onProperty: 'p', value: 'a' },
+      ],
+    });
+    expect(reasoning.restrictionCount).toBe(2);
+    expect(reasoning.undeclared).toEqual(['Ghost', 'Phantom']);
+    expect(reasoning.classes.find((entry) => entry.id === 'A')?.definitions).toEqual(['∃p.A']);
+    expect(reasoning.individuals[0]?.types).toEqual(['A', 'Ghost', 'Phantom', 'Subject']);
+    expect(reasoning.individuals[0]?.inferredTypes).toEqual(['A', 'Ghost', 'Phantom']);
+    expect(reasoning.equalityClashes).toEqual([{ individuals: ['a', 'a'] }]);
   });
 });

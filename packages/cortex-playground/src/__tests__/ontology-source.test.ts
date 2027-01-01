@@ -1464,3 +1464,203 @@ _:dup2 a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:ass
     ]);
   });
 });
+
+describe('readOntologySource property restrictions', () => {
+  const RESTRICTIONS = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:Child a owl:Class ; rdfs:subClassOf ex:Person .
+ex:hasChild a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:hasValue a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:Parent a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:hasChild ; owl:someValuesFrom ex:Person ] .
+ex:Safe a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:hasChild ; owl:allValuesFrom ex:Child ] .
+ex:Fixed a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:hasValue ; owl:hasValue ex:ann ] .
+ex:ann a ex:Person, ex:Safe ; ex:hasChild ex:bob .
+ex:bob a ex:Child .
+ex:carol a ex:Fixed .
+`;
+
+  it('imports hasValue, someValuesFrom and allValuesFrom restrictions and reasons over them', async () => {
+    const reading = await readOntologySource('restrictions.ttl', encoder.encode(RESTRICTIONS));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(29);
+    expect(reading.ignored).toBe(0);
+    expect(reading.restrictions).toBe(3);
+    expect(reading.document.restrictions).toEqual([
+      {
+        id: 'expr:allValuesFrom(http://example.org/hasChild, http://example.org/Child)',
+        kind: 'allValuesFrom',
+        onProperty: 'http://example.org/hasChild',
+        onClass: 'http://example.org/Child',
+      },
+      {
+        id: 'expr:hasValue(http://example.org/hasValue, http://example.org/ann)',
+        kind: 'hasValue',
+        onProperty: 'http://example.org/hasValue',
+        value: 'http://example.org/ann',
+      },
+      {
+        id: 'expr:someValuesFrom(http://example.org/hasChild, http://example.org/Person)',
+        kind: 'someValuesFrom',
+        onProperty: 'http://example.org/hasChild',
+        onClass: 'http://example.org/Person',
+        equivalentClass: ['http://example.org/Parent'],
+      },
+    ]);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/Child', subClassOf: ['http://example.org/Person'] },
+      {
+        id: 'http://example.org/Fixed',
+        subClassOf: ['expr:hasValue(http://example.org/hasValue, http://example.org/ann)'],
+      },
+      { id: 'http://example.org/Parent' },
+      { id: 'http://example.org/Person' },
+      {
+        id: 'http://example.org/Safe',
+        subClassOf: ['expr:allValuesFrom(http://example.org/hasChild, http://example.org/Child)'],
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.restrictionCount).toBe(3);
+    expect(
+      reasoning.classes.find((entry) => entry.id === 'http://example.org/Parent')?.definitions,
+    ).toEqual(['∃http://example.org/hasChild.http://example.org/Person']);
+    const byId = (id: string) =>
+      reasoning.individuals.find((entry) => entry.id === `http://example.org/${id}`);
+    expect(byId('ann')?.types).toEqual([
+      'http://example.org/Parent',
+      'http://example.org/Person',
+      'http://example.org/Safe',
+    ]);
+    expect(byId('bob')?.types).toEqual(['http://example.org/Child', 'http://example.org/Person']);
+    expect(byId('carol')?.types).toEqual(['http://example.org/Fixed', 'http://example.org/Person']);
+    expect(byId('carol')?.facts).toEqual([
+      { property: 'http://example.org/hasValue', object: 'http://example.org/ann' },
+    ]);
+    expect(byId('carol')?.inferredFacts).toEqual([
+      { property: 'http://example.org/hasValue', object: 'http://example.org/ann' },
+    ]);
+  });
+
+  it('nests restrictions and leaves malformed restriction nodes in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:A a owl:Class .
+ex:C a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:loose a owl:ObjectProperty ; rdfs:domain ex:A .
+ex:label a owl:DatatypeProperty ; rdfs:domain ex:A ; rdfs:range xsd:string .
+ex:both a owl:ObjectProperty, owl:DatatypeProperty ; rdfs:domain ex:A, ex:C ; rdfs:range ex:A .
+ex:ann a ex:A .
+ex:Good a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty ex:p ; owl:allValuesFrom ex:C ] ] .
+ex:Nest a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:A [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:ann ] ) ] .
+_:noProp a owl:Restriction ; owl:someValuesFrom ex:C .
+_:multiProp a owl:Restriction ; owl:onProperty ex:p, ex:loose ; owl:someValuesFrom ex:C .
+_:loose a owl:Restriction ; owl:onProperty ex:loose ; owl:someValuesFrom ex:C .
+_:datatype a owl:Restriction ; owl:onProperty ex:label ; owl:someValuesFrom ex:C .
+_:multiFill a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ; owl:allValuesFrom ex:A .
+_:litFill a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom "text" .
+_:litValue a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue "ann" .
+_:classValue a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:A .
+_:badBlank a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom _:plain .
+_:plain a owl:Class .
+_:loop a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom _:loop .
+ex:oops a "text" .
+`;
+    const reading = await readOntologySource('nested-restrictions.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.restrictions).toBe(3);
+    expect(reading.droppedProperties).toBe(2);
+    expect(reading.ignored).toBe(34);
+    expect(reading.document.restrictions).toEqual([
+      {
+        id: 'expr:allValuesFrom(http://example.org/p, http://example.org/C)',
+        kind: 'allValuesFrom',
+        onProperty: 'http://example.org/p',
+        onClass: 'http://example.org/C',
+      },
+      {
+        id: 'expr:hasValue(http://example.org/p, http://example.org/ann)',
+        kind: 'hasValue',
+        onProperty: 'http://example.org/p',
+        value: 'http://example.org/ann',
+      },
+      {
+        id: 'expr:someValuesFrom(http://example.org/p, expr:allValuesFrom(http://example.org/p, http://example.org/C))',
+        kind: 'someValuesFrom',
+        onProperty: 'http://example.org/p',
+        onClass: 'expr:allValuesFrom(http://example.org/p, http://example.org/C)',
+      },
+    ]);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/C' },
+      {
+        id: 'http://example.org/Good',
+        subClassOf: [
+          'expr:someValuesFrom(http://example.org/p, expr:allValuesFrom(http://example.org/p, http://example.org/C))',
+        ],
+      },
+      { id: 'http://example.org/Nest' },
+    ]);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:intersection(expr:hasValue(http://example.org/p, http://example.org/ann), http://example.org/A)',
+        kind: 'intersection',
+        of: ['expr:hasValue(http://example.org/p, http://example.org/ann)', 'http://example.org/A'],
+        equivalentClass: ['http://example.org/Nest'],
+      },
+    ]);
+    expect(reading.document.individuals).toEqual([
+      { id: 'http://example.org/ann', types: ['http://example.org/A'] },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.restrictionCount).toBe(3);
+    expect(reasoning.expressionCount).toBe(1);
+  });
+  it('reads a shared restriction node once and keeps its own axiom, class type and label', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:C a owl:Class .
+ex:Super a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:Sub a owl:Class ; rdfs:subClassOf _:shared .
+ex:Dup a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:A _:shared _:shared ) ] .
+_:shared a owl:Restriction, owl:Class ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ; rdfs:subClassOf ex:Super ; rdfs:label "shared" .
+`;
+    const reading = await readOntologySource('shared-restriction.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.restrictions).toBe(1);
+    expect(reading.expressions).toBe(1);
+    expect(reading.document.restrictions).toEqual([
+      {
+        id: 'expr:someValuesFrom(http://example.org/p, http://example.org/C)',
+        kind: 'someValuesFrom',
+        onProperty: 'http://example.org/p',
+        onClass: 'http://example.org/C',
+        subClassOf: ['http://example.org/Super'],
+      },
+    ]);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:intersection(expr:someValuesFrom(http://example.org/p, http://example.org/C), expr:someValuesFrom(http://example.org/p, http://example.org/C), http://example.org/A)',
+        kind: 'intersection',
+        of: [
+          'expr:someValuesFrom(http://example.org/p, http://example.org/C)',
+          'expr:someValuesFrom(http://example.org/p, http://example.org/C)',
+          'http://example.org/A',
+        ],
+        equivalentClass: ['http://example.org/Dup'],
+      },
+    ]);
+    expect(reading.ignored).toBe(1);
+  });
+});

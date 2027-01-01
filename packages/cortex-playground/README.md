@@ -639,7 +639,29 @@ property or whose ends name no declared individuals, and a non-array `negativeAs
 entry without non-blank ids are each a named error. The literal-valued denial (`prp-npa2`,
 `owl:targetValue`) is not read, because literal facts are not part of the document.
 
-`reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
+An optional `restrictions` array adds property restrictions (`owl:Restriction`): each entry is
+`{ id, kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom', onProperty, value?, onClass?,
+subClassOf?, equivalentClass? }`. `onProperty` must name a declared object property; `hasValue`
+takes a declared individual in `value`, and the other two take a class term in `onClass` (a named
+class, an expression id or another restriction id). A restriction id is a class term like an
+expression id — a class `subClassOf` it inherits it, it takes part in the subsumption closure and
+renders in `definitions` as `∃p.C`, `∀p.C` or `∃p.{a}` — and is counted in `restrictionCount`. The
+rules are OWL 2 RL Table 6: `cls-hv1` gives every member of a `hasValue` restriction the fact
+`(u, p, a)`, `cls-hv2` types an individual that has that fact with the restriction,
+`cls-svf1` types `u` with a `someValuesFrom` restriction when one of its `p` values belongs to the
+filler class, `cls-svf2` does the same for `owl:someValuesFrom owl:Thing` (every declared
+individual belongs to the top class without it being added to the reported `types`), and `cls-avf`
+types every `p` value of a member of an `allValuesFrom` restriction with the filler (an
+`allValuesFrom owl:Thing` restriction adds nothing). Types and facts close together to a fixpoint,
+so a restriction-derived type can produce a `hasValue` fact and a derived fact can satisfy another
+restriction; the derived types and facts appear in `types`, `inferredTypes`, `facts` and
+`inferredFacts` and feed the equality and contradiction checks. Cardinality restrictions and
+`owl:oneOf` are not read in this document shape. A restriction whose `onProperty` names no declared
+object property, a `hasValue` restriction whose `value` names no declared individual, a malformed
+entry or a restriction id that is also a class or expression id is a named error.
+
+`reasoningComponent` is the closed summary (ontology id, class, expression, restriction,
+individual, property,
 link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash,
 property-violation and negative-assertion metrics, a `cyclic` or `closed` badge and a `contradicted`
 or `consistent` badge — an individual disjointness, an equality clash, a disjoint-property clash or
@@ -703,7 +725,16 @@ a datatype property, a dropped property or a non-property stays in `ignored`. An
 `owl:targetIndividual` name two non-entity resources and one surviving object property becomes a
 `negativeAssertions` entry, declares both individuals and counts its four structural triples as
 read; a node with `owl:targetValue` (the literal `prp-npa2`), a missing component, an entity end or a
-non-object property stays in `ignored`. An
+non-object property stays in `ignored`. A blank node carrying `owl:onProperty` beside one
+`owl:hasValue`, `owl:someValuesFrom` or `owl:allValuesFrom` is read as an `owl:Restriction` over a
+surviving object property: its structural id is `expr:hasValue(p, a)`, `expr:someValuesFrom(p, C)`
+or `expr:allValuesFrom(p, C)`, fillers may be named classes or nested expressions/restrictions, a
+`hasValue` value must be a named resource that is not a class or property the upload declares, and
+a resolved restriction's `rdf:type`, `owl:onProperty` and filler triples count as read. A node
+with no `owl:onProperty`, more than one property or filler, a literal filler or value, a datatype
+or dropped property, a class value for `hasValue`, a filler blank node that is not an expression or
+restriction, or a blank-node cycle stays out of the document and its triples stay in `ignored`; a
+`hasValue` individual is declared like any asserted individual. An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`
@@ -721,9 +752,9 @@ expression `owl:equivalentClass` a named class writes the class's id into the ex
 `equivalentClass`, and an expression `rdfs:subClassOf` a named class writes the class into the
 expression's `subClassOf`; the triples that built a resolved expression (its type, its operator and
 its list links) count as read. A looping or dangling list, an operand that is a blank node which is
-not an expression (such as a restriction), and a complement of a literal stay out of the document and
+not an expression, and a complement of a literal stay out of the document and
 their triples stay in `ignored`. The answer page prints an `Imported ontology` panel (format,
-triples, ignored, dropped properties, expressions, individuals) before the reasoning summary:
+triples, ignored, dropped properties, expressions, restrictions, individuals) before the reasoning summary:
 `ignored` counts every triple outside that subset (labels, literal-valued assertions, blank-node
 restrictions, unresolved expressions and chains, `owl:AllDisjointProperties` lists) and
 `droppedProperties` counts properties that do not end with exactly one domain and one range. A JSON document and an ontology

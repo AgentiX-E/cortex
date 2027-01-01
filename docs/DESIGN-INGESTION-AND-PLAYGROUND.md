@@ -4788,3 +4788,68 @@ orphan, and no paid run was dispatched; round cost ¥0.
   `format` passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs
   MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0,
   cumulative confirmed spend ¥1,100.323819.
+
+## 55. Status after round 250
+
+- **Document shape.** A document may carry `restrictions: [{ id, kind: 'hasValue' | 'someValuesFrom' |
+  'allValuesFrom', onProperty, value?, onClass?, subClassOf?, equivalentClass? }]` (absent when empty).
+  `hasValue` names a declared individual in `value`; `someValuesFrom` and `allValuesFrom` name a
+  non-blank class operand in `onClass` (a named class, a class expression or another restriction);
+  `onProperty` must be a declared object property and `id` must not repeat a class or an expression
+  id. Malformed entries and out-of-range ends are named errors. A restriction id is an anonymous
+  class term: it joins `sup`, `nodeOf`, `referenced`, the definition renderer and the `disjointWith`
+  refusal alongside the expressions, so a class may list it in `subClassOf`/`equivalentClass` and a
+  filler may itself be a restriction. The reading gains `restrictionCount`, always present.
+- **Rules.** W3C OWL 2 Profiles §4.3 Table 6 "The Semantics of Classes": `cls-hv1`
+  (`(u, rdf:type, R)` with `R = hasValue(p, a)` entails `(u, p, a)`), `cls-hv2` (a stated
+  `(u, p, a)` gives `u` the type `R`), `cls-svf1` (a `someValuesFrom(p, C)` holder with a `p` value
+  typed `C`), `cls-svf2` (`someValuesFrom(p, owl:Thing)` holds for any `p` value), and `cls-avf` (a
+  holder of `allValuesFrom(p, C)` gives each `p` value the type `C`). `owl:Thing` is an implicit
+  top class: it is never written into `types` and `allValuesFrom(p, owl:Thing)` adds nothing. Type
+  closure (`closeTypes`) runs to a fixpoint over the fact store (asserted types plus `sup`, domain
+  and range, then the four type rules), and the outer `rulesGrowth` loop re-runs the fact closure
+  whenever `cls-hv1` adds a fact, so derived facts feed super-properties, chains, inverses,
+  characteristics, equivalent properties and every consistency check, and derived types feed
+  disjointness, equalities, keys, negative assertions and asymmetries. `cls-maxc1`/`cls-maxc2`,
+  `cls-maxqc1..4` and `cls-oo` are not read.
+- **Import.** A blank node carrying `owl:onProperty` and exactly one of `owl:hasValue`,
+  `owl:someValuesFrom` or `owl:allValuesFrom` becomes a restriction with the structural id
+  `expr:hasValue(p, a)` / `expr:someValuesFrom(p, C)` / `expr:allValuesFrom(p, C)`; fillers may be
+  named class IRIs or nested expression/restriction blank nodes. `onProperty` must be a declared
+  object property with a single domain and a single range, decided by a syntax pre-scan before any
+  expression is built (`usableRestrictionProperties`); a `hasValue` filler must be a named IRI that
+  is neither a declared class nor a declared property, and it is declared as an individual. The
+  structural triples (`rdf:type` `owl:Restriction` or `owl:Class`, `owl:onProperty`, the filler
+  predicate) count as read; a missing or doubled property, a doubled or literal filler, a datatype
+  or dropped property, a class-valued `hasValue`, a non-expression blank filler and a self-loop
+  stay in `ignored`. The document gains `restrictions` and the summary gains a `restrictions`
+  count; `isEntity` recognises restriction ids.
+- **View.** The reasoning summary gains a `restrictions` metric after `expressions`, the ontology
+  source panel gains the same metric in the same position, and class definitions render `∃p.C`,
+  `∀p.C` and `∃p.{a}` through the existing escaped `pg-definition` renderer. A document without
+  restrictions prints none of these nodes.
+- **Tests.** `reasoning.test.ts` 74→78 (hasValue deriving a fact, a type and the `cls-hv2` direction,
+  some/all with `owl:Thing`, nested fillers and the cyclic definition `∃p.∃p.R1`, quiet properties
+  adding no fact, ten named refusals, restriction wiring into classes, equivalence, subsumption,
+  duplicates and `undeclared` ends), `ontology-source.test.ts` 31→34 (Turtle with three
+  restrictions, a nested/malformed fixture with self-loop and literal filler leaving `ignored` = 34,
+  a shared `owl:Restriction, owl:Class` node), `reasoning-view.test.ts` 20→21 (both metrics and
+  escaped definitions), `qa-reasoning-routes.test.ts` 24→25 (uploaded Turtle with two restrictions
+  and an inferred fact). The package is 1,093 tests in 86 files (+9); the whole tree is 13,196
+  tests in 720 files. `reasoning.ts`, `ontology-source.ts` and `reasoning-view.ts` are
+  100/100/100/100 on the package run (`portal.ts` 99.03 / 98.63 / 98.44 / 99.05).
+- **Gates.** Export census: 3,925 exports / 2,355 with a caller / 1,570 orphans in 36 groups
+  (`playground-surface` stays at 215), baseline rationale gains the round-250 sentence. Release
+  candidate re-emitted after prettier and build and matching: 8 packages, 31 gates, publishable;
+  `cortex-playground` 240 files / 3,264,405 B / `3606711277b2f5d8…`; `cortex-io` and `cortex-core`
+  unchanged. The portable root entry is 914,893 B inside the 919 KiB budget (941,056 B), so no
+  budget change. Full `pnpm check` exit 0 in 13m36s on the first run. Readings: `coverage:gate` 536
+  files × 4 dimensions, 31 exempt, 0 ratcheted (playground 77 files stat 99.81 / branch 99.5 /
+  func 99.61 / line 99.87); tools pytest 4,948 passed / 54 skipped / 331 subtests in 499.28s;
+  `guard:entry` all entries hold; `guard:bundle` every package `+0`; `guard:install` 8 packages,
+  1,725 files, 6,952 KiB (playground 240 / 731 KiB, io 360 / 956 KiB); `manual:check` 12 pages /
+  114 examples / 97/97 contract options / 24 specifiers; `corpus:census` read 291.04 / assemble
+  1924.14 / stored 2069.47 ms / ratio 0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 416
+  documents; `format` passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR`
+  89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost
+  ¥0, cumulative confirmed spend ¥1,100.323819.

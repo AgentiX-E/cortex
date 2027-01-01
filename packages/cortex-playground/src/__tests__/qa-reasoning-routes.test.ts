@@ -848,4 +848,34 @@ _:m a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:ann ; owl:assertio
     );
     expect(html).not.toContain('<script');
   });
+  it('imports property restrictions and prints their definitions and derived facts', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:hasChild a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:Parent a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:hasChild ; owl:someValuesFrom ex:Person ] .
+ex:Fixed a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:hasChild ; owl:hasValue ex:bob ] .
+ex:ann a ex:Person ; ex:hasChild ex:bob .
+ex:bob a ex:Person .
+ex:carol a ex:Fixed .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'restrictions.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">restrictions</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-definition">∃http://example.org/hasChild.http://example.org/Person</span>',
+    );
+    expect(html).toContain(
+      '<span class="pg-inferred-facts">⊨ http://example.org/hasChild → http://example.org/bob</span>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

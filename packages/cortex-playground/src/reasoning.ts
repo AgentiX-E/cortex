@@ -14,7 +14,7 @@
  *
  * ## The OWL axioms read on top of the tree
  *
- * Five OWL 2 constructs make the answer richer without making the module a full DL reasoner:
+ * Six OWL 2 constructs make the answer richer without making the module a full DL reasoner:
  *
  * 1. `equivalentClass` between named classes merges them into one class for every calculation —
  *    they share ancestors, inherited properties and disjointness — while `equivalents` names the
@@ -42,6 +42,12 @@
  *    is unsatisfiable. A complement whose operand is another expression derives no named
  *    disjoint pair and is carried only for the `definitions` text; the reading never claims an
  *    inference it did not make.
+ *
+ * 6. Named `hasValue`, `someValuesFrom` and `allValuesFrom` restrictions (`restrictions`) are
+ *    anonymous classes over a declared object property; the rules of OWL 2 RL Table 6 derive types
+ *    from facts (`cls-hv2`, `cls-svf1`, `cls-svf2`, `cls-avf`) and facts from types (`cls-hv1`),
+ *    closed together with the fact store. Their ids are class terms like expression ids and render
+ *    as `∃p.C`, `∀p.C` and `∃p.{a}` in `definitions`.
  *
  * A class whose `equivalentClass` list names an expression carries the rendered expression in
  * `definitions` (`A ⊓ B`, `A ⊔ B`, `¬A`), so a reader sees why the inferred ancestors are there.
@@ -165,6 +171,36 @@
  * `prp-npa2` (the literal-valued denial `owl:targetValue`) is not read, because literal values are
  * not part of the document; the importer leaves such a node in `ignored`.
  *
+ * ## Property restrictions
+ *
+ * A document may carry `restrictions: [{ id, kind, onProperty, value | onClass, subClassOf,
+ * equivalentClass }]`, each one an anonymous class (`owl:Restriction`) naming a declared object
+ * property and one of three fillers read by OWL 2 Profiles §4.3 Table 6 ("The Semantics of
+ * Classes"):
+ *
+ * - `hasValue` names an individual: `cls-hv1` gives every member `(u, p, a)`, and `cls-hv2` types
+ *   every individual that already has `(u, p, a)` with the restriction.
+ * - `someValuesFrom` names a class term: `cls-svf1` types `u` with the restriction when `u` has a
+ *   `p` fact whose object belongs to the filler, and `cls-svf2` does the same for
+ *   `owl:someValuesFrom owl:Thing`, the implicit top class every declared individual belongs to
+ *   without it being added to the reported `types`.
+ * - `allValuesFrom` names a class term: `cls-avf` types every `p` value of a member with the
+ *   filler; an `allValuesFrom owl:Thing` restriction adds nothing, because every individual is
+ *   already in the top class.
+ *
+ * A restriction id is a class term like an expression id: it takes part in the subsumption closure
+ * (a class `subClassOf` a restriction inherits it, a restriction's own `subClassOf` and
+ * `equivalentClass` give the closure and the rendered definition `∃p.C`, `∀p.C`, `∃p.{a}`), it is
+ * reported in `restrictionCount` rather than `expressionCount`, and it is never a named class.
+ * Satisfaction depends on facts, so the type closure is recomputed from the fact store to a
+ * fixpoint together with the fact closure: a type gained by a restriction rule can produce a
+ * `cls-hv1` fact, and a fact gained anywhere can satisfy another restriction. Derived types and
+ * facts appear in `types`, `inferredTypes`, `facts` and `inferredFacts` like any other inference,
+ * and feed the contradictions, functional and key equalities and negative-assertion checks.
+ * Cardinality restrictions (`cls-maxc1`, `cls-maxc2`, `cls-maxqc1`–`cls-maxqc4`) and `owl:oneOf`
+ * (`cls-oo`) are not read in this document shape: they conclude a contradiction or an equality
+ * rather than a type or a fact, and are left to a later round.
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
@@ -175,8 +211,11 @@
  * one that names no declared object property, an individual id that is also a class or property id,
  * a type that names an expression, a fact whose property is not a declared object property, a fact
  * whose object is not a declared individual, a `sameAs` or `differentFrom` entry that names no
- * declared individual and a negative assertion whose property is not a declared object property or
- * whose ends name no declared individuals are each a named error. A type or an object that names a class the document
+ * declared individual, a negative assertion whose property is not a declared object property or
+ * whose ends name no declared individuals, a restriction whose `onProperty` names no declared
+ * object property, a `hasValue` restriction whose `value` names no declared individual and a
+ * restriction id that is also a class or class expression id are each a named error. A type or an
+ * object that names a class the document
  * does not declare stays legal: the model is open there, and the name is reported in `undeclared`
  * instead of being refused.
  *
@@ -216,6 +255,9 @@
  */
 
 import { codePointCompare } from '@agentix-e/cortex-core/ontology';
+
+/** The top class: every declared individual belongs to it without it being reported as a type. */
+const OWL_THING = 'http://www.w3.org/2002/07/owl#Thing';
 
 /** One class with its inferred ancestors, inherited properties and equivalent classes. */
 export type ReasoningClass = {
@@ -379,6 +421,8 @@ export type OntologyReasoning = {
   readonly links: number;
   /** How many named class expressions the document carries. */
   readonly expressionCount: number;
+  /** How many property restrictions the document carries. */
+  readonly restrictionCount: number;
   /** Every declared individual, sorted by code point. */
   readonly individuals: readonly ReasoningIndividual[];
   /** Individuals that carry both ends of a disjoint pair, sorted by individual then pair. */
@@ -420,12 +464,12 @@ type CheckedClass = {
   readonly hasKey: readonly string[];
 };
 
-function checkClass(raw: unknown, expressionIds: ReadonlySet<string>): CheckedClass {
+function checkClass(raw: unknown, anonymousIds: ReadonlySet<string>): CheckedClass {
   if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
     throw new Error('reasonOntology needs every class to carry a non-blank id');
   }
   const disjoint = checkIdList(raw['disjointWith'], 'disjointWith', 'class');
-  if (disjoint.some((id) => expressionIds.has(id))) {
+  if (disjoint.some((id) => anonymousIds.has(id))) {
     throw new Error('reasonOntology needs disjointWith to name classes, not class expressions');
   }
   const hasKey = [...checkIdList(raw['hasKey'], 'hasKey', 'property')].sort(codePointCompare);
@@ -580,7 +624,7 @@ function checkIndividualLinks(
 function checkIndividualTypes(
   value: unknown,
   individualId: string,
-  expressionIds: ReadonlySet<string>,
+  anonymousIds: ReadonlySet<string>,
 ): readonly string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => !isNonBlankString(item))) {
@@ -589,7 +633,7 @@ function checkIndividualTypes(
     );
   }
   const types = value as readonly string[];
-  if (types.some((type) => expressionIds.has(type))) {
+  if (types.some((type) => anonymousIds.has(type))) {
     throw new Error(
       `reasonOntology needs the types of individual "${individualId}" to name classes, not class expressions`,
     );
@@ -657,19 +701,77 @@ function checkExpression(raw: unknown): CheckedExpression {
   };
 }
 
+type RestrictionKind = 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+
+type CheckedRestriction = {
+  readonly id: string;
+  readonly kind: RestrictionKind;
+  readonly onProperty: string;
+  /** The individual id for hasValue, the class term for the other two kinds. */
+  readonly operand: string;
+  readonly parents: readonly string[];
+  readonly equivalents: readonly string[];
+};
+
+function checkRestriction(raw: unknown): CheckedRestriction {
+  if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
+    throw new Error('reasonOntology needs every restriction to carry a non-blank id');
+  }
+  const kind = raw['kind'];
+  if (kind !== 'hasValue' && kind !== 'someValuesFrom' && kind !== 'allValuesFrom') {
+    throw new Error(
+      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom or allValuesFrom',
+    );
+  }
+  const onProperty = raw['onProperty'];
+  if (!isNonBlankString(onProperty)) {
+    throw new Error('reasonOntology needs every restriction to carry a non-blank onProperty');
+  }
+  const operand = kind === 'hasValue' ? raw['value'] : raw['onClass'];
+  if (!isNonBlankString(operand)) {
+    throw new Error(
+      kind === 'hasValue'
+        ? 'reasonOntology needs a hasValue restriction to carry a non-blank value'
+        : 'reasonOntology needs a someValuesFrom or allValuesFrom restriction to carry a non-blank onClass',
+    );
+  }
+  return {
+    id: raw['id'],
+    kind,
+    onProperty,
+    operand,
+    parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
+    equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
+  };
+}
+
 /** Join sorted operands with one operator and wrap the result, for the `definitions` text. */
 function renderExpression(
   id: string,
   expressions: ReadonlyMap<string, CheckedExpression>,
+  restrictions: ReadonlyMap<string, CheckedRestriction>,
   seen: ReadonlySet<string>,
 ): string {
+  const restriction = restrictions.get(id);
+  if (restriction !== undefined) {
+    if (seen.has(id)) return id;
+    const next = new Set(seen);
+    next.add(id);
+    if (restriction.kind === 'hasValue') {
+      return `∃${restriction.onProperty}.{${restriction.operand}}`;
+    }
+    const filler = renderExpression(restriction.operand, expressions, restrictions, next);
+    return restriction.kind === 'someValuesFrom'
+      ? `∃${restriction.onProperty}.${filler}`
+      : `∀${restriction.onProperty}.${filler}`;
+  }
   const expression = expressions.get(id);
   if (expression === undefined || seen.has(id)) return id;
   const next = new Set(seen);
   next.add(id);
   const operands = [...expression.operands]
     .sort(codePointCompare)
-    .map((operand) => renderExpression(operand, expressions, next));
+    .map((operand) => renderExpression(operand, expressions, restrictions, next));
   if (expression.kind === 'intersection') return `(${operands.join(' ⊓ ')})`;
   if (expression.kind === 'union') return `(${operands.join(' ⊔ ')})`;
   return `¬${operands[0]}`;
@@ -765,15 +867,41 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       checkedExpressions.push(expression);
     }
   }
-  const expressionIds = new Set(expressionById.keys());
+  const checkedRestrictions: CheckedRestriction[] = [];
+  const restrictionById = new Map<string, CheckedRestriction>();
+  const rawRestrictions = document['restrictions'];
+  if (rawRestrictions !== undefined) {
+    if (!Array.isArray(rawRestrictions)) {
+      throw new Error('reasonOntology needs restrictions as an array');
+    }
+    for (const raw of rawRestrictions) {
+      const restriction = checkRestriction(raw);
+      if (restrictionById.has(restriction.id)) {
+        throw new Error(`reasonOntology received duplicate restriction id "${restriction.id}"`);
+      }
+      if (expressionById.has(restriction.id)) {
+        throw new Error(
+          `reasonOntology received a restriction id "${restriction.id}" that is also a class expression id`,
+        );
+      }
+      restrictionById.set(restriction.id, restriction);
+      checkedRestrictions.push(restriction);
+    }
+  }
+  const anonymousIds = new Set<string>([...expressionById.keys(), ...restrictionById.keys()]);
 
   const declared = new Set<string>();
   const checkedClasses: CheckedClass[] = [];
   for (const raw of rawClasses) {
-    const checked = checkClass(raw, expressionIds);
-    if (expressionIds.has(checked.id)) {
+    const checked = checkClass(raw, anonymousIds);
+    if (expressionById.has(checked.id)) {
       throw new Error(
         `reasonOntology received a class expression id "${checked.id}" that is also a class id`,
+      );
+    }
+    if (restrictionById.has(checked.id)) {
+      throw new Error(
+        `reasonOntology received a restriction id "${checked.id}" that is also a class id`,
       );
     }
     if (declared.has(checked.id)) {
@@ -851,7 +979,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       individualIds.add(individualId);
       checkedIndividuals.push({
         id: individualId,
-        types: checkIndividualTypes(raw['types'], individualId, expressionIds),
+        types: checkIndividualTypes(raw['types'], individualId, anonymousIds),
         facts: checkIndividualFacts(raw['facts'], individualId),
         sameAs: checkIndividualLinks(raw['sameAs'], 'sameAs', individualId),
         differentFrom: checkIndividualLinks(raw['differentFrom'], 'differentFrom', individualId),
@@ -924,31 +1052,55 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
 
+  for (const restriction of checkedRestrictions) {
+    if (checkedById.get(restriction.onProperty)?.kind !== 'object') {
+      throw new Error(
+        `reasonOntology needs the restriction on "${restriction.onProperty}" to name a declared object property`,
+      );
+    }
+    if (restriction.kind === 'hasValue' && !individualIds.has(restriction.operand)) {
+      throw new Error(
+        `reasonOntology needs the hasValue restriction to name a declared individual, not "${restriction.operand}"`,
+      );
+    }
+  }
+
   // Every named id the document mentions takes part in the equivalence partition and the term
-  // universe; expression ids live only in the expression node set.
+  // universe; expression and restriction ids live only in the anonymous term set.
   const namedIds = new Set<string>();
   for (const entry of checkedClasses) {
     namedIds.add(entry.id);
-    for (const parentId of entry.parents) if (!expressionIds.has(parentId)) namedIds.add(parentId);
+    for (const parentId of entry.parents) if (!anonymousIds.has(parentId)) namedIds.add(parentId);
     for (const equivalent of entry.equivalents) {
-      if (!expressionIds.has(equivalent)) namedIds.add(equivalent);
+      if (!anonymousIds.has(equivalent)) namedIds.add(equivalent);
     }
     for (const other of entry.disjoint) namedIds.add(other);
   }
   for (const expression of checkedExpressions) {
     for (const operand of expression.operands) {
-      if (!expressionIds.has(operand)) namedIds.add(operand);
+      if (!anonymousIds.has(operand)) namedIds.add(operand);
     }
     for (const parentId of expression.parents) {
-      if (!expressionIds.has(parentId)) namedIds.add(parentId);
+      if (!anonymousIds.has(parentId)) namedIds.add(parentId);
     }
     for (const equivalent of expression.equivalents) {
-      if (!expressionIds.has(equivalent)) namedIds.add(equivalent);
+      if (!anonymousIds.has(equivalent)) namedIds.add(equivalent);
+    }
+  }
+  for (const restriction of checkedRestrictions) {
+    if (restriction.kind !== 'hasValue' && !anonymousIds.has(restriction.operand)) {
+      namedIds.add(restriction.operand);
+    }
+    for (const parentId of restriction.parents) {
+      if (!anonymousIds.has(parentId)) namedIds.add(parentId);
+    }
+    for (const equivalent of restriction.equivalents) {
+      if (!anonymousIds.has(equivalent)) namedIds.add(equivalent);
     }
   }
   for (const property of checkedById.values()) {
-    if (!expressionIds.has(property.domain)) namedIds.add(property.domain);
-    if (property.kind === 'object' && !expressionIds.has(property.range)) {
+    if (!anonymousIds.has(property.domain)) namedIds.add(property.domain);
+    if (property.kind === 'object' && !anonymousIds.has(property.range)) {
       namedIds.add(property.range);
     }
   }
@@ -958,7 +1110,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
 
   // Equivalence groups: named class answers are computed on groups, never on a raw id.
   const { groupOf, members } = equivalenceGroups(checkedClasses, namedIds);
-  const nodeOf = (term: string): string => (expressionIds.has(term) ? term : groupOf(term));
+  const nodeOf = (term: string): string => (anonymousIds.has(term) ? term : groupOf(term));
 
   /**
    * The members of one group: every named id registered a group, so a group that came from the
@@ -977,6 +1129,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   };
   for (const named of namedIds) node(named);
   for (const expression of checkedExpressions) sup.set(expression.id, new Set([expression.id]));
+  for (const restriction of checkedRestrictions) {
+    sup.set(restriction.id, new Set([restriction.id]));
+  }
   const addEdge = (from: string, to: string): void => {
     const source = node(from);
     const target = node(to);
@@ -987,7 +1142,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   for (const entry of checkedClasses) {
     for (const parentId of entry.parents) addEdge(entry.id, parentId);
     for (const equivalent of entry.equivalents) {
-      if (!expressionIds.has(equivalent)) continue;
+      if (!anonymousIds.has(equivalent)) continue;
       addEdge(entry.id, equivalent);
       addEdge(equivalent, entry.id);
     }
@@ -1002,6 +1157,13 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     for (const equivalent of expression.equivalents) {
       addEdge(expression.id, equivalent);
       addEdge(equivalent, expression.id);
+    }
+  }
+  for (const restriction of checkedRestrictions) {
+    for (const parentId of restriction.parents) addEdge(restriction.id, parentId);
+    for (const equivalent of restriction.equivalents) {
+      addEdge(restriction.id, equivalent);
+      addEdge(equivalent, restriction.id);
     }
   }
 
@@ -1054,7 +1216,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   for (const entry of checkedClasses) {
     const group = groupOf(entry.id);
     for (const parentId of entry.parents) {
-      if (expressionIds.has(parentId)) continue;
+      if (anonymousIds.has(parentId)) continue;
       if (parentId === entry.id) selfParent.add(entry.id);
       const parentGroup = groupOf(parentId);
       if (parentGroup === group) continue;
@@ -1081,7 +1243,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     const own = new Set(membersOfGroup(group));
     const found = new Set<string>();
     for (const term of sup.get(group) as Set<string>) {
-      if (expressionIds.has(term)) continue;
+      if (anonymousIds.has(term)) continue;
       for (const member of membersOfGroup(term)) {
         if (!own.has(member)) found.add(member);
       }
@@ -1174,10 +1336,13 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   const definitionIdsOf = (entry: CheckedClass): Set<string> => {
     const found = new Set<string>();
     for (const equivalent of entry.equivalents) {
-      if (expressionIds.has(equivalent)) found.add(equivalent);
+      if (anonymousIds.has(equivalent)) found.add(equivalent);
     }
     for (const expression of checkedExpressions) {
       if (expression.equivalents.includes(entry.id)) found.add(expression.id);
+    }
+    for (const restriction of checkedRestrictions) {
+      if (restriction.equivalents.includes(entry.id)) found.add(restriction.id);
     }
     return found;
   };
@@ -1200,7 +1365,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       })
       .map((property) => property.id);
     const definitions = [...definitionIdsOf(entry)]
-      .map((expressionId) => renderExpression(expressionId, expressionById, new Set()))
+      .map((expressionId) =>
+        renderExpression(expressionId, expressionById, restrictionById, new Set()),
+      )
       .sort(codePointCompare);
     return Object.freeze({
       id: entry.id,
@@ -1223,28 +1390,43 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       if (!declared.has(ancestor)) referenced.add(ancestor);
     }
     for (const other of entry.disjoint) {
-      if (!declared.has(other) && !expressionIds.has(other)) referenced.add(other);
+      if (!declared.has(other) && !anonymousIds.has(other)) referenced.add(other);
     }
   }
   for (const expression of checkedExpressions) {
     for (const operand of expression.operands) {
-      if (!declared.has(operand) && !expressionIds.has(operand)) referenced.add(operand);
+      if (!declared.has(operand) && !anonymousIds.has(operand)) referenced.add(operand);
     }
     for (const target of expression.parents) {
-      if (!declared.has(target) && !expressionIds.has(target)) referenced.add(target);
+      if (!declared.has(target) && !anonymousIds.has(target)) referenced.add(target);
     }
     for (const target of expression.equivalents) {
-      if (!declared.has(target) && !expressionIds.has(target)) referenced.add(target);
+      if (!declared.has(target) && !anonymousIds.has(target)) referenced.add(target);
+    }
+  }
+  for (const restriction of checkedRestrictions) {
+    if (
+      restriction.kind !== 'hasValue' &&
+      !declared.has(restriction.operand) &&
+      !anonymousIds.has(restriction.operand)
+    ) {
+      referenced.add(restriction.operand);
+    }
+    for (const target of restriction.parents) {
+      if (!declared.has(target) && !anonymousIds.has(target)) referenced.add(target);
+    }
+    for (const target of restriction.equivalents) {
+      if (!declared.has(target) && !anonymousIds.has(target)) referenced.add(target);
     }
   }
   for (const property of properties) {
-    if (!declared.has(property.domain) && !expressionIds.has(property.domain)) {
+    if (!declared.has(property.domain) && !anonymousIds.has(property.domain)) {
       referenced.add(property.domain);
     }
     if (
       property.kind === 'object' &&
       !declared.has(property.range) &&
-      !expressionIds.has(property.range)
+      !anonymousIds.has(property.range)
     ) {
       referenced.add(property.range);
     }
@@ -1270,7 +1452,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   for (const expression of checkedExpressions) {
     if (expression.kind !== 'complement') continue;
     const negated = expression.operands[0];
-    if (negated === undefined || expressionIds.has(negated)) continue;
+    if (negated === undefined || anonymousIds.has(negated)) continue;
     for (const entry of sortedClasses) {
       const reachable = sup.get(groupOf(entry.id)) as Set<string>;
       if (reachable.has(expression.id)) addPair(entry.id, negated);
@@ -1356,16 +1538,6 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       assertedFacts.add(factKey(individual.id, fact.property, fact.object));
     }
   }
-  /** Every named class implied by one class term: its group members and every named ancestor. */
-  const impliedClasses = (term: string): Set<string> => {
-    const found = new Set<string>();
-    for (const reachable of sup.get(nodeOf(term)) as Set<string>) {
-      if (expressionIds.has(reachable)) continue;
-      for (const member of membersOfGroup(reachable)) found.add(member);
-    }
-    return found;
-  };
-
   const inferredEqualities: ReasoningInferredEquality[] = [];
   /** Merge two individuals one rule equates; record the pair only when a group actually changed. */
   const recordMerge = (
@@ -1435,106 +1607,188 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       }
       return frontier;
     };
-    let closureGrowth = true;
-    while (closureGrowth) {
-      closureGrowth = false;
-      for (const property of properties) {
-        const edges = factStore.get(property.id);
-        if (edges === undefined) continue;
-        for (const superId of property.superProperties) {
+    /**
+     * Close the class terms of every group root: the subsumption closure of every stated type,
+     * the domain and range of every fact (prp-dom, prp-rng) and the restriction rules cls-hv2,
+     * cls-svf1, cls-svf2 and cls-avf, run to a fixpoint because one rule's type satisfies the
+     * next. A term is a named group root, an expression id or a restriction id.
+     */
+    const closeTypes = (): Map<string, Set<string>> => {
+      const terms = new Map<string, Set<string>>();
+      for (const root of groupRoots) terms.set(root, new Set<string>());
+      const addTerm = (root: string, term: string): boolean => {
+        const holder = terms.get(root) as Set<string>;
+        let added = false;
+        for (const reachable of sup.get(nodeOf(term)) as Set<string>) {
+          if (holder.has(reachable)) continue;
+          holder.add(reachable);
+          added = true;
+        }
+        return added;
+      };
+      for (const individual of orderedIndividuals) {
+        const root = individualRoot(individual.id);
+        for (const type of individual.types) addTerm(root, type);
+      }
+      let typeGrowth = true;
+      while (typeGrowth) {
+        typeGrowth = false;
+        for (const property of properties) {
+          if (property.kind !== 'object') continue;
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const [subject, objects] of edges) {
+            if (addTerm(subject, property.domain)) typeGrowth = true;
+            for (const object of objects) {
+              if (addTerm(object, property.range)) typeGrowth = true;
+            }
+          }
+        }
+        for (const restriction of checkedRestrictions) {
+          const edges = factStore.get(restriction.onProperty);
+          if (restriction.kind === 'allValuesFrom') {
+            if (restriction.operand === OWL_THING || edges === undefined) continue;
+            for (const root of groupRoots) {
+              if (!(terms.get(root) as Set<string>).has(restriction.id)) continue;
+              for (const object of edges.get(root) ?? []) {
+                if (addTerm(object, restriction.operand)) typeGrowth = true;
+              }
+            }
+            continue;
+          }
+          if (edges === undefined) continue;
+          if (restriction.kind === 'hasValue') {
+            const target = individualRoot(restriction.operand);
+            for (const [subject, objects] of edges) {
+              if (objects.has(target) && addTerm(subject, restriction.id)) typeGrowth = true;
+            }
+            continue;
+          }
+          // someValuesFrom: cls-svf1 matches a value typed with the filler class, cls-svf2
+          // matches any value when the filler is owl:Thing.
+          const top = restriction.operand === OWL_THING;
+          const filler = nodeOf(restriction.operand);
           for (const [subject, objects] of edges) {
             for (const object of objects) {
-              if (addFact(superId, subject, object)) closureGrowth = true;
+              if (!top && !(terms.get(object) as Set<string>).has(filler)) continue;
+              if (addTerm(subject, restriction.id)) typeGrowth = true;
+              break;
             }
           }
         }
       }
-      for (const property of properties) {
-        if (property.chain === undefined) continue;
-        for (const root of groupRoots) {
-          for (const target of walkChain(property.chain, root)) {
-            if (addFact(property.id, root, target)) closureGrowth = true;
-          }
-        }
-      }
-      // prp-inv1/prp-inv2: every assertion of a property entails the reversed assertion of each
-      // inverse property; the link table is symmetric, so one pass over each direction closes both.
-      for (const property of properties) {
-        const inverses = inverseLinks.get(property.id);
-        if (inverses === undefined) continue;
-        const edges = factStore.get(property.id);
-        if (edges === undefined) continue;
-        for (const [subject, objects] of edges) {
-          for (const object of objects) {
-            for (const inverseId of inverses) {
-              if (addFact(inverseId, object, subject)) closureGrowth = true;
+      return terms;
+    };
+
+    let rulesGrowth = true;
+    /** Every class term each group root belongs to, rebuilt by `closeTypes` on each pass. */
+    let typeTerms = new Map<string, Set<string>>();
+    while (rulesGrowth) {
+      rulesGrowth = false;
+      let closureGrowth = true;
+      while (closureGrowth) {
+        closureGrowth = false;
+        for (const property of properties) {
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const superId of property.superProperties) {
+            for (const [subject, objects] of edges) {
+              for (const object of objects) {
+                if (addFact(superId, subject, object)) closureGrowth = true;
+              }
             }
           }
         }
-      }
-      // prp-eqp1/prp-eqp2: every assertion of a property entails the assertion of each equivalent
-      // property; the link table is symmetric, so one pass over each direction closes both.
-      for (const property of properties) {
-        const equivalents = equivalentPropertyLinks.get(property.id);
-        if (equivalents === undefined) continue;
-        const edges = factStore.get(property.id);
-        if (edges === undefined) continue;
-        for (const [subject, objects] of edges) {
-          for (const object of objects) {
-            for (const equivalentId of equivalents) {
-              if (addFact(equivalentId, subject, object)) closureGrowth = true;
+        for (const property of properties) {
+          if (property.chain === undefined) continue;
+          for (const root of groupRoots) {
+            for (const target of walkChain(property.chain, root)) {
+              if (addFact(property.id, root, target)) closureGrowth = true;
             }
           }
         }
-      }
-      // prp-symp: an assertion of a symmetric property entails the reversed assertion.
-      for (const property of properties) {
-        if (!property.symmetric) continue;
-        const edges = factStore.get(property.id);
-        if (edges === undefined) continue;
-        for (const [subject, objects] of [...edges]) {
-          for (const object of [...objects]) {
-            if (addFact(property.id, object, subject)) closureGrowth = true;
-          }
-        }
-      }
-      // prp-trp: two assertions of a transitive property chain their endpoints; the outer closure
-      // loop repeats until no new pair is added.
-      for (const property of properties) {
-        if (!property.transitive) continue;
-        const edges = factStore.get(property.id);
-        if (edges === undefined) continue;
-        for (const [subject, objects] of [...edges]) {
-          for (const middle of [...objects]) {
-            for (const target of edges.get(middle) ?? []) {
-              if (addFact(property.id, subject, target)) closureGrowth = true;
+        // prp-inv1/prp-inv2: every assertion of a property entails the reversed assertion of each
+        // inverse property; the link table is symmetric, so one pass over each direction closes both.
+        for (const property of properties) {
+          const inverses = inverseLinks.get(property.id);
+          if (inverses === undefined) continue;
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const [subject, objects] of edges) {
+            for (const object of objects) {
+              for (const inverseId of inverses) {
+                if (addFact(inverseId, object, subject)) closureGrowth = true;
+              }
             }
           }
         }
+        // prp-eqp1/prp-eqp2: every assertion of a property entails the assertion of each equivalent
+        // property; the link table is symmetric, so one pass over each direction closes both.
+        for (const property of properties) {
+          const equivalents = equivalentPropertyLinks.get(property.id);
+          if (equivalents === undefined) continue;
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const [subject, objects] of edges) {
+            for (const object of objects) {
+              for (const equivalentId of equivalents) {
+                if (addFact(equivalentId, subject, object)) closureGrowth = true;
+              }
+            }
+          }
+        }
+        // prp-symp: an assertion of a symmetric property entails the reversed assertion.
+        for (const property of properties) {
+          if (!property.symmetric) continue;
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const [subject, objects] of [...edges]) {
+            for (const object of [...objects]) {
+              if (addFact(property.id, object, subject)) closureGrowth = true;
+            }
+          }
+        }
+        // prp-trp: two assertions of a transitive property chain their endpoints; the outer closure
+        // loop repeats until no new pair is added.
+        for (const property of properties) {
+          if (!property.transitive) continue;
+          const edges = factStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const [subject, objects] of [...edges]) {
+            for (const middle of [...objects]) {
+              for (const target of edges.get(middle) ?? []) {
+                if (addFact(property.id, subject, target)) closureGrowth = true;
+              }
+            }
+          }
+        }
+        // cls-hv1: a member of a hasValue restriction has the asserted fact.
+        for (const restriction of checkedRestrictions) {
+          if (restriction.kind !== 'hasValue') continue;
+          const target = individualRoot(restriction.operand);
+          for (const root of groupRoots) {
+            if (!(typeTerms.get(root)?.has(restriction.id) ?? false)) continue;
+            if (addFact(restriction.onProperty, root, target)) closureGrowth = true;
+          }
+        }
       }
+      const nextTerms = closeTypes();
+      for (const [root, next] of nextTerms) {
+        if (next.size > (typeTerms.get(root)?.size ?? 0)) {
+          rulesGrowth = true;
+          break;
+        }
+      }
+      typeTerms = nextTerms;
     }
     typeClosures = new Map<string, Set<string>>();
-    for (const root of groupRoots) typeClosures.set(root, new Set());
-    for (const individual of orderedIndividuals) {
-      const holder = typeClosures.get(individualRoot(individual.id)) as Set<string>;
-      for (const type of individual.types) {
-        for (const implied of impliedClasses(type)) holder.add(implied);
+    for (const root of groupRoots) {
+      const names = new Set<string>();
+      for (const term of typeTerms.get(root) as Set<string>) {
+        if (anonymousIds.has(term)) continue;
+        for (const member of membersOfGroup(term)) names.add(member);
       }
-    }
-    for (const property of properties) {
-      if (property.kind !== 'object') continue;
-      const edges = factStore.get(property.id);
-      if (edges === undefined) continue;
-      const domainClasses = impliedClasses(property.domain);
-      const rangeClasses = impliedClasses(property.range);
-      for (const [subject, objects] of edges) {
-        const subjectTypes = typeClosures.get(subject) as Set<string>;
-        for (const classId of domainClasses) subjectTypes.add(classId);
-        for (const object of objects) {
-          const objectTypes = typeClosures.get(object) as Set<string>;
-          for (const classId of rangeClasses) objectTypes.add(classId);
-        }
-      }
+      typeClosures.set(root, names);
     }
     // prp-fp: a functional property gives one value per subject, so two values of one subject
     // are the same individual; the smallest root is kept and every other merges into it.
@@ -1823,6 +2077,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     contradictions: Object.freeze(contradictions),
     links,
     expressionCount: checkedExpressions.length,
+    restrictionCount: checkedRestrictions.length,
     individuals: Object.freeze(individuals),
     individualContradictions: Object.freeze(individualContradictions),
     equalityClashes: Object.freeze(equalityClashes),

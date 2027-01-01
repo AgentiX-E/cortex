@@ -164,6 +164,11 @@ const OWL_NEGATIVE_PROPERTY_ASSERTION = `${OWL_NAMESPACE}NegativePropertyAsserti
 const OWL_SOURCE_INDIVIDUAL = `${OWL_NAMESPACE}sourceIndividual`;
 const OWL_ASSERTION_PROPERTY = `${OWL_NAMESPACE}assertionProperty`;
 const OWL_TARGET_INDIVIDUAL = `${OWL_NAMESPACE}targetIndividual`;
+const OWL_RESTRICTION = `${OWL_NAMESPACE}Restriction`;
+const OWL_ON_PROPERTY = `${OWL_NAMESPACE}onProperty`;
+const OWL_HAS_VALUE = `${OWL_NAMESPACE}hasValue`;
+const OWL_SOME_VALUES_FROM = `${OWL_NAMESPACE}someValuesFrom`;
+const OWL_ALL_VALUES_FROM = `${OWL_NAMESPACE}allValuesFrom`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -217,6 +222,17 @@ type ImportedExpression = {
   readonly equivalentClass?: readonly string[];
 };
 
+/** One property restriction in the imported document (`owl:Restriction`). */
+type ImportedRestriction = {
+  readonly id: string;
+  readonly kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+  readonly onProperty: string;
+  readonly value?: string;
+  readonly onClass?: string;
+  readonly subClassOf?: readonly string[];
+  readonly equivalentClass?: readonly string[];
+};
+
 /** One individual in the imported document: its named types, object facts and equality links. */
 type ImportedIndividual = {
   readonly id: string;
@@ -231,6 +247,7 @@ type ImportedOntology = {
   readonly id: string;
   readonly classes: readonly ImportedClass[];
   readonly expressions?: readonly ImportedExpression[];
+  readonly restrictions?: readonly ImportedRestriction[];
   readonly properties: readonly ImportedProperty[];
   readonly individuals?: readonly ImportedIndividual[];
   readonly negativeAssertions?: readonly ImportedNegativeAssertion[];
@@ -243,6 +260,7 @@ export type OntologySourceSummary = {
   readonly ignored: number;
   readonly droppedProperties: number;
   readonly expressions: number;
+  readonly restrictions: number;
   readonly individuals: number;
 };
 
@@ -409,8 +427,56 @@ export async function readOntologySource(
       }
     }
   }
-  // Read the anonymous class expressions: a blank node carrying one operator predicate. Each is
-  // evaluated bottom-up so a nested operand has its structural id before its parent does.
+  // The properties a restriction may name: a declared object property with one domain and one
+  // range, the same survivor rule the document applies below. Restrictions are built with the
+  // class expressions, before the classification pass that computes `survivingProperties`, so the
+  // rule is evaluated here from the same syntactic shapes (first property declaration wins, a
+  // domain or range that is not one named IRI does not count).
+  const preliminaryKinds = new Map<string, string>();
+  const preliminaryDomains = new Map<string, Set<string>>();
+  const preliminaryRanges = new Map<string, Set<string>>();
+  const preliminaryClasses = new Set<string>();
+  for (const triple of triples) {
+    if (!isNamed(triple.subject)) continue;
+    if (triple.predicate === RDF_TYPE && triple.objectKind === 'iri') {
+      if (triple.object === OWL_CLASS || triple.object === RDFS_CLASS) {
+        preliminaryClasses.add(triple.subject);
+      } else if (triple.object === OWL_OBJECT_PROPERTY || triple.object === OWL_DATATYPE_PROPERTY) {
+        if (!preliminaryKinds.has(triple.subject)) {
+          preliminaryKinds.set(triple.subject, triple.object);
+        }
+      }
+    } else if (
+      triple.predicate === RDFS_SUBCLASS ||
+      triple.predicate === OWL_EQUIVALENT_CLASS ||
+      triple.predicate === OWL_DISJOINT_WITH
+    ) {
+      preliminaryClasses.add(triple.subject);
+    } else if (
+      (triple.predicate === RDFS_DOMAIN || triple.predicate === RDFS_RANGE) &&
+      triple.objectKind === 'iri' &&
+      isNamed(triple.object)
+    ) {
+      addTo(
+        triple.predicate === RDFS_DOMAIN ? preliminaryDomains : preliminaryRanges,
+        triple.subject,
+        triple.object,
+      );
+    }
+  }
+  const usableRestrictionProperties = new Set<string>();
+  for (const [id, kind] of preliminaryKinds) {
+    if (
+      kind === OWL_OBJECT_PROPERTY &&
+      preliminaryDomains.get(id)?.size === 1 &&
+      preliminaryRanges.get(id)?.size === 1
+    ) {
+      usableRestrictionProperties.add(id);
+    }
+  }
+  // Read the anonymous class expressions: a blank node carrying one operator predicate, or one
+  // carrying `owl:onProperty` beside a filler predicate (an `owl:Restriction`). Each is evaluated
+  // bottom-up so a nested operand has its structural id before its parent does.
   const expressionDecl = new Map<
     string,
     {
@@ -436,20 +502,110 @@ export async function readOntologySource(
           : 'complement';
     expressionDecl.set(triple.subject, { kind, term: triple.object, termKind: triple.objectKind });
   }
+  type Filler = {
+    readonly kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+    readonly term: string;
+    readonly termKind: string;
+  };
+  type RestrictionDecl = {
+    readonly onProperties: { readonly term: string; readonly termKind: string }[];
+    readonly fillers: Filler[];
+  };
+  const fillerKindByPredicate = new Map<string, Filler['kind']>([
+    [OWL_HAS_VALUE, 'hasValue'],
+    [OWL_SOME_VALUES_FROM, 'someValuesFrom'],
+    [OWL_ALL_VALUES_FROM, 'allValuesFrom'],
+  ]);
+  const restrictionDecl = new Map<string, RestrictionDecl>();
+  for (const triple of triples) {
+    if (isNamed(triple.subject)) continue;
+    const fillerKind = fillerKindByPredicate.get(triple.predicate);
+    if (triple.predicate !== OWL_ON_PROPERTY && fillerKind === undefined) continue;
+    let decl = restrictionDecl.get(triple.subject);
+    if (decl === undefined) {
+      decl = { onProperties: [], fillers: [] };
+      restrictionDecl.set(triple.subject, decl);
+    }
+    if (fillerKind === undefined) {
+      decl.onProperties.push({ term: triple.object, termKind: triple.objectKind });
+    } else {
+      decl.fillers.push({ kind: fillerKind, term: triple.object, termKind: triple.objectKind });
+    }
+  }
   type BuiltExpression = {
     readonly id: string;
     readonly kind: 'intersection' | 'union' | 'complement';
     readonly of: readonly string[];
   };
+  type BuiltRestriction = {
+    readonly id: string;
+    readonly kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+    readonly onProperty: string;
+    readonly operand: string;
+  };
+  type BuiltTerm = BuiltExpression | BuiltRestriction;
   const builtByNode = new Map<string, BuiltExpression>();
+  const builtRestrictionByNode = new Map<string, BuiltRestriction>();
   const usedExpressionNodes = new Set<string>();
+  const usedRestrictionNodes = new Set<string>();
   const usedExpressionListNodes = new Set<string>();
   const evaluating = new Set<string>();
-  const buildExpression = (node: string): BuiltExpression | null => {
-    const cached = builtByNode.get(node);
-    if (cached !== undefined) return cached;
+  const buildTerm = (node: string): BuiltTerm | null => {
+    const cachedExpression = builtByNode.get(node);
+    if (cachedExpression !== undefined) return cachedExpression;
+    const cachedRestriction = builtRestrictionByNode.get(node);
+    if (cachedRestriction !== undefined) return cachedRestriction;
+    if (evaluating.has(node)) return null;
+    const restriction = restrictionDecl.get(node);
+    if (restriction !== undefined && !expressionDecl.has(node)) {
+      evaluating.add(node);
+      let built: BuiltRestriction | null = null;
+      const onProperty = restriction.onProperties[0];
+      const filler = restriction.fillers[0];
+      if (
+        restriction.onProperties.length === 1 &&
+        restriction.fillers.length === 1 &&
+        onProperty !== undefined &&
+        filler !== undefined &&
+        onProperty.termKind === 'iri' &&
+        usableRestrictionProperties.has(onProperty.term)
+      ) {
+        let operand: string | undefined;
+        if (filler.kind === 'hasValue') {
+          if (
+            filler.termKind === 'iri' &&
+            isNamed(filler.term) &&
+            !preliminaryClasses.has(filler.term) &&
+            !preliminaryKinds.has(filler.term)
+          ) {
+            operand = filler.term;
+          }
+        } else if (filler.termKind === 'literal') {
+          operand = undefined;
+        } else if (isNamed(filler.term)) {
+          operand = filler.term;
+        } else {
+          const inner = buildTerm(filler.term);
+          if (inner !== null) operand = inner.id;
+        }
+        if (operand !== undefined) {
+          built = {
+            id: `expr:${filler.kind}(${onProperty.term}, ${operand})`,
+            kind: filler.kind,
+            onProperty: onProperty.term,
+            operand,
+          };
+        }
+      }
+      evaluating.delete(node);
+      if (built !== null) {
+        builtRestrictionByNode.set(node, built);
+        usedRestrictionNodes.add(node);
+      }
+      return built;
+    }
     const decl = expressionDecl.get(node);
-    if (decl === undefined || evaluating.has(node)) return null;
+    if (decl === undefined) return null;
     evaluating.add(node);
     let built: BuiltExpression | null = null;
     if (decl.kind === 'complement') {
@@ -458,7 +614,7 @@ export async function readOntologySource(
       } else if (isNamed(decl.term)) {
         built = { id: `expr:complement(${decl.term})`, kind: 'complement', of: [decl.term] };
       } else {
-        const inner = buildExpression(decl.term);
+        const inner = buildTerm(decl.term);
         if (inner !== null) {
           built = {
             id: `expr:complement(${inner.id})`,
@@ -477,7 +633,7 @@ export async function readOntologySource(
             operands.push(member);
             continue;
           }
-          const inner = buildExpression(member);
+          const inner = buildTerm(member);
           if (inner === null) {
             valid = false;
             break;
@@ -502,13 +658,16 @@ export async function readOntologySource(
     }
     return built;
   };
-  for (const node of [...expressionDecl.keys()].sort(codePointCompare)) buildExpression(node);
-  const expressionIdOfNode = (node: string): string | undefined => builtByNode.get(node)?.id;
+  for (const node of [...new Set([...expressionDecl.keys(), ...restrictionDecl.keys()])].sort(
+    codePointCompare,
+  )) {
+    buildTerm(node);
+  }
   /** Resolve a triple term to its id: a named IRI as-is, a blank expression node to its id. */
   const termNode = (term: string): { readonly id: string; readonly expression: boolean } | null => {
     if (isNamed(term)) return { id: term, expression: false };
-    const expressionId = expressionIdOfNode(term);
-    return expressionId === undefined ? null : { id: expressionId, expression: true };
+    const termId = builtByNode.get(term)?.id ?? builtRestrictionByNode.get(term)?.id;
+    return termId === undefined ? null : { id: termId, expression: true };
   };
   const expressionParents = new Map<string, Set<string>>();
   const expressionEquivalents = new Map<string, Set<string>>();
@@ -522,6 +681,17 @@ export async function readOntologySource(
         triple.predicate === OWL_INTERSECTION_OF ||
         triple.predicate === OWL_UNION_OF ||
         triple.predicate === OWL_COMPLEMENT_OF)
+    ) {
+      consumedExpressionTriples.add(expressionTripleKey(triple));
+    }
+    if (
+      usedRestrictionNodes.has(triple.subject) &&
+      ((triple.predicate === RDF_TYPE &&
+        (triple.object === OWL_RESTRICTION || triple.object === OWL_CLASS)) ||
+        triple.predicate === OWL_ON_PROPERTY ||
+        triple.predicate === OWL_HAS_VALUE ||
+        triple.predicate === OWL_SOME_VALUES_FROM ||
+        triple.predicate === OWL_ALL_VALUES_FROM)
     ) {
       consumedExpressionTriples.add(expressionTripleKey(triple));
     }
@@ -851,6 +1021,8 @@ export async function readOntologySource(
   });
   const expressionById = new Map<string, BuiltExpression>();
   for (const built of builtByNode.values()) expressionById.set(built.id, built);
+  const restrictionById = new Map<string, BuiltRestriction>();
+  for (const built of builtRestrictionByNode.values()) restrictionById.set(built.id, built);
   const expressions: ImportedExpression[] = [...expressionById.values()]
     .sort((left, right) => codePointCompare(left.id, right.id))
     .map((built) => {
@@ -860,6 +1032,22 @@ export async function readOntologySource(
         id: built.id,
         kind: built.kind,
         of: built.of,
+        ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
+        ...(equivalent === undefined
+          ? {}
+          : { equivalentClass: [...equivalent].sort(codePointCompare) }),
+      };
+    });
+  const restrictions: ImportedRestriction[] = [...restrictionById.values()]
+    .sort((left, right) => codePointCompare(left.id, right.id))
+    .map((built) => {
+      const stated = expressionParents.get(built.id);
+      const equivalent = expressionEquivalents.get(built.id);
+      return {
+        id: built.id,
+        kind: built.kind,
+        onProperty: built.onProperty,
+        ...(built.kind === 'hasValue' ? { value: built.operand } : { onClass: built.operand }),
         ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
         ...(equivalent === undefined
           ? {}
@@ -920,7 +1108,11 @@ export async function readOntologySource(
     return entry;
   };
   const isEntity = (term: string): boolean =>
-    !isNamed(term) || classIds.has(term) || propertyKinds.has(term) || expressionById.has(term);
+    !isNamed(term) ||
+    classIds.has(term) ||
+    propertyKinds.has(term) ||
+    expressionById.has(term) ||
+    restrictionById.has(term);
   for (const [index, triple] of triples.entries()) {
     if (consumed.has(index)) continue;
     if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
@@ -1079,6 +1271,12 @@ export async function readOntologySource(
       codePointCompare(left.property, right.property) ||
       codePointCompare(left.target, right.target),
   );
+  // A hasValue restriction declares the individual it names, exactly as a fact or a type does.
+  for (const restriction of restrictions) {
+    if (restriction.kind === 'hasValue' && restriction.value !== undefined) {
+      individualOf(restriction.value);
+    }
+  }
   const individuals: ImportedIndividual[] = [...individualsById.keys()]
     .sort(codePointCompare)
     .map((id) => {
@@ -1130,11 +1328,13 @@ export async function readOntologySource(
     ignored,
     droppedProperties,
     expressions: expressions.length,
+    restrictions: restrictions.length,
     individuals: individuals.length,
     document: {
       id: ontologyIdOf(ontologyIri, fileName),
       classes,
       ...(expressions.length === 0 ? {} : { expressions }),
+      ...(restrictions.length === 0 ? {} : { restrictions }),
       properties,
       ...(individuals.length === 0 ? {} : { individuals }),
       ...(negativeAssertions.length === 0 ? {} : { negativeAssertions }),

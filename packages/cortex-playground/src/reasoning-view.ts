@@ -30,10 +30,10 @@ function equivalencePairCount(classes: readonly ReasoningClass[]): number {
 }
 
 /**
- * The reasoning summary tree: one panel with the class, expression, individual, property,
- * closure-link, undeclared, equivalent-pair, contradiction, equality-clash, inferred-equality,
- * property-clash, property-violation and negative-assertion counts and two badges naming the cycle
- * and contradiction state (an individual clash, an equality clash, a disjoint-property clash or an
+ * The reasoning summary tree: one panel with the class, expression, restriction, individual,
+ * property, closure-link, undeclared, equivalent-pair, contradiction, equality-clash,
+ * inferred-equality, property-clash, property-violation and negative-assertion counts and two
+ * badges naming the cycle and contradiction state (an individual clash, an equality clash, a disjoint-property clash or an
  * asymmetric, irreflexive or negatively denied property violation counts as contradicted).
  */
 export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
@@ -53,6 +53,10 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
       {
         kind: 'metric',
         props: { label: 'expressions', value: String(reasoning.expressionCount) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'restrictions', value: String(reasoning.restrictionCount) },
       },
       {
         kind: 'metric',

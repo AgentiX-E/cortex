@@ -686,6 +686,7 @@ function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
         props: { label: 'dropped properties', value: String(source.droppedProperties) },
       },
       { kind: 'metric', props: { label: 'expressions', value: String(source.expressions) } },
+      { kind: 'metric', props: { label: 'restrictions', value: String(source.restrictions) } },
       { kind: 'metric', props: { label: 'individuals', value: String(source.individuals) } },
     ],
   };
