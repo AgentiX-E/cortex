@@ -375,6 +375,72 @@ describe('SHACL-SPARQL over the playground query port', () => {
   });
 });
 
+describe('SHACL-AF custom targets over the playground query port', () => {
+  const data = [
+    '@prefix ex: <http://example.org/> .',
+    'ex:alice a ex:Person ; ex:age 15 ; ex:bornIn ex:Germany .',
+    'ex:bob a ex:Person ; ex:age 30 ; ex:bornIn ex:Germany .',
+    'ex:carol a ex:Person ; ex:age 12 ; ex:bornIn ex:France .',
+    '',
+  ].join('\n');
+
+  it('selects focus nodes with a sh:SPARQLTarget over Oxigraph', async () => {
+    const shapes = [
+      '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+      '@prefix ex: <http://example.org/> .',
+      'ex:UnderageShape a sh:NodeShape ;',
+      '  sh:target [',
+      '    a sh:SPARQLTarget ;',
+      '    sh:select "SELECT ?this WHERE { ?this <http://example.org/age> ?age . FILTER (?age < 18) }" ;',
+      '  ] ;',
+      '  sh:class ex:Adult .',
+      '',
+    ].join('\n');
+    const reading = await readValidation(
+      { fileName: 'shapes.ttl', bytes: enc(shapes) },
+      { fileName: 'data.ttl', bytes: enc(data) },
+      undefined,
+      sparqlQueryPort,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.conforms).toBe(false);
+    expect(reading.failures).toBeUndefined();
+    expect(reading.results.map((result) => result.focus)).toEqual([
+      'http://example.org/alice',
+      'http://example.org/carol',
+    ]);
+  });
+
+  it('pre-binds a sh:SPARQLTargetType parameter over Oxigraph', async () => {
+    const shapes = [
+      '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+      '@prefix ex: <http://example.org/> .',
+      'ex:ByCountryTarget a sh:SPARQLTargetType ;',
+      '  sh:parameter [ sh:path ex:country ] ;',
+      '  sh:select "SELECT ?this WHERE { ?this <http://example.org/bornIn> $country }" .',
+      'ex:GermanShape a sh:NodeShape ;',
+      '  sh:target [ a ex:ByCountryTarget ; ex:country ex:Germany ] ;',
+      '  sh:class ex:Citizen .',
+      '',
+    ].join('\n');
+    const reading = await readValidation(
+      { fileName: 'shapes.ttl', bytes: enc(shapes) },
+      { fileName: 'data.ttl', bytes: enc(data) },
+      undefined,
+      sparqlQueryPort,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.conforms).toBe(false);
+    expect(reading.failures).toBeUndefined();
+    expect(reading.results.map((result) => result.focus)).toEqual([
+      'http://example.org/alice',
+      'http://example.org/bob',
+    ]);
+  });
+});
+
 describe('SHACL-AF rules and entailment over the playground query port', () => {
   const shapes = (entailment: string): string =>
     [

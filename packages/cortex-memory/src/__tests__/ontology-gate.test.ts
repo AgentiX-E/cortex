@@ -334,8 +334,9 @@ describe('the families this build does not read, published before the file arriv
     const families: readonly UnreadFamily[] = support.unreadFamilies;
     // The published list is what a caller deciding whether a shapes graph is in scope reads. It is
     // the same table `createShapesGate` formats its `ignored` lines from, so the two cannot drift.
-    // `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library.
-    expect(families.map((family) => family.predicate)).toEqual(['sh:js', 'sh:target']);
+    // `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library,
+    // and `sh:target` left it when SPARQL-based custom targets were implemented.
+    expect(families.map((family) => family.predicate)).toEqual(['sh:js']);
     for (const family of families) {
       expect(family.requirement.length).toBeGreaterThan(10);
     }

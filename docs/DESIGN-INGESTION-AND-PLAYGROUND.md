@@ -611,7 +611,9 @@ tools/shacl-conformance.mjs --check` (and `--suite core12 --check`):
 
 The official implementation report's 121 tests include SHACL-SPARQL cases. Gate 4 binds no query
 port, so a `sh:sparql` constraint is reported in `ValidationReport.failures` (and `conforms` is
-false) rather than in `unread`; the unread families are `sh:js` and `sh:target`,
+false) rather than in `unread`; the unread families are `sh:js` and `sh:target` (superseded in
+round 252: `sh:target` is read as SPARQL custom targets and the unread family is `sh:js` alone,
+§57),
 which are refused under `refuse` and listed as `unread` under `report`, never counted as a pass
 (`sh:expression` left that list in round 219 with the node-expression library). The
 playground validation page passes its Oxigraph `QueryPort`, so `sh:sparql`, `sh:rule` and
@@ -850,7 +852,8 @@ blank node with an extra or repeated property, a non-IRI predicate, a malformed 
 non-constant list member is a named `problem`, not an ignored triple. The core `./ontology` bundle
 moves 85,148 → 90,237 B gzip (+5,089 B) for the new module and its reader; the reader's unit suite
 is `ontology-node-expr.test.ts` (30 tests). Superseded `sh:expression` from the unread census, so
-`UNREAD_FAMILIES` now names only `sh:js` and `sh:target`.
+`UNREAD_FAMILIES` now names only `sh:js` and `sh:target` (superseded in round 252: `sh:target`
+left the census, leaving `sh:js` alone, §57).
 
 **Round 220: SHACL 1.2 SPARQL function and custom node expression functions.**
 `packages/cortex-core/src/ontology/sparql-functions.ts` adds the §5 eager SPARQL function library
@@ -4627,7 +4630,8 @@ orphan, and no paid run was dispatched; round cost ¥0.
 - **Correction.** `cortex-core`'s `sh:targetSubjectsOf` and `sh:targetObjectsOf` were already
   implemented and covered by the SHACL 1.2 core suite (173/173 cases, `guard:shacl --suite
   core12`); the round-246 note that listed them as missing was wrong. `sh:target` and `sh:js`
-  remain absent.
+  remain absent (superseded in round 252: `sh:target` is implemented as SPARQL custom targets,
+  leaving `sh:js` alone, §57).
 - **Tests.** `reasoning.test.ts` 50→59 (inverse reversal on both directions and symmetric links,
   chain closure through an inverse fact, self-inverse, disjoint clash on one ordered pair with the
   reverse left alone, self-disjoint property, clash across merged groups, no-clash shapes, four-key
@@ -4934,3 +4938,64 @@ orphan, and no paid run was dispatched; round cost ¥0.
   position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947
   vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
   ¥1,100.323819.
+
+## 57. Status after round 252
+
+- **Document shape.** `ShapeTarget` gains a `sparql` member: `{ kind: 'sparql', query, bindings?,
+  problem? }`. `readShapesGraph` reads `sh:target` values as W3C SHACL-AF §3 custom targets. A
+  literal or triple-term value is ignored as `value is not a node`; a target node with no
+  `rdf:type` is ignored as `custom target has no rdf:type`; a node typed by something other than
+  `sh:SPARQLTarget` or a declared `sh:SPARQLTargetType` is ignored naming its types. A
+  `sh:SPARQLTarget` takes exactly one literal `sh:select`; a `sh:SPARQLTargetType` adds
+  `sh:parameter` nodes whose `sh:path` is an IRI with a valid variable local name and an optional
+  `sh:optional`, inherited along the `rdfs:subClassOf` closure. Prefixes are folded from
+  `sh:prefixes` into `PREFIX` lines, forbidden query clauses (`MINUS`, `SERVICE`, `VALUES`,
+  `AS ?this`, `$shapesGraph`, `$currentShape`) are refused, and malformed declarations become
+  read-time `problem`s on the target. Parameter values are pre-bound into the `QueryPort` request;
+  a repeated or blank-node value is a problem, a missing required parameter skips the target with
+  no focus nodes and no failure, a missing optional parameter stays unbound and is omitted from
+  `bindings`, and a parameterless target type runs with no `bindings` field. Target nodes and
+  parameter nodes are removed from the shape roots so their `sh:select`/`sh:path` statements are
+  not read as property shapes.
+- **Evaluation.** `targetNodes` calls the bound port with the target query, the data graph and
+  `SHACL_SPARQL_MAX_ROWS`; rows bind `?this` as focus nodes, deduplicated and sorted. A missing
+  port, a refusal (code and detail), an answer that is not SELECT and a row without `?this` each
+  become a `ValidationReport.failures` entry naming the shape and force `conforms` false.
+- **Census.** `UNREAD_FAMILIES` collapses to one family, `sh:js` (JavaScript-based constraints are
+  not implemented); `sh:target` left the census in this round. `cortex-memory`'s
+  `ontologySupport().unreadFamilies` and its gate test now name the single family.
+- **Import-free, no new dependency.** The feature runs over the existing `QueryPort` contract, so
+  the portable entry size is unchanged at 933,480 B inside the 919 KiB budget (941,056 B).
+- **Tests.** `ontology-sparql.test.ts` 42 → 50 (eight custom-target cases: focus selection with
+  prefix folding and the data graph; parameter pre-binding through a subclass target type with an
+  optional parameter; a parameterless type with duplicated sorted rows; a skipped target missing a
+  required parameter; malformed and unsupported target declarations; malformed target-type
+  parameters/selects/prefixes/queries; repeated and blank parameter values; and the missing-port /
+  refusal / non-SELECT / no-`?this` failures). `ontology-shapes-reader.test.ts` moves `sh:target`
+  from `unimplemented` into the `INTERPRETED` lock table and updates the per-shape counts;
+  `ontology-gate.test.ts` expects `['sh:js']`; `shacl-sparql.test.ts` 19 → 21 (a
+  `sh:SPARQLTarget` and a parameterised `sh:SPARQLTargetType` over the playground Oxigraph port).
+  Core is 2,970 tests in 124 files; playground 1,104 tests in 86 files. `shapes.ts` coverage
+  98.88 statements / 96.51 branches / 98.57 functions / 99.83 lines on the core package run; the
+  five SHACL suite readings hold: core 98/98, core12 173/173, sparql 23/23 (full 22), nodeexpr
+  284/284, rules 49/49, all with 0 blocked.
+- **Gates.** Export census: 3,926 exports / 2,356 with a caller / 1,570 orphans in 36 groups
+  (`ontology-public-surface` declaration sites unchanged; only `shapes.ts` line numbers moved),
+  baseline rationale gains the round-252 sentence. Release candidate re-emitted after prettier and
+  build and matching: 8 packages, 31 gates, publishable; `cortex-core` 396 files / 5,260,604 B /
+  `947beb97311a500f…`; `cortex-playground` 240 files / 3,318,490 B / `f116b9fc463a63d3…`;
+  `cortex-io` unchanged in source and re-emitted at 360 files / 4,076,654 B. The portable root
+  entry is 933,480 B inside the 919 KiB budget (941,056 B), so no budget change; the core
+  `./ontology` browser bundle moves 102,375 → 103,220 B gzip (+845) and the recorded baseline was
+  updated with `--write`. Full `pnpm check` exit 0 in 14m10s on the first run. Readings:
+  `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0 ratcheted (core 121 files stat 99.60 /
+  branch 98.52 / func 99.77 / line 99.87; playground 77 files stat 99.82 / branch 99.52 / func
+  99.61 / line 99.87); tools pytest 4,948 passed / 54 skipped / 331 subtests in 533.15s;
+  `guard:entry` all entries hold; `guard:bundle` every other subpath `+0`; `guard:install` 8
+  packages, 1,725 files, 6,967 KiB; `guard:assemble` 46 fields, 40 forwarded, 6 explained, 0 open;
+  `guard:browser` 24 checks identical; `manual:check` 12 pages / 114 examples / 97/97 contract
+  options / 24 specifiers; `corpus:census` read 366.6 / assemble 2275.21 / stored 2449.49 ms /
+  ratio 0.16x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes; the
+  whole tree is 13,215 tests in 720 files. SOTA position unchanged (`S1` 94.55% vs Maximem Synap
+  95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656);
+  round cost ¥0, cumulative confirmed spend ¥1,100.323819.

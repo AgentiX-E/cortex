@@ -668,7 +668,6 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
 
   const unimplemented: readonly (readonly [string, string])[] = [
     ['js', 'sh:js (JavaScript-based constraints are not implemented) on B_:shape'],
-    ['target', 'sh:target (custom targets are not implemented) on B_:shape'],
   ];
 
   for (const [property, message] of unimplemented) {
@@ -763,12 +762,12 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
         ].join('\n'),
       ),
     );
-    // Two shapes stating `sh:target` give two entries, and the entries are sorted: a census that
-    // collapsed them would report one gap where there are two.
+    // Two shapes stating an untyped `sh:target` give two entries, and the entries are sorted: a
+    // census that collapsed them would report one gap where there are two.
     expect(graph.ignored).toEqual([
       'sh:js (JavaScript-based constraints are not implemented) on B_:other',
-      'sh:target (custom targets are not implemented) on B_:shape',
-      'sh:target (custom targets are not implemented) on B_:third',
+      'sh:target (custom target has no rdf:type) on B_:shape',
+      'sh:target (custom target has no rdf:type) on B_:third',
     ]);
   });
 
@@ -787,6 +786,14 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
     ['targetClass', [`_:shape <${SH}targetClass> <${EX}Person> .`]],
     ['targetSubjectsOf', [`_:shape <${SH}targetSubjectsOf> <${EX}knows> .`]],
     ['targetObjectsOf', [`_:shape <${SH}targetObjectsOf> <${EX}knows> .`]],
+    [
+      'target',
+      [
+        `_:shape <${SH}target> _:target .`,
+        `_:target <${RDF}type> <${SH}SPARQLTarget> .`,
+        `_:target <${SH}select> "SELECT ?this WHERE { ?this ?p ?o }" .`,
+      ],
+    ],
     ['property', [`_:shape <${SH}property> _:child .`, `_:child <${SH}path> <${EX}name> .`]],
     ['severity', [`_:shape <${SH}severity> <${SH}Warning> .`]],
     ['message', [`_:shape <${SH}message> "text" .`]],

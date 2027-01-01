@@ -24,6 +24,7 @@ const SH = 'http://www.w3.org/ns/shacl#';
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const OWL = 'http://www.w3.org/2002/07/owl#';
+const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
 
 const ex = (name: string): Term => iri(`${EX}${name}`);
 const sh = (name: string): Term => iri(`${SH}${name}`);
@@ -1209,5 +1210,337 @@ describe('custom component declarations and validator failures', () => {
       value: literal('x'),
       message: 'row message',
     });
+  });
+});
+
+describe('custom SPARQL targets (SHACL-AF §3)', () => {
+  const rdfType = iri(`${RDF}type`);
+  const targetDeclaration = (extra: readonly Quad[]): Quad[] => [
+    q(ex('T'), rdfType, sh('SPARQLTarget')),
+    ...extra,
+  ];
+  const shapeWithTarget = (target: Term, targetQuads: readonly Quad[]): ShapesGraph =>
+    shape([
+      q(ex('S'), sh('target'), target),
+      q(ex('S'), sh('class'), ex('Required')),
+      ...targetQuads,
+    ]);
+
+  it('selects focus nodes with a sh:SPARQLTarget, folds prefixes and passes the data graph', () => {
+    const graph = shapeWithTarget(ex('T'), [
+      ...targetDeclaration([
+        q(ex('T'), sh('prefixes'), ex('decl')),
+        q(ex('decl'), sh('declare'), ex('d1')),
+        q(ex('d1'), sh('prefix'), literal('ex')),
+        q(ex('d1'), sh('namespace'), literal(EX)),
+      ]),
+      q(ex('T'), sh('select'), literal('SELECT ?this WHERE { ?this a ex:Person }')),
+    ]);
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes).toHaveLength(1);
+    const target = graph.shapes[0]?.targets[0];
+    expect(target).toMatchObject({ kind: 'sparql' });
+    if (target?.kind !== 'sparql') throw new Error('expected a sparql target');
+    expect(target.query).toBe(`PREFIX ex: <${EX}>\nSELECT ?this WHERE { ?this a ex:Person }`);
+    expect(target.problem).toBeUndefined();
+
+    const data = [q(ex('alice'), rdfType, ex('Person')), q(ex('bob'), rdfType, ex('Other'))];
+    const { port, seen } = recording((request) =>
+      selectOf(
+        (request.data as readonly Quad[])
+          .filter(
+            (quad) =>
+              quad.p.kind === 'iri' &&
+              quad.p.value === `${RDF}type` &&
+              quad.o.kind === 'iri' &&
+              quad.o.value === `${EX}Person`,
+          )
+          .map((quad) => ({ this: quad.s })),
+      ),
+    );
+    const report = validateShapes(data, graph, { queryPort: port });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.data).toEqual(data);
+    expect(seen[0]?.maxRows).toBe(50_000);
+    expect(seen[0]?.bindings).toBeUndefined();
+    expect(report.conforms).toBe(false);
+    expect(report.results.map((result) => result.focusNode)).toEqual([ex('alice')]);
+    expect(report.focusCensus[graph.shapes[0]?.id ?? '']).toBe(1);
+  });
+
+  it('pre-binds sh:SPARQLTargetType parameters, including a subclass target type and optional parameter', () => {
+    const graph = shapeWithTarget(ex('T'), [
+      q(ex('ByCountry'), rdfType, sh('SPARQLTargetType')),
+      q(ex('ByCountry'), sh('parameter'), ex('pCountry')),
+      q(ex('pCountry'), sh('path'), ex('country')),
+      q(ex('ByCountry'), sh('parameter'), ex('pSince')),
+      q(ex('pSince'), sh('path'), ex('since')),
+      q(ex('pSince'), sh('optional'), literal('true', `${XSD}boolean`)),
+      q(ex('ByCountry'), sh('select'), literal('SELECT ?this WHERE { ?this ex:bornIn $country }')),
+      q(ex('SubByCountry'), iri(`${RDFS}subClassOf`), ex('ByCountry')),
+      q(ex('T'), rdfType, ex('SubByCountry')),
+      q(ex('T'), ex('country'), ex('Germany')),
+    ]);
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes).toHaveLength(1);
+    const target = graph.shapes[0]?.targets[0];
+    expect(target).toMatchObject({ kind: 'sparql', bindings: { country: ex('Germany') } });
+
+    const { port, seen } = recording(() => selectOf([{ this: ex('alice') }, { this: ex('bob') }]));
+    const report = validateShapes(
+      [q(ex('alice'), rdfType, ex('Person')), q(ex('bob'), rdfType, ex('Person'))],
+      graph,
+      { queryPort: port },
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.bindings).toEqual({ country: ex('Germany') });
+    expect(report.conforms).toBe(false);
+    expect(report.results.map((result) => result.focusNode)).toEqual([ex('alice'), ex('bob')]);
+    expect(report.focusCensus[graph.shapes[0]?.id ?? '']).toBe(2);
+  });
+
+  it('runs a parameterless target type with no bindings and deduplicates sorted rows', () => {
+    const graph = shapeWithTarget(ex('T'), [
+      q(ex('AllPersons'), rdfType, sh('SPARQLTargetType')),
+      q(
+        ex('AllPersons'),
+        sh('select'),
+        literal('SELECT ?this WHERE { ?this a <https://example.test/Person> }'),
+      ),
+      q(ex('T'), rdfType, ex('AllPersons')),
+    ]);
+    expect(graph.ignored).toEqual([]);
+    const { port, seen } = recording(() =>
+      selectOf([{ this: ex('bob') }, { this: ex('alice') }, { this: ex('alice') }]),
+    );
+    const report = validateShapes(
+      [q(ex('alice'), rdfType, ex('Person')), q(ex('bob'), rdfType, ex('Person'))],
+      graph,
+      { queryPort: port },
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.bindings).toBeUndefined();
+    expect(report.results.map((result) => result.focusNode)).toEqual([ex('alice'), ex('bob')]);
+  });
+
+  it('skips a target type instance missing a required parameter without failing', () => {
+    const graph = shapeWithTarget(ex('T'), [
+      q(ex('ByCountry'), rdfType, sh('SPARQLTargetType')),
+      q(ex('ByCountry'), sh('parameter'), ex('pCountry')),
+      q(ex('pCountry'), sh('path'), ex('country')),
+      q(ex('ByCountry'), sh('select'), literal('SELECT ?this WHERE { ?this ex:bornIn $country }')),
+      q(ex('T'), rdfType, ex('ByCountry')),
+    ]);
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes[0]?.targets).toEqual([]);
+    const port: QueryPort = () => {
+      throw new Error('a skipped target must not query');
+    };
+    const report = validateShapes([q(ex('alice'), rdfType, ex('Person'))], graph, {
+      queryPort: port,
+    });
+    expect(report.conforms).toBe(true);
+    expect(report.failures).toBeUndefined();
+    expect(report.focusCensus).toEqual({});
+  });
+
+  it('reports malformed target declarations and unsupported targets by name', () => {
+    const literalTarget = shape([q(ex('S'), sh('target'), literal('nope'))]);
+    expect(literalTarget.ignored).toEqual([
+      expect.stringContaining('sh:target (value is not a node)'),
+    ]);
+
+    const unknownType = shape([
+      q(ex('S'), sh('target'), ex('T')),
+      q(ex('T'), rdfType, ex('NotATarget')),
+    ]);
+    expect(unknownType.ignored).toEqual([
+      expect.stringContaining(`sh:target (custom target type ${EX}NotATarget is not SPARQL-based)`),
+    ]);
+
+    const untyped = shape([q(ex('S'), sh('target'), ex('T'))]);
+    expect(untyped.ignored).toEqual([
+      expect.stringContaining('sh:target (custom target has no rdf:type)'),
+    ]);
+
+    const badTarget = shapeWithTarget(ex('T'), [
+      ...targetDeclaration([]),
+      q(ex('T'), sh('select'), iri(`${EX}not-a-literal`)),
+    ]);
+    const report = validateShapes([], badTarget);
+    expect(report.conforms).toBe(false);
+    expect(report.failures?.[0]).toContain(
+      `sh:target on ${badTarget.shapes[0]?.id ?? ''}: a SPARQL target needs exactly one literal sh:select`,
+    );
+  });
+
+  it('reports malformed SPARQL target type parameters, selects, prefixes and queries', () => {
+    const cases: {
+      readonly name: string;
+      readonly typeQuads: readonly Quad[];
+      readonly fragment: string;
+    }[] = [
+      {
+        name: 'a parameter without sh:path',
+        typeQuads: [q(ex('Bad'), sh('parameter'), ex('p1'))],
+        fragment: `a parameter of ${EX}Bad has no IRI sh:path`,
+      },
+      {
+        name: 'a literal sh:path',
+        typeQuads: [
+          q(ex('Bad'), sh('parameter'), ex('p1')),
+          q(ex('p1'), sh('path'), literal('country')),
+        ],
+        fragment: `a parameter of ${EX}Bad has no IRI sh:path`,
+      },
+      {
+        name: 'an invalid variable name',
+        typeQuads: [
+          q(ex('Bad'), sh('parameter'), ex('p1')),
+          q(ex('p1'), sh('path'), iri(`${EX}bad-name`)),
+        ],
+        fragment: `the parameter ${EX}bad-name of ${EX}Bad is not a valid variable name`,
+      },
+      {
+        name: 'a duplicate parameter name',
+        typeQuads: [
+          q(ex('Bad'), sh('parameter'), ex('p1')),
+          q(ex('p1'), sh('path'), ex('country')),
+          q(ex('Bad'), sh('parameter'), ex('p2')),
+          q(ex('p2'), sh('path'), iri(`${EX}other/country`)),
+        ],
+        fragment: `two parameters of ${EX}Bad use the name country`,
+      },
+      {
+        name: 'a missing sh:select',
+        typeQuads: [],
+        fragment: `the target type ${EX}Bad needs exactly one literal sh:select`,
+      },
+      {
+        name: 'two sh:select values',
+        typeQuads: [
+          q(ex('Bad'), sh('select'), literal('SELECT ?this WHERE { }')),
+          q(ex('Bad'), sh('select'), literal('SELECT ?this { ?this ?p ?o }')),
+        ],
+        fragment: `the target type ${EX}Bad needs exactly one literal sh:select`,
+      },
+      {
+        name: 'a non-literal sh:select',
+        typeQuads: [q(ex('Bad'), sh('select'), ex('query'))],
+        fragment: `the target type ${EX}Bad needs exactly one literal sh:select`,
+      },
+      {
+        name: 'a bad prefix declaration',
+        typeQuads: [
+          q(ex('Bad'), sh('prefixes'), ex('decl')),
+          q(ex('decl'), sh('declare'), ex('d1')),
+          q(ex('Bad'), sh('select'), literal('SELECT ?this WHERE { }')),
+        ],
+        fragment: 'a prefix declaration has no literal sh:prefix',
+      },
+      {
+        name: 'a query the processor declines',
+        typeQuads: [
+          q(ex('Bad'), sh('select'), literal('SELECT ?this WHERE { ?this ?p ?o MINUS { } }')),
+        ],
+        fragment: 'the query contains a MINUS clause',
+      },
+    ];
+    for (const one of cases) {
+      const graph = shapeWithTarget(ex('T'), [
+        q(ex('Bad'), rdfType, sh('SPARQLTargetType')),
+        ...one.typeQuads,
+        q(ex('T'), rdfType, ex('Bad')),
+      ]);
+      const report = validateShapes([], graph);
+      expect(report.conforms, one.name).toBe(false);
+      expect(report.failures?.join('\n'), one.name).toContain(
+        `sh:target on ${graph.shapes[0]?.id ?? ''}:`,
+      );
+      expect(report.failures?.join('\n'), one.name).toContain(one.fragment);
+    }
+  });
+
+  it('reports repeated and blank target parameters as target problems', () => {
+    const cases: {
+      readonly name: string;
+      readonly values: readonly Term[];
+      readonly fragment: string;
+    }[] = [
+      {
+        name: 'a repeated parameter',
+        values: [ex('Germany'), ex('France')],
+        fragment: 'the target sets more than one value for country',
+      },
+      {
+        name: 'a blank parameter',
+        values: [{ kind: 'blank', label: 'country' }],
+        fragment: 'the target binds country to a blank node',
+      },
+    ];
+    for (const one of cases) {
+      const graph = shapeWithTarget(ex('T'), [
+        q(ex('ByCountry'), rdfType, sh('SPARQLTargetType')),
+        q(ex('ByCountry'), sh('parameter'), ex('pCountry')),
+        q(ex('pCountry'), sh('path'), ex('country')),
+        q(
+          ex('ByCountry'),
+          sh('select'),
+          literal('SELECT ?this WHERE { ?this ex:bornIn $country }'),
+        ),
+        q(ex('T'), rdfType, ex('ByCountry')),
+        ...one.values.map((value) => q(ex('T'), ex('country'), value)),
+      ]);
+      const report = validateShapes([], graph);
+      expect(report.conforms, one.name).toBe(false);
+      expect(report.failures?.join('\n'), one.name).toContain(one.fragment);
+    }
+  });
+
+  it('reports a missing port, a refusal, a non-SELECT answer and a row without ?this as failures', () => {
+    const graph = shapeWithTarget(ex('T'), [
+      ...targetDeclaration([
+        q(
+          ex('T'),
+          sh('select'),
+          literal('SELECT ?this WHERE { ?this a <https://example.test/Person> }'),
+        ),
+      ]),
+    ]);
+    const data = [q(ex('alice'), rdfType, ex('Person'))];
+    const shapeId = graph.shapes[0]?.id ?? '';
+
+    const noPort = validateShapes(data, graph);
+    expect(noPort.conforms).toBe(false);
+    expect(noPort.failures).toEqual([
+      `sh:target on ${shapeId} was not evaluated: no query port is bound`,
+    ]);
+
+    const cases: {
+      readonly name: string;
+      readonly port: QueryPort;
+      readonly fragment: string;
+    }[] = [
+      {
+        name: 'a refused query',
+        port: () => ({ ok: false, code: 'syntax', detail: 'bad query' }),
+        fragment: `sh:target on ${shapeId} was refused (syntax): bad query`,
+      },
+      {
+        name: 'an ASK answer',
+        port: () => ({ ok: true, kind: 'ask', boolean: true }),
+        fragment: `sh:target on ${shapeId} returned ask rather than SELECT`,
+      },
+      {
+        name: 'a row without ?this',
+        port: () => selectOf([{ other: ex('alice') }]),
+        fragment: `sh:target on ${shapeId} returned a row without ?this`,
+      },
+    ];
+    for (const one of cases) {
+      const report = validateShapes(data, graph, { queryPort: one.port });
+      expect(report.conforms, one.name).toBe(false);
+      expect(report.failures, one.name).toEqual([one.fragment]);
+    }
   });
 });

@@ -58,7 +58,7 @@ network. With no arguments the tool verifies the committed files against the man
 | feature | state |
 |---|---|
 | constraint components | 28 of 28 in SHACL 1.0 Core, 12 SHACL 1.2 components and `sh:SPARQLConstraintComponent` (41 total), listed in `IMPLEMENTED_COMPONENTS` |
-| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere` |
+| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere`, and `sh:target` with `sh:SPARQLTarget` / `sh:SPARQLTargetType` (§17) |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
@@ -73,10 +73,12 @@ implemented) on <shape>`. Because the subtraction is computed from the reads the
 cannot be implemented without leaving the census, and the census cannot claim a capability the code
 does not have.
 
-- `sh:js`, `sh:target` — the two families a shape can state that change the report and that this
-  build does not implement. They need a JavaScript runtime and the custom-target vocabulary, and
-  the Core suite uses none of them, which is why the reading below is `blocked 0` with the census
-  on. `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library (§12).
+- `sh:js` — the one family a shape can state that changes the report and that this build does not
+  implement. It needs a JavaScript runtime, and the Core suite uses none of it, which is why the
+  reading below is `blocked 0` with the census on. `sh:expression` left this list in round 219 with
+  the SHACL 1.2 node-expression library (§12); `sh:target` left it in round 252 with the SPARQL
+  custom targets (§17). A custom target that is not SPARQL-based (`sh:JSTarget`, `sh:JSTargetType`,
+  or a type carrying neither `rdf:type`) is reported under the type it names rather than dropped.
 - `sh:sparql`, `sh:rule` and `sh:entailment` left the census in round 216: they are implemented over
   the `QueryPort` contract and the RDFS closure, described in §9.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
@@ -657,3 +659,47 @@ rule; layer/order/pass/focus attribution with once and iterating rules and a dup
 derived triples recorded; temporary triples and reifier annotations recorded; a failed application
 and a global rule with no focus). `shapes.ts` coverage 98.91 statements / 96.39 branches /
 99 functions / 99.82 lines; core 2,921 tests in 122 files.
+
+## 17. SHACL-AF custom targets (round 252)
+
+`sh:target` is now read as W3C SHACL Advanced Features §3 describes. Its value is a node, either a
+`sh:SPARQLTarget` (one literal `sh:select`, prefixes folded from `sh:prefixes`) or an instance of a
+`sh:SPARQLTargetType` class (parameters declared through `sh:parameter` / `sh:path` / `sh:optional`
+and inherited along the `rdfs:subClassOf` closure). Parameter values are pre-bound as variables in
+the same `QueryPort` call the `sh:sparql` constraints use, and the `?this` bindings of the result
+become the focus nodes.
+
+- **Declaration.** A literal or triple-term target value is ignored as `value is not a node`; a
+  target node with no `rdf:type` is ignored as `custom target has no rdf:type`; a node that carries
+  a type which is neither `sh:SPARQLTarget` nor a declared target type is ignored naming the types
+  it carries. A target type declares a literal `sh:select`, optional prefixes and parameters whose
+  `sh:path` must be an IRI whose local name is a valid SPARQL variable; a missing or repeated path,
+  an invalid variable name, two parameters sharing a name, a malformed select, a broken prefix and
+  a forbidden query clause are read-time problems that become validation failures naming the
+  declaration.
+- **Parameters.** Each parameter takes at most one value; a repeated value or a blank-node value is
+  a problem on the target; a missing required parameter skips the target (no focus nodes and no
+  failure, the SHACL-AF reading); a missing optional parameter stays unbound and is not passed to
+  the port. A parameterless target type runs with no `bindings` field.
+- **Evaluation.** `targetNodes` calls the port with the query, the data graph and
+  `SHACL_SPARQL_MAX_ROWS`; a missing port, a refused query, a non-SELECT answer and a row without
+  `?this` each become a `ValidationReport.failures` entry naming the shape and force `conforms`
+  false. Focus nodes from all rows are deduplicated and sorted like every other target.
+- **Roots.** Target nodes and parameter nodes are removed from the shape roots so their
+  `sh:select` and `sh:path` statements are not read as property shapes.
+- **Census.** `UNREAD_FAMILIES` now names one family, `sh:js`. `cortex-memory`'s
+  `ontologySupport().unreadFamilies` and its gate assertion list the same single name.
+- **Playground.** The `/validate` route binds Oxigraph's `sparqlQueryPort`, so both target forms
+  run end to end there; `shacl-sparql.test.ts` covers a `sh:SPARQLTarget` and a parameterised
+  `sh:SPARQLTargetType` over it.
+- **Tests.** `ontology-sparql.test.ts` grows 42 → 50 (focus selection with prefix folding and the
+  data graph, parameter pre-binding through a subclass target type with an optional parameter, a
+  parameterless type with duplicated sorted rows, a skipped target missing a required parameter,
+  malformed and unsupported target declarations, malformed target-type parameters/selects/prefixes/
+  queries, repeated and blank parameter values, and the missing-port / refusal / non-SELECT /
+  no-`?this` failures); `ontology-shapes-reader.test.ts` moves `sh:target` out of `unimplemented`
+  and into the `INTERPRETED` lock table; `shacl-sparql.test.ts` grows 19 → 21. Core is 2,970 tests
+  in 124 files, playground 1,104 tests in 86 files. `shapes.ts` coverage is 98.88 statements /
+  96.51 branches / 98.57 functions / 99.83 lines on the core package run. The five suite readings
+  are unchanged: core 98/98, core12 173/173, sparql 23/23 (full 22), nodeexpr 284/284, rules 49/49,
+  each with 0 blocked.

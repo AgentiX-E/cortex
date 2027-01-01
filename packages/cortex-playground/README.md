@@ -1110,9 +1110,12 @@ input that is not an RDF graph is refused by name (`shapes-not-a-graph`, `data-n
 `validationOf(shapes, data, tenant?, queryPort?)` is the pure projection: `{ ok: true,
 shapesFileName, dataFileName, shapesFormat, dataFormat, shapeCount, ignored, conforms, results,
 focusCensus }` plus `failures` when a check could not execute (an unsupported `sh:entailment`
-regime, a refused or missing-port `sh:sparql` query, a failing `sh:rule`); the server passes
-`sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules` and
-`sh:entailment <http://www.w3.org/ns/entailment/RDFS>` run end to end on the page and the JSON
+regime, a refused, missing-port or malformed `sh:sparql` or `sh:target` query, a failing
+`sh:rule`); the server passes
+`sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules`,
+`sh:entailment <http://www.w3.org/ns/entailment/RDFS>` and SHACL-AF SPARQL custom targets
+(`sh:target` with `sh:SPARQLTarget` or a parameterised `sh:SPARQLTargetType`) run end to end on the
+page and the JSON
 route, where every
 result carries the kernel's focus node, optional path and value, constraint component, severity,
 source shape and optional message printed by `termText` (IRI verbatim, `_:label` for a blank node,

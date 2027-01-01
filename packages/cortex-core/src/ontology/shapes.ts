@@ -165,7 +165,19 @@ export type ShapeTarget =
   | { readonly kind: 'class'; readonly classIri: string }
   | { readonly kind: 'subjectsOf'; readonly predicate: string }
   | { readonly kind: 'objectsOf'; readonly predicate: string }
-  | { readonly kind: 'where'; readonly shape: string };
+  | { readonly kind: 'where'; readonly shape: string }
+  | {
+      /**
+       * A SHACL-AF custom target (`sh:target`): the SPARQL SELECT query whose `?this` bindings are
+       * the focus nodes, with the target type's parameter values (when the declaration is an
+       * instance of an `sh:SPARQLTargetType`) pre-bound as variables. `problem` records a
+       * read-time refusal that validation reports as a failure rather than a silent empty target.
+       */
+      readonly kind: 'sparql';
+      readonly query: string;
+      readonly bindings?: Readonly<Record<string, Term>>;
+      readonly problem?: string;
+    };
 
 /**
  * Constraint-level overrides declared by reifying a shape's parameter triple (SHACL 1.2).
@@ -563,7 +575,6 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
  */
 export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
   ['js', 'JavaScript-based constraints are not implemented'],
-  ['target', 'custom targets are not implemented'],
 ]);
 
 /**
@@ -824,6 +835,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const { components, parameterNodes } = discoverCustomComponents(index);
   const functions = readNodeExprFunctions(index);
   const { parameterNodes: templateParameters, ruleClasses } = discoverRuleTemplates(index);
+  const { types: targetTypes, parameterNodes: targetParameters } = discoverSparqlTargetTypes(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -834,7 +846,18 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // ordinary recursive shape and must terminate.
     const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
-    fill(index, node, draft, ignored, parse, notes, components, functions, ruleClasses);
+    fill(
+      index,
+      node,
+      draft,
+      ignored,
+      parse,
+      notes,
+      components,
+      functions,
+      ruleClasses,
+      targetTypes,
+    );
     return draft;
   };
 
@@ -849,6 +872,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     'severity',
     'condition',
     'targetWhere',
+    'target',
   ]) {
     for (const quadruple of index.match({ p: iri(`${SHACL}${property}`) }))
       roots.add(termKey(quadruple.s));
@@ -870,6 +894,11 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   // Parameter declarations of a rule template carry `sh:path` like a property shape but are not
   // shapes; the template class and its rule instances are rules (or rule types), never shapes.
   for (const key of templateParameters) roots.delete(key);
+  // Target type parameters carry `sh:path` like property shapes, and a `sh:target` value is a
+  // target declaration rather than a shape; neither may enter the shape list through that scan.
+  for (const key of targetParameters) roots.delete(key);
+  for (const quadruple of index.match({ p: iri(`${SHACL}target`) }))
+    roots.delete(termKey(quadruple.o));
   for (const quadruple of index.match({ p: iri(`${SHACL}rule`) }))
     roots.delete(termKey(quadruple.o));
   for (const quadruple of index.match({ p: RDF_TYPE })) {
@@ -1535,6 +1564,211 @@ function discoverRuleTemplates(index: QuadIndex): {
   return { templates, parameterNodes, ruleClasses };
 }
 
+/** One `sh:parameter` of a `sh:SPARQLTargetType`: variable name, property path and optionality. */
+type TargetParameter = {
+  readonly name: string;
+  readonly path: string;
+  readonly optional: boolean;
+};
+
+/**
+ * One `sh:SPARQLTargetType` declaration (SHACL Advanced Features §3.2): the SELECT query every
+ * instance runs and the parameters pre-bound from the target declaration. `problem` records a
+ * malformed declaration; every instance then fails with that problem rather than running a
+ * partial target.
+ */
+type SparqlTargetType = {
+  readonly query: string;
+  readonly parameters: readonly TargetParameter[];
+  readonly problem?: string;
+};
+
+/**
+ * Read one target SELECT query and its prefix declarations, folded into `PREFIX` lines the same
+ * way a `sh:sparql` constraint or a rule query is. A missing or repeated `sh:select`, a non-literal
+ * query, an ill-formed prefix declaration and a query this processor must decline all return a
+ * named `problem` instead of an empty target.
+ */
+function readTargetQuery(
+  index: QuadIndex,
+  node: Term,
+  label: string,
+): { readonly query: string; readonly problem?: string } {
+  const selects = index.objectsOf(node, iri(`${SHACL}select`));
+  if (selects.length !== 1 || selects[0]?.kind !== 'literal') {
+    return { query: '', problem: `${label} needs exactly one literal sh:select` };
+  }
+  const prefixes = prefixDeclarations(index, node);
+  if (!prefixes.ok) return { query: selects[0].value, problem: prefixes.problem };
+  const query =
+    prefixes.lines.length === 0
+      ? selects[0].value
+      : `${prefixes.lines.join('\n')}\n${selects[0].value}`;
+  const violation = sparqlProblem(query);
+  return { query, ...(violation === undefined ? {} : { problem: violation }) };
+}
+
+/**
+ * Discover the `sh:SPARQLTargetType` declarations of a shapes graph (SHACL Advanced Features
+ * §3.2).
+ *
+ * Returns the target types by class IRI — including subclasses through `rdfs:subClassOf` — and the
+ * parameter declaration nodes, which carry `sh:path` and must not be read as property shapes. A
+ * malformed declaration stays in the map with its `problem`, so an instance names the reason it
+ * could not run instead of being dropped as an unknown target.
+ */
+function discoverSparqlTargetTypes(index: QuadIndex): {
+  readonly types: ReadonlyMap<string, SparqlTargetType>;
+  readonly parameterNodes: ReadonlySet<string>;
+} {
+  const declarations = new Map<string, Term>();
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHACL}SPARQLTargetType`) continue;
+    if (quadruple.s.kind !== 'iri') continue;
+    declarations.set(quadruple.s.value, quadruple.s);
+  }
+  const parameterNodes = new Set<string>();
+  const types = new Map<string, SparqlTargetType>();
+  for (const [iriValue, node] of [...declarations.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    const parameters: TargetParameter[] = [];
+    const names = new Set<string>();
+    let problem: string | undefined;
+    for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
+      parameterNodes.add(termKey(parameter));
+      const pathTerm = index.objectsOf(parameter, iri(`${SHACL}path`))[0];
+      if (pathTerm === undefined || pathTerm.kind !== 'iri') {
+        problem ??= `a parameter of ${iriValue} has no IRI sh:path`;
+        continue;
+      }
+      const name = parameterName(pathTerm.value);
+      if (name === undefined) {
+        problem ??= `the parameter ${pathTerm.value} of ${iriValue} is not a valid variable name`;
+        continue;
+      }
+      if (names.has(name)) {
+        problem ??= `two parameters of ${iriValue} use the name ${name}`;
+        continue;
+      }
+      names.add(name);
+      parameters.push({
+        name,
+        path: pathTerm.value,
+        optional: isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]),
+      });
+    }
+    const query = readTargetQuery(index, node, `the target type ${iriValue}`);
+    if (query.problem !== undefined) problem ??= query.problem;
+    types.set(iriValue, {
+      query: query.query,
+      parameters,
+      ...(problem === undefined ? {} : { problem }),
+    });
+  }
+  // A subclass of a target type is a target type too: its instances are targets of the same query.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const quadruple of index.match({ p: iri(`${RDFS}subClassOf`) })) {
+      if (quadruple.s.kind !== 'iri' || quadruple.o.kind !== 'iri') continue;
+      const inherited = types.get(quadruple.o.value);
+      if (inherited === undefined || types.has(quadruple.s.value)) continue;
+      types.set(quadruple.s.value, inherited);
+      grew = true;
+    }
+  }
+  return { types, parameterNodes };
+}
+
+type CustomTargetRead =
+  | { readonly kind: 'target'; readonly target: Extract<ShapeTarget, { readonly kind: 'sparql' }> }
+  | { readonly kind: 'skipped' }
+  | { readonly kind: 'ignored'; readonly detail: string };
+
+/**
+ * Read one `sh:target` value into a SPARQL target, or say why it stayed unread.
+ *
+ * A `sh:SPARQLTarget` runs its own `sh:select`; an instance of a `sh:SPARQLTargetType` runs the
+ * type's query with its parameter values pre-bound. A missing required parameter makes the target
+ * contribute no focus nodes (the specification says the target is ignored, not that validation
+ * fails); a repeated or blank parameter value and a malformed type or query make it a target with a
+ * `problem`, which validation reports as a failure. An untyped target or one of an unsupported
+ * type is returned with a named detail for the reader's `ignored` census.
+ */
+function readCustomTarget(
+  index: QuadIndex,
+  node: Term,
+  targetTypes: ReadonlyMap<string, SparqlTargetType>,
+): CustomTargetRead {
+  if (node.kind === 'literal' || node.kind === 'triple') {
+    return { kind: 'ignored', detail: 'value is not a node' };
+  }
+  const types = index
+    .objectsOf(node, RDF_TYPE)
+    .filter((type): type is Extract<Term, { readonly kind: 'iri' }> => type.kind === 'iri')
+    .map((type) => type.value)
+    .sort(codePointCompare);
+  if (types.includes(`${SHACL}SPARQLTarget`)) {
+    const query = readTargetQuery(index, node, 'a SPARQL target');
+    return { kind: 'target', target: { kind: 'sparql', ...query } };
+  }
+  const typeIri = types.find((type) => targetTypes.has(type));
+  if (typeIri === undefined) {
+    return {
+      kind: 'ignored',
+      detail:
+        types.length === 0
+          ? 'custom target has no rdf:type'
+          : `custom target type ${types.join(', ')} is not SPARQL-based`,
+    };
+  }
+  const declaration = targetTypes.get(typeIri) as SparqlTargetType;
+  if (declaration.problem !== undefined) {
+    return {
+      kind: 'target',
+      target: { kind: 'sparql', query: declaration.query, problem: declaration.problem },
+    };
+  }
+  const bindings: Record<string, Term> = {};
+  let problem: string | undefined;
+  let missing = false;
+  for (const parameter of declaration.parameters) {
+    const values = index.objectsOf(node, iri(parameter.path));
+    if (values.length === 0) {
+      if (!parameter.optional) missing = true;
+      continue;
+    }
+    if (values.length > 1) {
+      problem ??= `the target sets more than one value for ${parameter.name}`;
+      continue;
+    }
+    const value = values[0] as Term;
+    if (value.kind === 'blank') {
+      problem ??= `the target binds ${parameter.name} to a blank node`;
+      continue;
+    }
+    bindings[parameter.name] = value;
+  }
+  if (problem !== undefined) {
+    return { kind: 'target', target: { kind: 'sparql', query: declaration.query, problem } };
+  }
+  if (missing) return { kind: 'skipped' };
+  const keys = Object.keys(bindings).sort(codePointCompare);
+  return {
+    kind: 'target',
+    target: {
+      kind: 'sparql',
+      query: declaration.query,
+      ...(keys.length === 0
+        ? {}
+        : {
+            bindings: Object.fromEntries(keys.map((key) => [key, bindings[key] as Term])),
+          }),
+    },
+  };
+}
+
 /** The numeric value of a rule's `sh:order` or `sh:layer`, or `undefined` when absent or not numeric. */
 function ruleNumber(index: QuadIndex, node: Term, property: string): number | undefined {
   const term = index.objectsOf(node, iri(`${SHACL}${property}`))[0];
@@ -1699,6 +1933,7 @@ function fill(
   components: readonly CustomComponent[],
   functions: NodeExprFunctions,
   ruleClasses: ReadonlyMap<string, RuleTemplate>,
+  targetTypes: ReadonlyMap<string, SparqlTargetType>,
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -1732,6 +1967,11 @@ function fill(
   }
   for (const where of read('targetWhere')) {
     draft.targets.push({ kind: 'where', shape: parse(where).id });
+  }
+  for (const custom of read('target')) {
+    const parsed = readCustomTarget(index, custom, targetTypes);
+    if (parsed.kind === 'ignored') ignored.add(`sh:target (${parsed.detail}) on ${draft.id}`);
+    else if (parsed.kind === 'target') draft.targets.push(parsed.target);
   }
   if (draft.path === undefined && node.kind === 'iri') {
     // An implicit class target: a node shape that is also a class targets its own instances. This is
@@ -2641,6 +2881,43 @@ function targetNodes(context: Context, shape: Shape): readonly Term[] {
         codePointCompare(a[0], b[0]),
       )) {
         if (evidenceConforms(context, target.shape, candidate)) selected.set(key, candidate);
+      }
+      continue;
+    }
+    if (target.kind === 'sparql') {
+      if (target.problem !== undefined) {
+        addFailure(context, `sh:target on ${shape.id}: ${target.problem}`);
+        continue;
+      }
+      const port = context.queryPort;
+      if (port === undefined) {
+        addFailure(context, `sh:target on ${shape.id} was not evaluated: no query port is bound`);
+        continue;
+      }
+      const outcome = port({
+        query: target.query,
+        data: context.index.quads,
+        maxRows: SHACL_SPARQL_MAX_ROWS,
+        ...(target.bindings === undefined ? {} : { bindings: target.bindings }),
+      });
+      if (!outcome.ok) {
+        addFailure(
+          context,
+          `sh:target on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`,
+        );
+        continue;
+      }
+      if (outcome.kind !== 'select') {
+        addFailure(context, `sh:target on ${shape.id} returned ${outcome.kind} rather than SELECT`);
+        continue;
+      }
+      for (const row of outcome.rows) {
+        const node = row['this'];
+        if (node === undefined) {
+          addFailure(context, `sh:target on ${shape.id} returned a row without ?this`);
+          continue;
+        }
+        selected.set(termKey(node), node);
       }
       continue;
     }
