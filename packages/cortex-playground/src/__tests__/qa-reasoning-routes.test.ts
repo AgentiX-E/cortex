@@ -586,3 +586,36 @@ ex:fullName a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:stri
     expect(emptyHtml).toContain('No passage carries version <code>r3</code>.');
   });
 });
+
+describe('reasoning route class expressions', () => {
+  it('imports an ontology with class expressions and prints their definitions', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Animal a owl:Class .
+ex:Robot a owl:Class .
+ex:RoboticAnimal a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( ex:Animal ex:Robot ) ] .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'expressions.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">expressions</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">ignored</span><strong class="pg-metric-value">0</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-definition">(http://example.org/Animal ⊓ http://example.org/Robot)</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-class"><code>http://example.org/RoboticAnimal</code> ' +
+        '<span class="pg-ancestors">http://example.org/Animal → http://example.org/Robot</span>',
+    );
+    expect(html).not.toContain('<script');
+  });
+});

@@ -12,9 +12,9 @@
  * on that class or any ancestor of it (the same licence `cortex-core`'s `traverseTyped` enforces at
  * a hop), so a class inherits the properties declared for its ancestors.
  *
- * ## The three OWL axioms read on top of the tree
+ * ## The OWL axioms read on top of the tree
  *
- * Three OWL 2 axioms make the answer richer without making the module a reasoner:
+ * Five OWL 2 constructs make the answer richer without making the module a full DL reasoner:
  *
  * 1. `equivalentClass` between named classes merges them into one class for every calculation —
  *    they share ancestors, inherited properties and disjointness — while `equivalents` names the
@@ -30,6 +30,21 @@
  * 3. `disjointWith` between named classes contradicts any class whose closure (itself, its
  *    equivalent group and its ancestors) contains both ends — an unsatisfiable class. A disjoint
  *    class with itself is the same rule with both ends equal.
+ * 4. Named `intersection` and `union` class expressions (`owl:intersectionOf`, `owl:unionOf`)
+ *    follow the sound OWL 2 RL rules over a finite term universe: an intersection is a subclass
+ *    of each operand (`cls-int2`), a class that is a subclass of every operand is a subclass of
+ *    the intersection (`cls-int1`), each operand is a subclass of the union (`cls-uni`), and a
+ *    union is a subclass of every class that is a superclass of all its operands (union
+ *    elimination). Expressions may be nested; operands that name no declared class are kept as
+ *    referenced classes, so an open model stays open.
+ * 5. A `complement` expression (`owl:complementOf`) is read through disjointness: `X subClassOf
+ *    ¬A` means that `X` is disjoint with `A`, so a class whose closure contains both `X` and `A`
+ *    is unsatisfiable. A complement whose operand is another expression derives no named
+ *    disjoint pair and is carried only for the `definitions` text; the reading never claims an
+ *    inference it did not make.
+ *
+ * A class whose `equivalentClass` list names an expression carries the rendered expression in
+ * `definitions` (`A ⊓ B`, `A ⊔ B`, `¬A`), so a reader sees why the inferred ancestors are there.
  *
  * ## How the warnings are drawn
  *
@@ -37,21 +52,25 @@
  * refuse the document: every class on a cycle reaches itself through its parents, which is exactly
  * the predicate reported in `cyclic` while the closure still terminates. A class that states
  * itself as its own parent (`A subClassOf A`) is reported the same way even though the quotient
- * edge is dropped from the ancestor walk. A reference to a class the document does not declare
- * (`subClassOf`, `equivalentClass`, `disjointWith`, a property `domain`, an object property's
- * `range`) is recorded in `undeclared` — the model is open at that point, and a view that hid it
- * would present an incomplete model as a complete one. Datatype property ranges are XSD datatypes,
- * not classes, so they are never counted as undeclared class references.
+ * edge is dropped from the ancestor walk. The cycle predicate runs on the stated named-class
+ * graph (equivalence groups collapsed), never on expression-derived edges, because a definition
+ * cycle (`C ≡ A ⊓ B`, `A ⊑ B`) is semantic equivalence rather than a modelling loop. A reference
+ * to a class the document does not declare (`subClassOf`, `equivalentClass`, `disjointWith`, a
+ * property `domain`, an object property's `range`, an expression operand or an expression's own
+ * axioms) is recorded in `undeclared` — the model is open at that point, and a view that hid it
+ * would present an incomplete model as a complete one. Datatype property ranges are XSD
+ * datatypes, not classes, so they are never counted as undeclared class references.
  *
  * ## Determinism
  *
  * Classes and properties are sorted by code point, and so are every ancestor list, inherited
- * property list, equivalent list, super-property list and warning list, so the same document
- * always produces the same reading regardless of the order the classes, parents or axioms were
- * written in. Equivalence groups take the smallest code point as their root, which makes every
- * group-derived answer independent of which class was named first. `links` is the number of
- * closure edges (the sum of every class's ancestor count), including the edges contributed by a
- * cycle.
+ * property list, equivalent list, super-property list, definition list and warning list, so the
+ * same document always produces the same reading regardless of the order the classes, parents or
+ * axioms were written in. Equivalence groups take the smallest code point as their root, which
+ * makes every group-derived answer independent of which class was named first. `definition` text
+ * sorts operands by code point for the same reason. `links` is the number of closure edges (the
+ * sum of every class's ancestor count), including the edges contributed by a cycle and the
+ * ancestors derived through class expressions.
  */
 
 import { codePointCompare } from '@agentix-e/cortex-core/ontology';
@@ -65,6 +84,8 @@ export type ReasoningClass = {
   readonly inherited: readonly string[];
   /** The other declared or referenced classes equivalent to this one, sorted by code point. */
   readonly equivalents: readonly string[];
+  /** Rendered class expressions this class is equivalent to, sorted by code point. */
+  readonly definitions?: readonly string[];
 };
 
 /** One property as the reasoning reading carries it, with its transitive super-properties. */
@@ -99,6 +120,8 @@ export type OntologyReasoning = {
   readonly contradictions: readonly ReasoningContradiction[];
   /** The number of closure edges: the sum of every class's ancestor count. */
   readonly links: number;
+  /** How many named class expressions the document carries. */
+  readonly expressionCount: number;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,15 +148,19 @@ type CheckedClass = {
   readonly disjoint: readonly string[];
 };
 
-function checkClass(raw: unknown): CheckedClass {
+function checkClass(raw: unknown, expressionIds: ReadonlySet<string>): CheckedClass {
   if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
     throw new Error('reasonOntology needs every class to carry a non-blank id');
+  }
+  const disjoint = checkIdList(raw['disjointWith'], 'disjointWith', 'class');
+  if (disjoint.some((id) => expressionIds.has(id))) {
+    throw new Error('reasonOntology needs disjointWith to name classes, not class expressions');
   }
   return {
     id: raw['id'],
     parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
     equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
-    disjoint: checkIdList(raw['disjointWith'], 'disjointWith', 'class'),
+    disjoint,
   };
 }
 
@@ -167,15 +194,75 @@ function checkProperty(raw: unknown): CheckedProperty {
   };
 }
 
+type ExpressionKind = 'intersection' | 'union' | 'complement';
+
+type CheckedExpression = {
+  readonly id: string;
+  readonly kind: ExpressionKind;
+  readonly operands: readonly string[];
+  readonly parents: readonly string[];
+  readonly equivalents: readonly string[];
+};
+
+function checkExpression(raw: unknown): CheckedExpression {
+  if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
+    throw new Error('reasonOntology needs every class expression to carry a non-blank id');
+  }
+  const kind = raw['kind'];
+  if (kind !== 'intersection' && kind !== 'union' && kind !== 'complement') {
+    throw new Error(
+      'reasonOntology needs every class expression kind to be intersection, union or complement',
+    );
+  }
+  const operands = raw['of'];
+  if (
+    !Array.isArray(operands) ||
+    operands.length === 0 ||
+    operands.some((item) => !isNonBlankString(item))
+  ) {
+    throw new Error(
+      'reasonOntology needs every class expression to carry a non-empty operand list',
+    );
+  }
+  if (kind === 'complement' && operands.length !== 1) {
+    throw new Error('reasonOntology needs a complement expression to carry exactly one operand');
+  }
+  return {
+    id: raw['id'],
+    kind,
+    operands: operands as readonly string[],
+    parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
+    equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
+  };
+}
+
+/** Join sorted operands with one operator and wrap the result, for the `definitions` text. */
+function renderExpression(
+  id: string,
+  expressions: ReadonlyMap<string, CheckedExpression>,
+  seen: ReadonlySet<string>,
+): string {
+  const expression = expressions.get(id);
+  if (expression === undefined || seen.has(id)) return id;
+  const next = new Set(seen);
+  next.add(id);
+  const operands = [...expression.operands]
+    .sort(codePointCompare)
+    .map((operand) => renderExpression(operand, expressions, next));
+  if (expression.kind === 'intersection') return `(${operands.join(' ⊓ ')})`;
+  if (expression.kind === 'union') return `(${operands.join(' ⊔ ')})`;
+  return `¬${operands[0]}`;
+}
+
 /**
- * The equivalence partition of every class id the document mentions, declared or referenced.
- *
- * The union-find keeps the smallest code point as a group's root: the representative is then a
- * function of the set of ids, not of the order the axioms were read in. Members carry every id
- * that took part, including referenced classes that were never declared, because a referenced id
- * in an equivalence group is a class reference the reading has to report.
+ * The equivalence partition of every named class id the document mentions, declared or
+ * referenced. Expression ids are never members: equivalence with an expression is carried by the
+ * subsumption closure and reported as a definition, not merged into `equivalents`.
  */
-function equivalenceGroups(classes: readonly CheckedClass[]): {
+function equivalenceGroups(
+  classes: readonly CheckedClass[],
+  namedIds: ReadonlySet<string>,
+): {
   readonly groupOf: (id: string) => string;
   readonly members: ReadonlyMap<string, readonly string[]>;
 } {
@@ -202,12 +289,10 @@ function equivalenceGroups(classes: readonly CheckedClass[]): {
     if (codePointCompare(a, b) <= 0) parent.set(b, a);
     else parent.set(a, b);
   };
+  for (const id of namedIds) node(id);
   for (const entry of classes) {
-    node(entry.id);
-    for (const parentId of entry.parents) node(parentId);
     for (const equivalent of entry.equivalents) {
-      node(equivalent);
-      union(entry.id, equivalent);
+      if (namedIds.has(equivalent)) union(entry.id, equivalent);
     }
   }
   const members = new Map<string, string[]>();
@@ -223,11 +308,12 @@ function equivalenceGroups(classes: readonly CheckedClass[]): {
 
 /**
  * Reason over one ontology document: subclass closure, inherited properties, equivalent classes,
- * disjoint contradictions and model warnings.
+ * disjoint contradictions, class expressions and model warnings.
  *
  * Throws a named error for a malformed document (wrong shapes, blank ids, unknown property kind,
- * duplicate class or property id); a well-formed document always produces a reading, including one
- * with cycles, contradictions or undeclared references, which are reported rather than refused.
+ * duplicate class, property or expression id, an expression id that is also a class id); a
+ * well-formed document always produces a reading, including one with cycles, contradictions,
+ * undeclared references or an unused expression, which are reported rather than refused.
  */
 export function reasonOntology(document: unknown): OntologyReasoning {
   if (!isRecord(document)) {
@@ -242,10 +328,33 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   const rawProperties = document['properties'];
   if (!Array.isArray(rawProperties)) throw new Error('reasonOntology needs properties as an array');
 
+  const checkedExpressions: CheckedExpression[] = [];
+  const expressionById = new Map<string, CheckedExpression>();
+  const rawExpressions = document['expressions'];
+  if (rawExpressions !== undefined) {
+    if (!Array.isArray(rawExpressions)) {
+      throw new Error('reasonOntology needs expressions as an array');
+    }
+    for (const raw of rawExpressions) {
+      const expression = checkExpression(raw);
+      if (expressionById.has(expression.id)) {
+        throw new Error(`reasonOntology received duplicate class expression id "${expression.id}"`);
+      }
+      expressionById.set(expression.id, expression);
+      checkedExpressions.push(expression);
+    }
+  }
+  const expressionIds = new Set(expressionById.keys());
+
   const declared = new Set<string>();
   const checkedClasses: CheckedClass[] = [];
   for (const raw of rawClasses) {
-    const checked = checkClass(raw);
+    const checked = checkClass(raw, expressionIds);
+    if (expressionIds.has(checked.id)) {
+      throw new Error(
+        `reasonOntology received a class expression id "${checked.id}" that is also a class id`,
+      );
+    }
     if (declared.has(checked.id)) {
       throw new Error(`reasonOntology received duplicate class id "${checked.id}"`);
     }
@@ -262,13 +371,134 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     checkedById.set(property.id, property);
   }
 
-  // Equivalence groups: every class-level answer is computed on groups, never on a raw id.
-  const { groupOf, members } = equivalenceGroups(checkedClasses);
+  // Every named id the document mentions takes part in the equivalence partition and the term
+  // universe; expression ids live only in the expression node set.
+  const namedIds = new Set<string>();
+  for (const entry of checkedClasses) {
+    namedIds.add(entry.id);
+    for (const parentId of entry.parents) if (!expressionIds.has(parentId)) namedIds.add(parentId);
+    for (const equivalent of entry.equivalents) {
+      if (!expressionIds.has(equivalent)) namedIds.add(equivalent);
+    }
+    for (const other of entry.disjoint) namedIds.add(other);
+  }
+  for (const expression of checkedExpressions) {
+    for (const operand of expression.operands) {
+      if (!expressionIds.has(operand)) namedIds.add(operand);
+    }
+    for (const parentId of expression.parents) {
+      if (!expressionIds.has(parentId)) namedIds.add(parentId);
+    }
+    for (const equivalent of expression.equivalents) {
+      if (!expressionIds.has(equivalent)) namedIds.add(equivalent);
+    }
+  }
+  for (const property of checkedById.values()) {
+    if (!expressionIds.has(property.domain)) namedIds.add(property.domain);
+    if (property.kind === 'object' && !expressionIds.has(property.range)) {
+      namedIds.add(property.range);
+    }
+  }
+
+  // Equivalence groups: named class answers are computed on groups, never on a raw id.
+  const { groupOf, members } = equivalenceGroups(checkedClasses, namedIds);
+  const nodeOf = (term: string): string => (expressionIds.has(term) ? term : groupOf(term));
+
+  /**
+   * The members of one group: every named id registered a group, so a group that came from the
+   * partition is never absent and the lookup needs no fallback.
+   */
+  const membersOfGroup = (group: string): readonly string[] =>
+    members.get(group) as readonly string[];
+
+  // Subsumption over every named group root and every expression id, reflexive, then closed
+  // under transitivity and the sound intersection/union rules.
+  const sup = new Map<string, Set<string>>();
+  const node = (term: string): string => {
+    const canonical = nodeOf(term);
+    if (!sup.has(canonical)) sup.set(canonical, new Set([canonical]));
+    return canonical;
+  };
+  for (const named of namedIds) node(named);
+  for (const expression of checkedExpressions) sup.set(expression.id, new Set([expression.id]));
+  const addEdge = (from: string, to: string): void => {
+    const source = node(from);
+    const target = node(to);
+    if (source === target) return;
+    (sup.get(source) as Set<string>).add(target);
+  };
+
+  for (const entry of checkedClasses) {
+    for (const parentId of entry.parents) addEdge(entry.id, parentId);
+    for (const equivalent of entry.equivalents) {
+      if (!expressionIds.has(equivalent)) continue;
+      addEdge(entry.id, equivalent);
+      addEdge(equivalent, entry.id);
+    }
+  }
+  for (const expression of checkedExpressions) {
+    if (expression.kind === 'intersection') {
+      for (const operand of expression.operands) addEdge(expression.id, operand);
+    } else if (expression.kind === 'union') {
+      for (const operand of expression.operands) addEdge(operand, expression.id);
+    }
+    for (const parentId of expression.parents) addEdge(expression.id, parentId);
+    for (const equivalent of expression.equivalents) {
+      addEdge(expression.id, equivalent);
+      addEdge(equivalent, expression.id);
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const reachable of sup.values()) {
+      for (const middle of [...reachable]) {
+        // Every reachable node was inserted into `sup` when its group or expression was made,
+        // so the lookup is always present.
+        const above = sup.get(middle) as Set<string>;
+        for (const target of above) {
+          if (!reachable.has(target)) {
+            reachable.add(target);
+            changed = true;
+          }
+        }
+      }
+    }
+    for (const expression of checkedExpressions) {
+      if (expression.kind === 'intersection') {
+        const operands = expression.operands.map(nodeOf);
+        for (const reachable of sup.values()) {
+          if (reachable.has(expression.id)) continue;
+          if (operands.every((operand) => reachable.has(operand))) {
+            reachable.add(expression.id);
+            changed = true;
+          }
+        }
+      } else if (expression.kind === 'union') {
+        const operandSets = expression.operands.map(
+          (operand) => sup.get(nodeOf(operand)) as Set<string>,
+        );
+        const first = operandSets[0] as Set<string>;
+        const reachable = sup.get(expression.id) as Set<string>;
+        for (const candidate of first) {
+          if (reachable.has(candidate)) continue;
+          if (operandSets.every((set) => set.has(candidate))) {
+            reachable.add(candidate);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Cycle predicate: the stated named-parent quotient graph, untouched by expressions.
   const parentsOfGroup = new Map<string, Set<string>>();
   const selfParent = new Set<string>();
   for (const entry of checkedClasses) {
     const group = groupOf(entry.id);
     for (const parentId of entry.parents) {
+      if (expressionIds.has(parentId)) continue;
       if (parentId === entry.id) selfParent.add(entry.id);
       const parentGroup = groupOf(parentId);
       if (parentGroup === group) continue;
@@ -277,30 +507,6 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       else set.add(parentGroup);
     }
   }
-
-  /**
-   * The members of one group: every id that took part registered a group, so a group that came
-   * from the partition is never absent and the lookup needs no fallback.
-   */
-  const membersOfGroup = (group: string): readonly string[] =>
-    members.get(group) as readonly string[];
-
-  /** Every member of every group reachable from `start`, excluding the start group itself. */
-  const ancestorsOfGroup = (start: string): ReadonlySet<string> => {
-    const seen = new Set<string>([start]);
-    const found = new Set<string>();
-    const stack = [...(parentsOfGroup.get(start) ?? [])];
-    while (stack.length > 0) {
-      const group = stack.pop() as string;
-      if (seen.has(group)) continue;
-      seen.add(group);
-      for (const member of membersOfGroup(group)) found.add(member);
-      for (const parent of parentsOfGroup.get(group) ?? []) stack.push(parent);
-    }
-    return found;
-  };
-
-  /** Whether the quotient graph has a path of length at least one from `start` back to itself. */
   const groupIsCyclic = (start: string): boolean => {
     const seen = new Set<string>();
     const stack = [...(parentsOfGroup.get(start) ?? [])];
@@ -312,6 +518,19 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       for (const parent of parentsOfGroup.get(group) ?? []) stack.push(parent);
     }
     return false;
+  };
+
+  /** Every named class above one group root, excluding that root's own group members. */
+  const namedAncestorsOf = (group: string): Set<string> => {
+    const own = new Set(membersOfGroup(group));
+    const found = new Set<string>();
+    for (const term of sup.get(group) as Set<string>) {
+      if (expressionIds.has(term)) continue;
+      for (const member of membersOfGroup(term)) {
+        if (!own.has(member)) found.add(member);
+      }
+    }
+    return found;
   };
 
   /** Transitive `subPropertyOf` closure of one property, itself excluded. */
@@ -344,19 +563,35 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     codePointCompare(left.id, right.id),
   );
   const cyclic: string[] = [];
-  /** The closure of one declared class: itself, its equivalent group and every ancestor. */
+  /** The closure of one declared class: itself, its equivalent group and every named ancestor. */
   const closures = new Map<string, ReadonlySet<string>>();
+  const ancestorsByClass = new Map<string, ReadonlySet<string>>();
   for (const entry of sortedClasses) {
     const group = groupOf(entry.id);
     if (groupIsCyclic(group) || selfParent.has(entry.id)) cyclic.push(entry.id);
+    const ancestors = namedAncestorsOf(group);
+    ancestorsByClass.set(entry.id, ancestors);
     const closure = new Set<string>(membersOfGroup(group));
-    for (const ancestor of ancestorsOfGroup(group)) closure.add(ancestor);
+    for (const ancestor of ancestors) closure.add(ancestor);
     closures.set(entry.id, closure);
   }
 
+  const definitionIdsOf = (entry: CheckedClass): Set<string> => {
+    const found = new Set<string>();
+    for (const equivalent of entry.equivalents) {
+      if (expressionIds.has(equivalent)) found.add(equivalent);
+    }
+    for (const expression of checkedExpressions) {
+      if (expression.equivalents.includes(entry.id)) found.add(expression.id);
+    }
+    return found;
+  };
+
   const classes: ReasoningClass[] = sortedClasses.map((entry) => {
     const closure = closures.get(entry.id) as ReadonlySet<string>;
-    const ancestors = [...ancestorsOfGroup(groupOf(entry.id))].sort(codePointCompare);
+    const ancestors = [...(ancestorsByClass.get(entry.id) as ReadonlySet<string>)].sort(
+      codePointCompare,
+    );
     const equivalents = [...membersOfGroup(groupOf(entry.id))]
       .filter((member) => member !== entry.id)
       .sort(codePointCompare);
@@ -369,11 +604,15 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         });
       })
       .map((property) => property.id);
+    const definitions = [...definitionIdsOf(entry)]
+      .map((expressionId) => renderExpression(expressionId, expressionById, new Set()))
+      .sort(codePointCompare);
     return Object.freeze({
       id: entry.id,
       ancestors: Object.freeze(ancestors),
       inherited: Object.freeze(inherited),
       equivalents: Object.freeze(equivalents),
+      ...(definitions.length === 0 ? {} : { definitions: Object.freeze(definitions) }),
     });
   });
 
@@ -382,30 +621,56 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     for (const member of membersOfGroup(groupOf(entry.id))) {
       if (member !== entry.id && !declared.has(member)) referenced.add(member);
     }
-    for (const ancestor of ancestorsOfGroup(groupOf(entry.id))) {
+    for (const ancestor of ancestorsByClass.get(entry.id) as ReadonlySet<string>) {
       if (!declared.has(ancestor)) referenced.add(ancestor);
     }
     for (const other of entry.disjoint) {
-      if (!declared.has(other)) referenced.add(other);
+      if (!declared.has(other) && !expressionIds.has(other)) referenced.add(other);
+    }
+  }
+  for (const expression of checkedExpressions) {
+    for (const operand of expression.operands) {
+      if (!declared.has(operand) && !expressionIds.has(operand)) referenced.add(operand);
+    }
+    for (const target of expression.parents) {
+      if (!declared.has(target) && !expressionIds.has(target)) referenced.add(target);
+    }
+    for (const target of expression.equivalents) {
+      if (!declared.has(target) && !expressionIds.has(target)) referenced.add(target);
     }
   }
   for (const property of properties) {
-    if (!declared.has(property.domain)) referenced.add(property.domain);
-    if (property.kind === 'object' && !declared.has(property.range)) {
+    if (!declared.has(property.domain) && !expressionIds.has(property.domain)) {
+      referenced.add(property.domain);
+    }
+    if (
+      property.kind === 'object' &&
+      !declared.has(property.range) &&
+      !expressionIds.has(property.range)
+    ) {
       referenced.add(property.range);
     }
   }
 
   const disjointPairs: [string, string][] = [];
   const seenPairs = new Set<string>();
+  const addPair = (left: string, right: string): void => {
+    const [first, second] = codePointCompare(left, right) <= 0 ? [left, right] : [right, left];
+    const key = `${first}\u0000${second}`;
+    if (seenPairs.has(key)) return;
+    seenPairs.add(key);
+    disjointPairs.push([first, second]);
+  };
   for (const entry of sortedClasses) {
-    for (const other of entry.disjoint) {
-      const [first, second] =
-        codePointCompare(entry.id, other) <= 0 ? [entry.id, other] : [other, entry.id];
-      const key = `${first}\u0000${second}`;
-      if (seenPairs.has(key)) continue;
-      seenPairs.add(key);
-      disjointPairs.push([first, second]);
+    for (const other of entry.disjoint) addPair(entry.id, other);
+  }
+  for (const expression of checkedExpressions) {
+    if (expression.kind !== 'complement') continue;
+    const negated = expression.operands[0];
+    if (negated === undefined || expressionIds.has(negated)) continue;
+    for (const entry of sortedClasses) {
+      const reachable = sup.get(groupOf(entry.id)) as Set<string>;
+      if (reachable.has(expression.id)) addPair(entry.id, negated);
     }
   }
   disjointPairs.sort(
@@ -435,5 +700,6 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     cyclic: Object.freeze(cyclic.sort(codePointCompare)),
     contradictions: Object.freeze(contradictions),
     links,
+    expressionCount: checkedExpressions.length,
   });
 }

@@ -42,6 +42,25 @@
  * `droppedProperties`; the page prints both counts so an incomplete model is never presented as a
  * complete one.
  *
+ * ## Class expressions
+ *
+ * OWL's class expressions are anonymous nodes built from `owl:intersectionOf`, `owl:unionOf` and
+ * `owl:complementOf`. A blank node carrying one of those predicates is read as an expression: the
+ * intersection and union forms walk their `rdf:first`/`rdf:rest` list to `rdf:nil`, taking each
+ * named member as its IRI and each blank member as a nested expression, and the complement form
+ * takes its single operand. An expression is identified structurally (`expr:intersection(A, B)`
+ * with sorted operands, `expr:union(…)`, `expr:complement(A)`), so two uploads that state the same
+ * expression through different blank-node labels produce the same document. A named class
+ * `owl:equivalentClass` an expression writes the expression's id into the class's
+ * `equivalentClass`, an expression `rdfs:subClassOf` a named class writes it into the
+ * expression's `subClassOf`, and an expression `owl:equivalentClass` a named class writes the
+ * class into the expression's `equivalentClass`; the reasoner derives the closure and prints the
+ * rendered expression as the class's definition. The triples that built a resolved expression
+ * (its type, its operator, and its list links) count as read rather than ignored; an expression
+ * whose list dangles or loops, whose operand is a blank node that is not itself an expression, or
+ * whose operand is a complement of a literal stays out of the document and its triples stay
+ * counted in `ignored`.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -75,6 +94,9 @@ const OWL_EQUIVALENT_CLASS = `${OWL_NAMESPACE}equivalentClass`;
 const OWL_DISJOINT_WITH = `${OWL_NAMESPACE}disjointWith`;
 const OWL_ALL_DISJOINT_CLASSES = `${OWL_NAMESPACE}AllDisjointClasses`;
 const OWL_MEMBERS = `${OWL_NAMESPACE}members`;
+const OWL_INTERSECTION_OF = `${OWL_NAMESPACE}intersectionOf`;
+const OWL_UNION_OF = `${OWL_NAMESPACE}unionOf`;
+const OWL_COMPLEMENT_OF = `${OWL_NAMESPACE}complementOf`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -101,10 +123,20 @@ type ImportedProperty = {
   readonly subPropertyOf?: readonly string[];
 };
 
+/** One class expression in the imported document, with its structural id and operands. */
+type ImportedExpression = {
+  readonly id: string;
+  readonly kind: 'intersection' | 'union' | 'complement';
+  readonly of: readonly string[];
+  readonly subClassOf?: readonly string[];
+  readonly equivalentClass?: readonly string[];
+};
+
 /** The document the reasoner reasons over, as the import produces it. */
 type ImportedOntology = {
   readonly id: string;
   readonly classes: readonly ImportedClass[];
+  readonly expressions?: readonly ImportedExpression[];
   readonly properties: readonly ImportedProperty[];
 };
 
@@ -114,6 +146,7 @@ export type OntologySourceSummary = {
   readonly triples: number;
   readonly ignored: number;
   readonly droppedProperties: number;
+  readonly expressions: number;
 };
 
 /** One imported upload: the document and its summary, or the refusals that stopped the mapping. */
@@ -275,6 +308,129 @@ export async function readOntologySource(
       }
     }
   }
+  // Read the anonymous class expressions: a blank node carrying one operator predicate. Each is
+  // evaluated bottom-up so a nested operand has its structural id before its parent does.
+  const expressionDecl = new Map<
+    string,
+    {
+      readonly kind: 'intersection' | 'union' | 'complement';
+      readonly term: string;
+      readonly termKind: string;
+    }
+  >();
+  for (const triple of triples) {
+    if (
+      triple.predicate !== OWL_INTERSECTION_OF &&
+      triple.predicate !== OWL_UNION_OF &&
+      triple.predicate !== OWL_COMPLEMENT_OF
+    ) {
+      continue;
+    }
+    if (isNamed(triple.subject) || expressionDecl.has(triple.subject)) continue;
+    const kind =
+      triple.predicate === OWL_INTERSECTION_OF
+        ? 'intersection'
+        : triple.predicate === OWL_UNION_OF
+          ? 'union'
+          : 'complement';
+    expressionDecl.set(triple.subject, { kind, term: triple.object, termKind: triple.objectKind });
+  }
+  type BuiltExpression = {
+    readonly id: string;
+    readonly kind: 'intersection' | 'union' | 'complement';
+    readonly of: readonly string[];
+  };
+  const builtByNode = new Map<string, BuiltExpression>();
+  const usedExpressionNodes = new Set<string>();
+  const usedExpressionListNodes = new Set<string>();
+  const evaluating = new Set<string>();
+  const buildExpression = (node: string): BuiltExpression | null => {
+    const cached = builtByNode.get(node);
+    if (cached !== undefined) return cached;
+    const decl = expressionDecl.get(node);
+    if (decl === undefined || evaluating.has(node)) return null;
+    evaluating.add(node);
+    let built: BuiltExpression | null = null;
+    if (decl.kind === 'complement') {
+      if (decl.termKind === 'literal') {
+        built = null;
+      } else if (isNamed(decl.term)) {
+        built = { id: `expr:complement(${decl.term})`, kind: 'complement', of: [decl.term] };
+      } else {
+        const inner = buildExpression(decl.term);
+        if (inner !== null) {
+          built = {
+            id: `expr:complement(${inner.id})`,
+            kind: 'complement',
+            of: [inner.id],
+          };
+        }
+      }
+    } else {
+      const list = resolveList(decl.term, firstOf, restOf);
+      if (list !== null && list.members.length > 0) {
+        const operands: string[] = [];
+        let valid = true;
+        for (const member of list.members) {
+          if (isNamed(member)) {
+            operands.push(member);
+            continue;
+          }
+          const inner = buildExpression(member);
+          if (inner === null) {
+            valid = false;
+            break;
+          }
+          operands.push(inner.id);
+        }
+        if (valid) {
+          operands.sort(codePointCompare);
+          built = {
+            id: `expr:${decl.kind}(${operands.join(', ')})`,
+            kind: decl.kind,
+            of: operands,
+          };
+          for (const listNode of list.nodes) usedExpressionListNodes.add(listNode);
+        }
+      }
+    }
+    evaluating.delete(node);
+    if (built !== null) {
+      builtByNode.set(node, built);
+      usedExpressionNodes.add(node);
+    }
+    return built;
+  };
+  for (const node of [...expressionDecl.keys()].sort(codePointCompare)) buildExpression(node);
+  const expressionIdOfNode = (node: string): string | undefined => builtByNode.get(node)?.id;
+  /** Resolve a triple term to its id: a named IRI as-is, a blank expression node to its id. */
+  const termNode = (term: string): { readonly id: string; readonly expression: boolean } | null => {
+    if (isNamed(term)) return { id: term, expression: false };
+    const expressionId = expressionIdOfNode(term);
+    return expressionId === undefined ? null : { id: expressionId, expression: true };
+  };
+  const expressionParents = new Map<string, Set<string>>();
+  const expressionEquivalents = new Map<string, Set<string>>();
+  const expressionTripleKey = (triple: Triple): string =>
+    `${triple.subject}\u0000${triple.predicate}\u0000${triple.object}`;
+  const consumedExpressionTriples = new Set<string>();
+  for (const triple of triples) {
+    if (
+      usedExpressionNodes.has(triple.subject) &&
+      ((triple.predicate === RDF_TYPE && triple.object === OWL_CLASS) ||
+        triple.predicate === OWL_INTERSECTION_OF ||
+        triple.predicate === OWL_UNION_OF ||
+        triple.predicate === OWL_COMPLEMENT_OF)
+    ) {
+      consumedExpressionTriples.add(expressionTripleKey(triple));
+    }
+    if (
+      usedExpressionListNodes.has(triple.subject) &&
+      (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
+    ) {
+      consumedExpressionTriples.add(expressionTripleKey(triple));
+    }
+  }
   let ignored = 0;
   for (const triple of triples) {
     let supported = false;
@@ -303,33 +459,51 @@ export async function readOntologySource(
       }
     } else if (
       triple.predicate === RDFS_SUBCLASS &&
-      triple.objectKind === 'iri' &&
-      isNamed(triple.subject) &&
-      isNamed(triple.object)
+      (triple.objectKind === 'iri' || triple.objectKind === 'blank')
     ) {
-      classIds.add(triple.subject);
-      addTo(parents, triple.subject, triple.object);
-      supported = true;
+      const subject = termNode(triple.subject);
+      const object = termNode(triple.object);
+      if (subject !== null && object !== null) {
+        if (subject.expression) {
+          addTo(expressionParents, subject.id, object.id);
+        } else {
+          classIds.add(subject.id);
+          addTo(parents, subject.id, object.id);
+        }
+        supported = true;
+      }
     } else if (
       triple.predicate === OWL_EQUIVALENT_CLASS &&
-      triple.objectKind === 'iri' &&
-      isNamed(triple.subject) &&
-      isNamed(triple.object)
+      (triple.objectKind === 'iri' || triple.objectKind === 'blank')
     ) {
-      classIds.add(triple.subject);
-      addTo(equivalents, triple.subject, triple.object);
-      addTo(equivalents, triple.object, triple.subject);
-      supported = true;
+      const subject = termNode(triple.subject);
+      const object = termNode(triple.object);
+      if (subject !== null && object !== null) {
+        if (!subject.expression && !object.expression) {
+          classIds.add(subject.id);
+          addTo(equivalents, subject.id, object.id);
+          addTo(equivalents, object.id, subject.id);
+          supported = true;
+        } else {
+          if (!subject.expression) classIds.add(subject.id);
+          const expressionSide = subject.expression ? subject : object;
+          const otherSide = subject.expression ? object : subject;
+          addTo(expressionEquivalents, expressionSide.id, otherSide.id);
+          supported = true;
+        }
+      }
     } else if (
       triple.predicate === OWL_DISJOINT_WITH &&
-      triple.objectKind === 'iri' &&
-      isNamed(triple.subject) &&
-      isNamed(triple.object)
+      (triple.objectKind === 'iri' || triple.objectKind === 'blank')
     ) {
-      classIds.add(triple.subject);
-      addTo(disjoints, triple.subject, triple.object);
-      addTo(disjoints, triple.object, triple.subject);
-      supported = true;
+      const subject = termNode(triple.subject);
+      const object = termNode(triple.object);
+      if (subject !== null && object !== null && !subject.expression && !object.expression) {
+        classIds.add(subject.id);
+        addTo(disjoints, subject.id, object.id);
+        addTo(disjoints, object.id, subject.id);
+        supported = true;
+      }
     } else if (
       triple.predicate === RDFS_SUBPROPERTY &&
       triple.objectKind === 'iri' &&
@@ -347,7 +521,13 @@ export async function readOntologySource(
       addTo(triple.predicate === RDFS_DOMAIN ? domains : ranges, triple.subject, triple.object);
       supported = true;
     }
-    if (!supported && !isDisjointListTriple(triple, listNodes)) ignored += 1;
+    if (
+      !supported &&
+      !isDisjointListTriple(triple, listNodes) &&
+      !consumedExpressionTriples.has(expressionTripleKey(triple))
+    ) {
+      ignored += 1;
+    }
   }
   if (classIds.size === 0) {
     return {
@@ -399,15 +579,34 @@ export async function readOntologySource(
       ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
     });
   }
+  const expressionById = new Map<string, BuiltExpression>();
+  for (const built of builtByNode.values()) expressionById.set(built.id, built);
+  const expressions: ImportedExpression[] = [...expressionById.values()]
+    .sort((left, right) => codePointCompare(left.id, right.id))
+    .map((built) => {
+      const stated = expressionParents.get(built.id);
+      const equivalent = expressionEquivalents.get(built.id);
+      return {
+        id: built.id,
+        kind: built.kind,
+        of: built.of,
+        ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
+        ...(equivalent === undefined
+          ? {}
+          : { equivalentClass: [...equivalent].sort(codePointCompare) }),
+      };
+    });
   return {
     ok: true,
     formatId: chunks.formatId,
     triples: triples.length,
     ignored,
     droppedProperties,
+    expressions: expressions.length,
     document: {
       id: ontologyIdOf(ontologyIri, fileName),
       classes,
+      ...(expressions.length === 0 ? {} : { expressions }),
       properties,
     },
   };

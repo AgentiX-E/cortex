@@ -44,6 +44,10 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
       { kind: 'metric', props: { label: 'classes', value: String(reasoning.classes.length) } },
       {
         kind: 'metric',
+        props: { label: 'expressions', value: String(reasoning.expressionCount) },
+      },
+      {
+        kind: 'metric',
         props: { label: 'properties', value: String(reasoning.properties.length) },
       },
       { kind: 'metric', props: { label: 'links', value: String(reasoning.links) } },

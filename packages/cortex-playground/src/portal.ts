@@ -663,6 +663,7 @@ function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
         kind: 'metric',
         props: { label: 'dropped properties', value: String(source.droppedProperties) },
       },
+      { kind: 'metric', props: { label: 'expressions', value: String(source.expressions) } },
     ],
   };
 }
@@ -735,7 +736,11 @@ export function renderReasoningPage(
         entry.inherited.length === 0
           ? ''
           : ` <span class="pg-inherited">${entry.inherited.map((id) => escapeHtml(id)).join(', ')}</span>`;
-      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${equivalents}${inherited}</li>`;
+      const definitions =
+        (entry.definitions ?? []).length === 0
+          ? ''
+          : ` <span class="pg-definition">${(entry.definitions ?? []).map((text) => escapeHtml(text)).join(', ')}</span>`;
+      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${equivalents}${inherited}${definitions}</li>`;
     })
     .join('');
   const classes =

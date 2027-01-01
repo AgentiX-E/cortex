@@ -26,6 +26,7 @@ describe('reasoningComponent', () => {
       children: [
         { kind: 'metric', props: { label: 'ontology', value: 'animals' } },
         { kind: 'metric', props: { label: 'classes', value: '3' } },
+        { kind: 'metric', props: { label: 'expressions', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '2' } },
         { kind: 'metric', props: { label: 'links', value: '3' } },
         { kind: 'metric', props: { label: 'undeclared', value: '2' } },
@@ -51,6 +52,7 @@ describe('reasoningComponent', () => {
       children: [
         { kind: 'metric', props: { label: 'ontology', value: 'loop' } },
         { kind: 'metric', props: { label: 'classes', value: '2' } },
+        { kind: 'metric', props: { label: 'expressions', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '0' } },
         { kind: 'metric', props: { label: 'links', value: '2' } },
         { kind: 'metric', props: { label: 'undeclared', value: '0' } },
@@ -144,6 +146,7 @@ describe('renderReasoningPage', () => {
       triples: 14,
       ignored: 2,
       droppedProperties: 1,
+      expressions: 0,
     });
     const sourceAt = html.indexOf('<section class="pg-source">');
     const panelAt = html.indexOf('class="pg-panel"');
@@ -162,6 +165,34 @@ describe('renderReasoningPage', () => {
     expect(html).toContain(
       '<span class="pg-metric-label">dropped properties</span><strong class="pg-metric-value">1</strong>',
     );
+    expect(html).toContain(
+      '<span class="pg-metric-label">expressions</span><strong class="pg-metric-value">0</strong>',
+    );
+  });
+
+  it('prints class expression counts and definitions with escaped operand text', () => {
+    const reasoning = reasonOntology({
+      id: 'defs',
+      classes: [
+        { id: 'A' },
+        { id: 'B' },
+        { id: 'Pet', equivalentClass: ['e'] },
+        { id: 'X<y>', equivalentClass: ['e2'] },
+      ],
+      properties: [],
+      expressions: [
+        { id: 'e', kind: 'intersection', of: ['B', 'A'] },
+        { id: 'e2', kind: 'complement', of: ['<tag>'] },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-metric-label">expressions</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain('<span class="pg-definition">(A ⊓ B)</span>');
+    expect(html).toContain('<span class="pg-definition">¬&lt;tag&gt;</span>');
+    expect(html).toContain('<code>X&lt;y&gt;</code>');
+    expect(html).not.toContain('<tag>');
   });
 
   it('refuses to print an import summary the catalogue refuses', () => {
@@ -171,6 +202,7 @@ describe('renderReasoningPage', () => {
         triples: 1,
         ignored: 0,
         droppedProperties: 0,
+        expressions: 0,
       }),
     ).toThrow(/portal refused the ontology source view/);
   });

@@ -433,3 +433,255 @@ ex:D a owl:Class .
     expect(classless.refusals[0]?.reason).toBe('no-classes');
   });
 });
+
+describe('readOntologySource class expressions', () => {
+  const EXPRESSIONS = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:C a owl:Class .
+ex:Parent a owl:Class .
+ex:Pet a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( ex:A ex:B ) ] ; rdfs:subClassOf ex:Parent .
+ex:NotB a owl:Class ; owl:equivalentClass [ owl:complementOf ex:B ] .
+ex:Nested a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:C [ owl:unionOf ( ex:A ex:B ) ] ) ] .
+`;
+
+  it('maps intersection, union and complement expressions onto the reasoning document', async () => {
+    const reading = await readOntologySource('expressions.ttl', encoder.encode(EXPRESSIONS));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.formatId).toBe('turtle');
+    expect(reading.triples).toBe(28);
+    expect(reading.ignored).toBe(0);
+    expect(reading.expressions).toBe(4);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:complement(http://example.org/B)',
+        kind: 'complement',
+        of: ['http://example.org/B'],
+        equivalentClass: ['http://example.org/NotB'],
+      },
+      {
+        id: 'expr:intersection(expr:union(http://example.org/A, http://example.org/B), http://example.org/C)',
+        kind: 'intersection',
+        of: ['expr:union(http://example.org/A, http://example.org/B)', 'http://example.org/C'],
+        equivalentClass: ['http://example.org/Nested'],
+      },
+      {
+        id: 'expr:intersection(http://example.org/A, http://example.org/B)',
+        kind: 'intersection',
+        of: ['http://example.org/A', 'http://example.org/B'],
+        equivalentClass: ['http://example.org/Pet'],
+      },
+      {
+        id: 'expr:union(http://example.org/A, http://example.org/B)',
+        kind: 'union',
+        of: ['http://example.org/A', 'http://example.org/B'],
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.expressionCount).toBe(4);
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(byId.get('http://example.org/Pet')).toEqual({
+      id: 'http://example.org/Pet',
+      ancestors: ['http://example.org/A', 'http://example.org/B', 'http://example.org/Parent'],
+      inherited: [],
+      equivalents: [],
+      definitions: ['(http://example.org/A ⊓ http://example.org/B)'],
+    });
+    expect(byId.get('http://example.org/Nested')?.definitions).toEqual([
+      '((http://example.org/A ⊔ http://example.org/B) ⊓ http://example.org/C)',
+    ]);
+    expect(byId.get('http://example.org/NotB')?.definitions).toEqual(['¬http://example.org/B']);
+    expect(reasoning.undeclared).toEqual([]);
+  });
+
+  it('gives the same expression document whatever the operand order and statement order', async () => {
+    const forward = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:Pet a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:A ex:B ) ] .
+`;
+    const reversed = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+ex:Pet a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:B ex:A ) ] .
+ex:B a owl:Class .
+ex:A a owl:Class .
+`;
+    const first = await readOntologySource('order.ttl', encoder.encode(forward));
+    const second = await readOntologySource('order.ttl', encoder.encode(reversed));
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.ignored).toBe(0);
+    expect(second.ignored).toBe(0);
+    expect(first.document).toEqual(second.document);
+    expect(first.document.expressions).toEqual([
+      {
+        id: 'expr:intersection(http://example.org/A, http://example.org/B)',
+        kind: 'intersection',
+        of: ['http://example.org/A', 'http://example.org/B'],
+        equivalentClass: ['http://example.org/Pet'],
+      },
+    ]);
+  });
+
+  it('maps expressions from OWL Functional, RDF/XML and expression-side axioms', async () => {
+    const functional = `Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/expr>
+ Declaration(Class(:A))
+ Declaration(Class(:B))
+ Declaration(Class(:Pet))
+ EquivalentClasses(:Pet ObjectIntersectionOf(:A :B))
+ SubClassOf(:Pet ObjectUnionOf(:A :B))
+)
+`;
+    const parsed = await readOntologySource('expressions.ofn', encoder.encode(functional));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.formatId).toBe('owl-functional');
+    expect(parsed.ignored).toBe(0);
+    expect(parsed.expressions).toBe(2);
+    expect(parsed.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/B' },
+      {
+        id: 'http://example.org/Pet',
+        subClassOf: ['expr:union(http://example.org/A, http://example.org/B)'],
+      },
+    ]);
+    expect(parsed.document.expressions).toEqual([
+      {
+        id: 'expr:intersection(http://example.org/A, http://example.org/B)',
+        kind: 'intersection',
+        of: ['http://example.org/A', 'http://example.org/B'],
+        equivalentClass: ['http://example.org/Pet'],
+      },
+      {
+        id: 'expr:union(http://example.org/A, http://example.org/B)',
+        kind: 'union',
+        of: ['http://example.org/A', 'http://example.org/B'],
+      },
+    ]);
+
+    const rdfxml = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="http://example.org/A"/>
+  <owl:Class rdf:about="http://example.org/B"/>
+  <owl:Class rdf:about="http://example.org/Pet">
+    <owl:equivalentClass>
+      <owl:Class>
+        <owl:intersectionOf rdf:parseType="Collection">
+          <owl:Class rdf:about="http://example.org/A"/>
+          <owl:Class rdf:about="http://example.org/B"/>
+        </owl:intersectionOf>
+      </owl:Class>
+    </owl:equivalentClass>
+  </owl:Class>
+</rdf:RDF>
+`;
+    const fromXml = await readOntologySource('expressions.rdf', encoder.encode(rdfxml));
+    expect(fromXml.ok).toBe(true);
+    if (!fromXml.ok) return;
+    expect(fromXml.formatId).toBe('rdfxml');
+    expect(fromXml.ignored).toBe(0);
+    expect(fromXml.expressions).toBe(1);
+
+    const expressionSide = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:Special a owl:Class .
+[ a owl:Class ; owl:unionOf ( ex:A ex:B ) ; owl:equivalentClass ex:Special ; rdfs:subClassOf ex:A ] .
+`;
+    const axiom = await readOntologySource('axioms.ttl', encoder.encode(expressionSide));
+    expect(axiom.ok).toBe(true);
+    if (!axiom.ok) return;
+    expect(axiom.ignored).toBe(0);
+    expect(axiom.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/B' },
+      { id: 'http://example.org/Special' },
+    ]);
+    expect(axiom.document.expressions).toEqual([
+      {
+        id: 'expr:union(http://example.org/A, http://example.org/B)',
+        kind: 'union',
+        of: ['http://example.org/A', 'http://example.org/B'],
+        equivalentClass: ['http://example.org/Special'],
+        subClassOf: ['http://example.org/A'],
+      },
+    ]);
+  });
+
+  it('keeps looping lists, restriction operands and literal complements out of the document', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+ex:A a owl:Class .
+ex:Broken a owl:Class ; owl:equivalentClass [ owl:intersectionOf _:loop ] .
+_:loop rdf:first ex:A ; rdf:rest _:loop .
+ex:WithRestr a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:A [ a owl:Restriction ] ) ] .
+ex:NotLit a owl:Class ; owl:equivalentClass [ owl:complementOf "x" ] .
+ex:A owl:disjointWith [ a owl:Restriction ] .
+ex:Valid a owl:Class ; owl:equivalentClass [ owl:unionOf ( ex:A ) ] .
+`;
+    const reading = await readOntologySource('bad-expressions.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.expressions).toBe(1);
+    expect(reading.ignored).toBeGreaterThan(0);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/Broken' },
+      { id: 'http://example.org/NotLit' },
+      { id: 'http://example.org/Valid' },
+      { id: 'http://example.org/WithRestr' },
+    ]);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:union(http://example.org/A)',
+        kind: 'union',
+        of: ['http://example.org/A'],
+        equivalentClass: ['http://example.org/Valid'],
+      },
+    ]);
+  });
+
+  it('reads a complement of a nested expression and reasons over its definition', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:NotUnion a owl:Class ; owl:equivalentClass [ owl:complementOf [ owl:unionOf ( ex:A ex:B ) ] ] .
+`;
+    const reading = await readOntologySource('nested.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(0);
+    expect(reading.expressions).toBe(2);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:complement(expr:union(http://example.org/A, http://example.org/B))',
+        kind: 'complement',
+        of: ['expr:union(http://example.org/A, http://example.org/B)'],
+        equivalentClass: ['http://example.org/NotUnion'],
+      },
+      {
+        id: 'expr:union(http://example.org/A, http://example.org/B)',
+        kind: 'union',
+        of: ['http://example.org/A', 'http://example.org/B'],
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(
+      reasoning.classes.find((entry) => entry.id === 'http://example.org/NotUnion')?.definitions,
+    ).toEqual(['¬(http://example.org/A ⊔ http://example.org/B)']);
+  });
+});

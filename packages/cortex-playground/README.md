@@ -547,10 +547,22 @@ groups); `subPropertyOf` narrows the domain licence, because using a sub-propert
 every super-property, so a class inherits a property only when the property's own domain and every
 declared super-property domain hold for that class; the transitive super-property chain is reported
 as `superProperties`. All lists are sorted by code point, so the result does not depend on input
-order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (six
-counts, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge) and
-`renderReasoningPage` prints the escaped classes, equivalents, super-properties, contradiction
-lines and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The portal
+order, and malformed documents throw a named error. An optional `expressions` array adds OWL class expressions: each entry is
+`{ id, kind: 'intersection' | 'union' | 'complement', of, subClassOf?, equivalentClass? }`. The
+reasoner closes `subClassOf` over the named groups and the expressions (an intersection is below
+every operand, every operand below a union, and an intersection above every class that reaches all
+its operands; a union above every class that is above all its operands), reads a complement through
+disjointness (`X ⊑ ¬A` makes `X` disjoint with `A`, and a complement of an expression is carried only
+for its definition), and renders each class's `definitions` from the expressions it is equivalent
+to, recursively and with sorted operands (`(A ⊓ B)`, `(A ⊔ B)`, `¬A`). Expression ids are structural
+(`expr:intersection(A, B)`, sorted operands), so two uploads that state the same expression with
+different blank-node labels produce the same document; an expression id may not equal a class id,
+`disjointWith` may not name an expression, and a union or intersection operand naming no declared
+class is reported in `undeclared`. `reasoningComponent` is the closed summary (ontology id, class,
+expression, property, link, undeclared, equivalent-pair and contradiction metrics, a `cyclic` or
+`closed` badge and a `contradicted` or `consistent` badge) and
+`renderReasoningPage` prints the escaped classes, ancestors, equivalents, inherited properties,
+definitions, super-properties, contradiction lines and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`. The portal
 routes are `GET /reasoning` (the no-script form: a JSON `document` box, an optional JSON `file` and
 an optional RDF/OWL `ontology` file) and `POST /reasoning` (multipart reasoning page; pasted text
 wins over the JSON file; malformed JSON and a document the reasoner rejects are 400s naming the
@@ -569,13 +581,23 @@ become reasoner input through one mapping. An `owl:AllDisjointClasses` node with
 RDF list — how RDF/XML and Turtle state `DisjointClasses(:A :B :C)` — is expanded into pairwise
 `owl:disjointWith` statements: the list is walked from its head to `rdf:nil`, every pair of named
 class members becomes a symmetric disjointness, and the triples that made up a resolved list count
-as read rather than ignored; a member that is not a named class (a class expression), a list that
-dangles or loops, and triples left outside a resolved list stay ignored. The answer page prints an
-`Imported ontology` panel
-(format, triples, ignored, dropped properties) before the reasoning summary: `ignored` counts every
-triple outside that subset (labels, individuals, blank-node restrictions, class expressions,
-`owl:AllDisjointProperties` lists) and `droppedProperties` counts properties that do not end with
-exactly one domain and one range. A JSON document and an ontology
+as read rather than ignored; a member that is not a named class, a list that dangles or loops, and
+triples left outside a resolved list stay ignored. A blank node carrying `owl:intersectionOf` or
+`owl:unionOf` over an RDF list, or `owl:complementOf` over one class, becomes an entry of the
+document's `expressions` array: nested expressions are read bottom-up, operands are named class IRIs
+or expression ids, and the structural id (`expr:intersection(A, B)`, `expr:union(A, B)`,
+`expr:complement(A)`) is independent of blank-node labels and operand order. A named
+`owl:equivalentClass` an expression writes the class into that expression's `equivalentClass`, an
+expression `owl:equivalentClass` a named class writes the class's id into the expression's
+`equivalentClass`, and an expression `rdfs:subClassOf` a named class writes the class into the
+expression's `subClassOf`; the triples that built a resolved expression (its type, its operator and
+its list links) count as read. A looping or dangling list, an operand that is a blank node which is
+not an expression (such as a restriction), and a complement of a literal stay out of the document and
+their triples stay in `ignored`. The answer page prints an `Imported ontology` panel (format,
+triples, ignored, dropped properties, expressions) before the reasoning summary: `ignored` counts
+every triple outside that subset (labels, individuals, blank-node restrictions, unresolved
+expressions, `owl:AllDisjointProperties` lists) and `droppedProperties` counts properties that do
+not end with exactly one domain and one range. A JSON document and an ontology
 file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
 decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple
 shaped chunk is `no-triples` and a graph that declares no class is `no-classes`:

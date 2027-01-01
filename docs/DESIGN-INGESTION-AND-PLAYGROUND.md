@@ -4258,3 +4258,77 @@ question is the portal's floor until the LLM proposer path is wired.
   section's product status. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05%
   vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656). Round cost pending the
   run's published bill (cumulative ¥1,090.109243 before it).
+
+## 47. Status after round 242
+
+Round 242 extends the ontology portal with OWL class expressions — intersection, union and
+complement — end to end: import, closure and rendering. No dependency was added, no export was
+added, and no paid run was dispatched; the single confirmation run from round 241 was read back.
+
+- **Document shape.** `reasonOntology` accepts an optional `expressions` array. Each entry is
+  `{ id, kind: 'intersection' | 'union' | 'complement', of, subClassOf?, equivalentClass? }`; `of`
+  is a non-empty list of named class ids or other expression ids, a complement carries exactly one
+  operand, and every id must be non-blank and unique. An expression id may not equal a class id and
+  `disjointWith` may not name an expression; both are named errors. Existing documents without
+  `expressions` keep their exact reading shape plus `expressionCount: 0` on the reasoning result.
+- **Closure and rules.** The subsumption graph is built over named equivalence groups and
+  expression nodes in one map, then closed under transitivity and the sound OWL 2 RL rules:
+  `cls-int2` (an intersection is below each operand), `cls-int1` (every class above all operands is
+  above the intersection), `cls-uni` (each operand is below the union) and union elimination (a
+  class above every operand is above the union). `equivalentClass` between a class and an
+  expression is a two-way edge; the expression is never merged into the named equivalence group,
+  and the class's `definitions` lists the rendered expression (`(A ⊓ B)`, `(A ⊔ B)`, `¬A`,
+  recursively with operands sorted by code point). A complement is read through disjointness: any
+  class whose closure reaches the complement node becomes disjoint with the negated named class, so
+  a class also below that class is reported in `contradictions`; a complement whose operand is
+  another expression derives no named disjoint pair and is carried only for its definition. A
+  malformed expression is refused by name; an unused expression is accepted, an operand that names
+  no declared class is reported in `undeclared`. The cycle predicate still runs only on the stated
+  named-parent quotient graph, so expression-derived edges never report a cycle.
+- **Import.** `readOntologySource` recognises blank nodes carrying `owl:intersectionOf`,
+  `owl:unionOf` (RDF list walked to `rdf:nil`) or `owl:complementOf` (one operand), builds nested
+  expressions bottom-up and gives them structural ids (`expr:intersection(A, B)`, sorted operands;
+  `expr:union(A, B)`; `expr:complement(A)`) so the document does not depend on blank-node labels or
+  operand order. Equivalent lines are written on the expression side: an expression
+  `owl:equivalentClass` a class, or a class `owl:equivalentClass` an expression, both write the
+  class id into the expression's `equivalentClass` (the reasoner reads the definition from there),
+  and an expression `rdfs:subClassOf` a class writes it into the expression's `subClassOf`. The triples that built a resolved expression count as read (off
+  `ignored`); a looping or dangling list, a blank operand that is not an expression (a restriction)
+  and a complement of a literal stay out of the document and stay counted in `ignored`. The summary
+  gains an `expressions` count printed on the page.
+- **View.** `reasoningComponent` gains an `expressions` metric; `renderReasoningPage` prints each
+  class's definitions as a `pg-definition` span after its inherited properties, every string
+  escaped. `Imported ontology` prints `expressions` next to `ignored` and `dropped properties`.
+- **Readback of the round-241 confirmation run.** Run `52992665808` (head `e144da4b`, no arm
+  variables, empty departures, `--budget 25`) finished `success` with every step green: feature
+  pooled 94.80% (1,896/2,000; per repetition 95.20 / 94.60 / 94.40 / 95.00; 95% Wilson CI
+  [92.96%, 96.75%]), first-repetition `MR` 90.91% (110/121), `KU` 98.61%, `IE` 95.33%, `TR` 96.06%,
+  `ABS` 100%, `C1` 5,948.09 (11,896,176 prompt tokens / 2,000), judge source reader, no 429s and no
+  departures. Criteria C1-b to C4-b all pass; the single confirmation does not replace the
+  registered arm (published `S1` remains 94.55%). Published bill for the full run ¥10.214576
+  (feature 8.028262 + baseline 1.778438 + judge 0.407877); cumulative guard ¥1,100.323819.
+- **Tests.** `reasoning.test.ts` 24→25 (intersection both directions, union and union elimination,
+  complement disjointness, nested complement definition only, nested rendering, definition-derived
+  ancestor without a cycle, undeclared operand and unused expression, malformed expressions by name,
+  class/expression wiring and expression parent/equivalence/domain references), `ontology-source.test.ts`
+  15→16 (Turtle import with nested expressions and definitions, order independence, OWL Functional,
+  RDF/XML and expression-side axioms, malformed lists/restrictions/literal complements stay ignored,
+  nested complement import), `reasoning-view.test.ts` 10→11 (expression metric, definitions and
+  escaping, source summary expressions metric), `qa-reasoning-routes.test.ts` 17→18 (uploaded Turtle
+  with an intersection definition). `reasoning.ts` is at 100% on all four coverage dimensions and
+  `ontology-source.ts` at 99.62 / 99.09 / 100 / 100. The package is 993 tests in 85 files (+16
+  tests); the full workspace is 13,096 tests in 719 files (core 2,962/124, io 1,123/77, ai 529/30,
+  memory 2,629/189, eval 4,652/198, storage 195/15, playground 993/85, otel 13/1); tools pytest
+  4,948 passed / 54 skipped / 331 subtests.
+- **Gates.** Export census unchanged at 3,914 exports / 2,345 with a non-test caller / 1,569 orphans
+  in 36 groups (`playground-surface` 213; no new export, no baseline rebuild). Release-candidate
+  evidence re-emitted and matching: 8 packages, 31 gates, publishable; `cortex-playground` 237
+  files / 2,903,394 B / `62732b82f1698957…`; `cortex-io` unchanged at 360 / 4,076,654 B /
+  `1c4ecc039bdd…`; `cortex-core` unchanged at 396 / 5,231,451 B / `7bf4edf65cc5c4…`. Full
+  `pnpm check` exit 0; `coverage:gate` 535 files on 4 dimensions, 31 exempt, 0 ratcheted;
+  `guard:bundle` every bundle `+0`; `guard:install` 8 packages, 1,722 files, 6,884 KiB (playground
+  237 / 663 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples / 97/97 contract options /
+  24 specifiers; `corpus:census` read 300.59 ms / assemble 1955.36 ms / stored 2124.23 ms / ratio
+  0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA position unchanged (`S1` 94.55% vs
+  Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
+  `R+` 0.9656).

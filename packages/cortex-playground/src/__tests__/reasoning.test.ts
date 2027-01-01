@@ -180,6 +180,7 @@ describe('reasonOntology', () => {
       cyclic: [],
       contradictions: [],
       links: 0,
+      expressionCount: 0,
     });
   });
 
@@ -482,5 +483,292 @@ describe('reasonOntology', () => {
         withProperty({ id: 'p', kind: 'object', domain: 'A', range: 'A', subPropertyOf: [''] }),
       ),
     ).toBe('reasonOntology needs subPropertyOf to be an array of non-blank property ids');
+  });
+});
+
+describe('reasonOntology class expressions', () => {
+  it('derives intersection subsumption in both directions and renders the definition', () => {
+    const reasoning = reasonOntology({
+      id: 'intersection',
+      classes: [
+        { id: 'Agent' },
+        { id: 'Named', subClassOf: ['Agent', 'Order'] },
+        { id: 'Order' },
+        { id: 'Pet' },
+        { id: 'WorkingPet', subClassOf: ['Named'] },
+      ],
+      properties: [{ id: 'name', kind: 'datatype', domain: 'Agent', range: 'xsd:string' }],
+      expressions: [
+        {
+          id: 'expr:intersection(Agent, Order)',
+          kind: 'intersection',
+          of: ['Order', 'Agent'],
+          equivalentClass: ['Pet'],
+        },
+      ],
+    });
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(reasoning.expressionCount).toBe(1);
+    expect(byId.get('Agent')).toEqual({
+      id: 'Agent',
+      ancestors: [],
+      inherited: ['name'],
+      equivalents: [],
+    });
+    expect(byId.get('Pet')).toEqual({
+      id: 'Pet',
+      ancestors: ['Agent', 'Order'],
+      inherited: ['name'],
+      equivalents: [],
+      definitions: ['(Agent ⊓ Order)'],
+    });
+    expect(byId.get('Named')).toEqual({
+      id: 'Named',
+      ancestors: ['Agent', 'Order', 'Pet'],
+      inherited: ['name'],
+      equivalents: [],
+    });
+    expect(byId.get('WorkingPet')).toEqual({
+      id: 'WorkingPet',
+      ancestors: ['Agent', 'Named', 'Order', 'Pet'],
+      inherited: ['name'],
+      equivalents: [],
+    });
+    expect(reasoning.links).toBe(9);
+    expect(reasoning.undeclared).toEqual([]);
+    expect(reasoning.cyclic).toEqual([]);
+    expect(reasoning.contradictions).toEqual([]);
+  });
+
+  it('derives union subsumption and union elimination and renders the definition', () => {
+    const reasoning = reasonOntology({
+      id: 'union',
+      classes: [
+        { id: 'A', subClassOf: ['Above'] },
+        { id: 'Above' },
+        { id: 'B', subClassOf: ['Above'] },
+        { id: 'Mid', subClassOf: ['A'] },
+        { id: 'Union', equivalentClass: ['e-u'] },
+      ],
+      properties: [],
+      expressions: [{ id: 'e-u', kind: 'union', of: ['B', 'A'] }],
+    });
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(byId.get('A')).toEqual({
+      id: 'A',
+      ancestors: ['Above', 'Union'],
+      inherited: [],
+      equivalents: [],
+    });
+    expect(byId.get('Mid')).toEqual({
+      id: 'Mid',
+      ancestors: ['A', 'Above', 'Union'],
+      inherited: [],
+      equivalents: [],
+    });
+    expect(byId.get('Union')).toEqual({
+      id: 'Union',
+      ancestors: ['Above'],
+      inherited: [],
+      equivalents: [],
+      definitions: ['(A ⊔ B)'],
+    });
+    expect(reasoning.links).toBe(8);
+  });
+
+  it('reads a complement through disjointness and prints the negated definition', () => {
+    const reasoning = reasonOntology({
+      id: 'complement',
+      classes: [
+        { id: 'Animal' },
+        { id: 'Hybrid', subClassOf: ['NotPlant', 'Plant'] },
+        { id: 'NotPlant', equivalentClass: ['e-not'] },
+        { id: 'Plant' },
+        { id: 'Stone', subClassOf: ['NotPlant'] },
+      ],
+      properties: [],
+      expressions: [{ id: 'e-not', kind: 'complement', of: ['Plant'] }],
+    });
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(byId.get('NotPlant')).toEqual({
+      id: 'NotPlant',
+      ancestors: [],
+      inherited: [],
+      equivalents: [],
+      definitions: ['¬Plant'],
+    });
+    expect(byId.get('Hybrid')).toEqual({
+      id: 'Hybrid',
+      ancestors: ['NotPlant', 'Plant'],
+      inherited: [],
+      equivalents: [],
+    });
+    expect(reasoning.contradictions).toEqual([
+      { class: 'Hybrid', disjoint: ['Hybrid', 'Plant'] },
+      { class: 'Hybrid', disjoint: ['NotPlant', 'Plant'] },
+    ]);
+    expect(reasoning.links).toBe(3);
+  });
+
+  it('keeps a complement of an expression for its definition without inventing a disjoint pair', () => {
+    const reasoning = reasonOntology({
+      id: 'nested-complement',
+      classes: [
+        { id: 'A' },
+        { id: 'B' },
+        { id: 'Neither', equivalentClass: ['e-not-union'], subClassOf: ['A'] },
+      ],
+      properties: [],
+      expressions: [
+        { id: 'e-union', kind: 'union', of: ['A', 'B'] },
+        { id: 'e-not-union', kind: 'complement', of: ['e-union'] },
+      ],
+    });
+    const neither = reasoning.classes.find((entry) => entry.id === 'Neither');
+    expect(neither?.definitions).toEqual(['¬(A ⊔ B)']);
+    expect(reasoning.expressionCount).toBe(2);
+    expect(reasoning.contradictions).toEqual([]);
+  });
+
+  it('renders a nested expression and derives its operands through the outer operator', () => {
+    const reasoning = reasonOntology({
+      id: 'nested',
+      classes: [{ id: 'A' }, { id: 'B' }, { id: 'Both' }, { id: 'C' }],
+      properties: [],
+      expressions: [
+        { id: 'e-u', kind: 'union', of: ['A', 'B'] },
+        { id: 'e-i', kind: 'intersection', of: ['C', 'e-u'], equivalentClass: ['Both'] },
+      ],
+    });
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(byId.get('Both')).toEqual({
+      id: 'Both',
+      ancestors: ['C'],
+      inherited: [],
+      equivalents: [],
+      definitions: ['(C ⊓ (A ⊔ B))'],
+    });
+    expect(byId.get('A')?.ancestors).toEqual([]);
+  });
+
+  it('derives a named ancestor from an intersection definition without reporting a cycle', () => {
+    const reasoning = reasonOntology({
+      id: 'definition-cycle',
+      classes: [{ id: 'A', equivalentClass: ['e-ab'] }, { id: 'B' }],
+      properties: [],
+      expressions: [{ id: 'e-ab', kind: 'intersection', of: ['A', 'B'] }],
+    });
+    const a = reasoning.classes.find((entry) => entry.id === 'A');
+    expect(a?.ancestors).toEqual(['B']);
+    expect(a?.definitions).toEqual(['(A ⊓ B)']);
+    expect(reasoning.cyclic).toEqual([]);
+    expect(reasoning.contradictions).toEqual([]);
+  });
+
+  it('reports an undeclared expression operand and accepts an unused expression', () => {
+    const reasoning = reasonOntology({
+      id: 'unused',
+      classes: [{ id: 'A' }],
+      properties: [],
+      expressions: [
+        { id: 'e-ghost', kind: 'intersection', of: ['A', 'Ghost'] },
+        { id: 'e-unused', kind: 'union', of: ['A'] },
+      ],
+    });
+    expect(reasoning.undeclared).toEqual(['Ghost']);
+    expect(reasoning.expressionCount).toBe(2);
+    expect(reasoning.classes).toEqual([{ id: 'A', ancestors: [], inherited: [], equivalents: [] }]);
+  });
+
+  it('refuses malformed expressions by name', () => {
+    const base = { id: 'x', classes: [{ id: 'A' }], properties: [] };
+    const withExpressions = (expressions: unknown) => () =>
+      reasonOntology({ ...base, expressions });
+    expect(errorOf(withExpressions('e'))).toBe('reasonOntology needs expressions as an array');
+    expect(errorOf(withExpressions([null]))).toBe(
+      'reasonOntology needs every class expression to carry a non-blank id',
+    );
+    expect(errorOf(withExpressions([{ id: ' ', kind: 'union', of: [] }]))).toBe(
+      'reasonOntology needs every class expression to carry a non-blank id',
+    );
+    expect(errorOf(withExpressions([{ id: 'e', kind: 'negation', of: ['A'] }]))).toBe(
+      'reasonOntology needs every class expression kind to be intersection, union or complement',
+    );
+    expect(errorOf(withExpressions([{ id: 'e', kind: 'intersection', of: [] }]))).toBe(
+      'reasonOntology needs every class expression to carry a non-empty operand list',
+    );
+    expect(errorOf(withExpressions([{ id: 'e', kind: 'complement', of: ['A', 'B'] }]))).toBe(
+      'reasonOntology needs a complement expression to carry exactly one operand',
+    );
+    expect(
+      errorOf(
+        withExpressions([
+          { id: 'e', kind: 'union', of: ['A'] },
+          { id: 'e', kind: 'union', of: ['A'] },
+        ]),
+      ),
+    ).toBe('reasonOntology received duplicate class expression id "e"');
+    expect(errorOf(withExpressions([{ id: 'e', kind: 'union', of: ['A'], subClassOf: 'B' }]))).toBe(
+      'reasonOntology needs subClassOf to be an array of non-blank class ids',
+    );
+    expect(
+      errorOf(() =>
+        reasonOntology({
+          id: 'x',
+          classes: [{ id: 'A' }, { id: 'e', equivalentClass: ['e'] }],
+          properties: [],
+          expressions: [{ id: 'e', kind: 'union', of: ['A'] }],
+        }),
+      ),
+    ).toBe('reasonOntology received a class expression id "e" that is also a class id');
+    expect(
+      errorOf(() =>
+        reasonOntology({
+          id: 'x',
+          classes: [{ id: 'A', disjointWith: ['e'] }],
+          properties: [],
+          expressions: [{ id: 'e', kind: 'union', of: ['A'] }],
+        }),
+      ),
+    ).toBe('reasonOntology needs disjointWith to name classes, not class expressions');
+  });
+});
+
+describe('reasonOntology expression wiring', () => {
+  it('reads class parents, expression parents, expression equivalents and property domains by id', () => {
+    const reasoning = reasonOntology({
+      id: 'wiring',
+      classes: [
+        { id: 'A' },
+        { id: 'B' },
+        { id: 'Pet', equivalentClass: ['e-inter'] },
+        { id: 'Special', subClassOf: ['e-union'] },
+      ],
+      properties: [{ id: 'p', kind: 'datatype', domain: 'e-inter', range: 'xsd:string' }],
+      expressions: [
+        {
+          id: 'e-inter',
+          kind: 'intersection',
+          of: ['A', 'B'],
+          subClassOf: ['GhostParent'],
+        },
+        { id: 'e-union', kind: 'union', of: ['A', 'B'], subClassOf: ['A'] },
+        {
+          id: 'e-link',
+          kind: 'union',
+          of: ['A'],
+          subClassOf: ['e-inter'],
+          equivalentClass: ['e-union', 'GhostEquiv'],
+        },
+      ],
+    });
+    const byId = new Map(reasoning.classes.map((entry) => [entry.id, entry]));
+    expect(byId.get('Special')?.ancestors).toEqual(['A', 'B', 'GhostEquiv', 'GhostParent', 'Pet']);
+    expect(byId.get('Pet')?.ancestors).toEqual(['A', 'B', 'GhostEquiv', 'GhostParent']);
+    expect(byId.get('Pet')?.definitions).toEqual(['(A ⊓ B)']);
+    expect(reasoning.undeclared).toEqual(['GhostEquiv', 'GhostParent']);
+    expect(reasoning.properties).toEqual([
+      { id: 'p', kind: 'datatype', domain: 'e-inter', range: 'xsd:string', superProperties: [] },
+    ]);
   });
 });
