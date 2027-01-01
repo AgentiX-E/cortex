@@ -185,6 +185,7 @@ export type {
   ReasoningIndividual,
   ReasoningIndividualContradiction,
   ReasoningInferredEquality,
+  ReasoningPropertyClash,
 } from './reasoning.js';
 export { reasoningComponent } from './reasoning-view.js';
 export { reasoningDiagramOf } from './reasoning-svg.js';

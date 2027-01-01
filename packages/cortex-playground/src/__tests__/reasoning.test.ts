@@ -184,6 +184,7 @@ describe('reasonOntology', () => {
       individuals: [],
       individualContradictions: [],
       equalityClashes: [],
+      propertyClashes: [],
       inferredEqualities: [],
     });
   });
@@ -1661,5 +1662,285 @@ describe('reasonOntology functional properties, inverse functional properties an
       { rule: 'prp-fp', via: 'p', individuals: ['d', 'e'] },
       { rule: 'prp-fp', via: 'q', individuals: ['x', 'y'] },
     ]);
+  });
+});
+
+describe('reasonOntology inverse properties and disjoint properties', () => {
+  it('reverses assertions through a stated inverse link and lists the link on both ends', () => {
+    const reasoning = reasonOntology({
+      id: 'inverse',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', inverseOf: ['q'] },
+        { id: 'q', kind: 'object', domain: 'B', range: 'A' },
+      ],
+      individuals: [
+        { id: 'a', facts: [{ property: 'p', object: 'b' }] },
+        { id: 'b' },
+        { id: 'c', facts: [{ property: 'q', object: 'd' }] },
+        { id: 'd' },
+      ],
+    });
+    expect(reasoning.properties).toEqual([
+      { id: 'p', kind: 'object', domain: 'A', range: 'B', superProperties: [], inverseOf: ['q'] },
+      { id: 'q', kind: 'object', domain: 'B', range: 'A', superProperties: [], inverseOf: ['p'] },
+    ]);
+    const b = reasoning.individuals.find((entry) => entry.id === 'b')!;
+    const d = reasoning.individuals.find((entry) => entry.id === 'd')!;
+    expect(b.facts).toEqual([{ property: 'q', object: 'a' }]);
+    expect(b.inferredFacts).toEqual([{ property: 'q', object: 'a' }]);
+    expect(b.types).toEqual(['B']);
+    expect(b.inferredTypes).toEqual(['B']);
+    expect(d.facts).toEqual([{ property: 'p', object: 'c' }]);
+    expect(d.inferredFacts).toEqual([{ property: 'p', object: 'c' }]);
+    expect(d.types).toEqual(['A']);
+    expect(d.inferredTypes).toEqual(['A']);
+  });
+
+  it('closes an inverse-derived fact through a property chain', () => {
+    const reasoning = reasonOntology({
+      id: 'inverse-chain',
+      classes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+      properties: [
+        { id: 'arc', kind: 'object', domain: 'B', range: 'C', chain: ['q', 'p2'] },
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', inverseOf: ['q'] },
+        { id: 'p2', kind: 'object', domain: 'A', range: 'C' },
+        { id: 'q', kind: 'object', domain: 'B', range: 'A' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'p', object: 'b' },
+            { property: 'p2', object: 'c' },
+          ],
+        },
+        { id: 'b' },
+        { id: 'c' },
+      ],
+    });
+    const b = reasoning.individuals.find((entry) => entry.id === 'b')!;
+    expect(b.facts).toEqual([
+      { property: 'arc', object: 'c' },
+      { property: 'q', object: 'a' },
+    ]);
+    expect(b.inferredFacts).toEqual([
+      { property: 'arc', object: 'c' },
+      { property: 'q', object: 'a' },
+    ]);
+    expect(reasoning.properties.find((entry) => entry.id === 'arc')!.chain).toEqual(['q', 'p2']);
+  });
+
+  it('reads a self-inverse property as reversing its own assertions', () => {
+    const reasoning = reasonOntology({
+      id: 'self-inverse',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', inverseOf: ['p', 'p'] }],
+      individuals: [{ id: 'a', facts: [{ property: 'p', object: 'b' }] }, { id: 'b' }],
+    });
+    expect(reasoning.properties[0]!.inverseOf).toEqual(['p']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'b')!.facts).toEqual([
+      { property: 'p', object: 'a' },
+    ]);
+  });
+
+  it('reports a clash when two disjoint properties relate one ordered pair and leaves the reverse alone', () => {
+    const reasoning = reasonOntology({
+      id: 'disjoint-properties',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', disjointWith: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'B' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'p', object: 'b' },
+            { property: 'q', object: 'b' },
+          ],
+        },
+        { id: 'b' },
+        { id: 'c', facts: [{ property: 'p', object: 'd' }] },
+        { id: 'd', facts: [{ property: 'q', object: 'c' }] },
+      ],
+    });
+    expect(reasoning.propertyClashes).toEqual([
+      { properties: ['p', 'q'], individuals: ['a', 'b'] },
+    ]);
+    expect(reasoning.properties).toEqual([
+      {
+        id: 'p',
+        kind: 'object',
+        domain: 'A',
+        range: 'B',
+        superProperties: [],
+        disjointWith: ['q'],
+      },
+      {
+        id: 'q',
+        kind: 'object',
+        domain: 'A',
+        range: 'B',
+        superProperties: [],
+        disjointWith: ['p'],
+      },
+    ]);
+  });
+
+  it('reports every assertion of a self-disjoint property', () => {
+    const reasoning = reasonOntology({
+      id: 'self-disjoint',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', disjointWith: ['p'] }],
+      individuals: [
+        { id: 'a', facts: [{ property: 'p', object: 'b' }] },
+        { id: 'b' },
+        { id: 'c', facts: [{ property: 'p', object: 'd' }] },
+        { id: 'd' },
+      ],
+    });
+    expect(reasoning.propertyClashes).toEqual([
+      { properties: ['p', 'p'], individuals: ['a', 'b'] },
+      { properties: ['p', 'p'], individuals: ['c', 'd'] },
+    ]);
+  });
+
+  it('detects a clash across merged groups on the group roots', () => {
+    const reasoning = reasonOntology({
+      id: 'group-clash',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', disjointWith: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'B' },
+      ],
+      individuals: [
+        { id: 'a', sameAs: ['a2'] },
+        {
+          id: 'a2',
+          facts: [
+            { property: 'p', object: 'y' },
+            { property: 'q', object: 'y' },
+          ],
+        },
+        { id: 'y' },
+      ],
+    });
+    expect(reasoning.propertyClashes).toEqual([
+      { properties: ['p', 'q'], individuals: ['a', 'y'] },
+    ]);
+  });
+
+  it('reports no clash when a disjoint pair has no fact or one side has no fact', () => {
+    const reasoning = reasonOntology({
+      id: 'no-clash',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'A', disjointWith: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+        { id: 'r', kind: 'object', domain: 'A', range: 'A', disjointWith: ['s'] },
+        { id: 's', kind: 'object', domain: 'A', range: 'A' },
+        { id: 't', kind: 'object', domain: 'A', range: 'A', disjointWith: ['u'] },
+        { id: 'u', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'p', object: 'b' },
+            { property: 'q', object: 'c' },
+          ],
+        },
+        { id: 'b' },
+        { id: 'c' },
+        { id: 'e', facts: [{ property: 'q', object: 'f' }] },
+        { id: 'f' },
+        { id: 'z', facts: [{ property: 't', object: 'w' }] },
+        { id: 'w' },
+      ],
+    });
+    expect(reasoning.propertyClashes).toEqual([]);
+  });
+
+  it('sorts property clashes by both properties and then the subject and object', () => {
+    const reasoning = reasonOntology({
+      id: 'sorted-clashes',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'o', kind: 'object', domain: 'A', range: 'A', disjointWith: ['q'] },
+        { id: 'p', kind: 'object', domain: 'A', range: 'A', disjointWith: ['q', 'r'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+        { id: 'r', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'p', object: 'b' },
+            { property: 'p', object: 'c' },
+            { property: 'q', object: 'b' },
+            { property: 'q', object: 'c' },
+            { property: 'r', object: 'b' },
+            { property: 'r', object: 'c' },
+          ],
+        },
+        {
+          id: 'b',
+          facts: [
+            { property: 'p', object: 'd' },
+            { property: 'q', object: 'd' },
+          ],
+        },
+        { id: 'c' },
+        { id: 'd' },
+        {
+          id: 'z',
+          facts: [
+            { property: 'o', object: 'b' },
+            { property: 'q', object: 'b' },
+          ],
+        },
+      ],
+    });
+    expect(reasoning.propertyClashes).toEqual([
+      { properties: ['o', 'q'], individuals: ['z', 'b'] },
+      { properties: ['p', 'q'], individuals: ['a', 'b'] },
+      { properties: ['p', 'q'], individuals: ['a', 'c'] },
+      { properties: ['p', 'q'], individuals: ['b', 'd'] },
+      { properties: ['p', 'r'], individuals: ['a', 'b'] },
+      { properties: ['p', 'r'], individuals: ['a', 'c'] },
+    ]);
+  });
+
+  it('refuses malformed inverse and disjoint lists and non-object members by name', () => {
+    const objectProperty = { id: 'p', kind: 'object', domain: 'A', range: 'A' };
+    const other = { id: 'q', kind: 'object', domain: 'A', range: 'A' };
+    const data = { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' };
+    const withProperties = (properties: unknown) => () =>
+      reasonOntology({ id: 'x', classes: [{ id: 'A' }], properties });
+    expect(withProperties([{ ...objectProperty, inverseOf: 'q' }, other])).toThrow(
+      'reasonOntology needs inverseOf to be an array of non-blank property ids',
+    );
+    expect(withProperties([{ ...objectProperty, disjointWith: [1] }, other])).toThrow(
+      'reasonOntology needs disjointWith to be an array of non-blank property ids',
+    );
+    expect(
+      withProperties([{ ...objectProperty, kind: 'datatype', inverseOf: ['q'] }, other]),
+    ).toThrow('reasonOntology needs a property with an inverseOf to be an object property');
+    expect(
+      withProperties([{ ...objectProperty, kind: 'datatype', disjointWith: ['q'] }, other]),
+    ).toThrow('reasonOntology needs a disjoint property to be an object property');
+    expect(withProperties([{ ...objectProperty, inverseOf: ['ghost'] }])).toThrow(
+      'reasonOntology needs the inverseOf of property "p" to name declared object properties, not "ghost"',
+    );
+    expect(withProperties([{ ...objectProperty, inverseOf: ['d'] }, data])).toThrow(
+      'reasonOntology needs the inverseOf of property "p" to name declared object properties, not "d"',
+    );
+    expect(withProperties([{ ...objectProperty, disjointWith: ['ghost'] }])).toThrow(
+      'reasonOntology needs the disjointWith of property "p" to name declared object properties, not "ghost"',
+    );
+    expect(withProperties([{ ...objectProperty, disjointWith: ['d'] }, data])).toThrow(
+      'reasonOntology needs the disjointWith of property "p" to name declared object properties, not "d"',
+    );
   });
 });

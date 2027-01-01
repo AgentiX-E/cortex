@@ -28,6 +28,7 @@ import type {
   ReasoningIndividual,
   ReasoningIndividualContradiction,
   ReasoningInferredEquality,
+  ReasoningPropertyClash,
 } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
@@ -195,7 +196,9 @@ export const PORTAL_STYLE =
   '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
   '.pg-equality-clashes{list-style:none;padding:0}' +
   '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
-  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional{color:#57606a}' +
+  '.pg-property-clashes{list-style:none;padding:0}' +
+  '.pg-property-clash{color:#cf222e;margin:.35rem 0}' +
+  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with{color:#57606a}' +
   '.pg-inferred-equalities{list-style:none;padding:0}' +
   '.pg-inferred-equality{margin:.35rem 0}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
@@ -771,6 +774,17 @@ function inferredEqualityItem(entry: ReasoningInferredEquality): string {
   );
 }
 
+/** One disjoint-property clash line: one assertion carries two disjoint properties. */
+function propertyClashItem(entry: ReasoningPropertyClash): string {
+  const [first, second] = entry.properties;
+  const [subject, object] = entry.individuals;
+  const pair = `<code>${escapeHtml(subject)}</code> and <code>${escapeHtml(object)}</code>`;
+  if (first === second) {
+    return `<li class="pg-property-clash">${pair} are related by <code>${escapeHtml(first)}</code>, which is disjoint with itself</li>`;
+  }
+  return `<li class="pg-property-clash">${pair} are related by both <code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code>, which are disjoint properties</li>`;
+}
+
 function contradictionItem(entry: ReasoningContradiction): string {
   const subject = `<code>${escapeHtml(entry.class)}</code>`;
   const [first, second] = entry.disjoint;
@@ -823,6 +837,12 @@ export function renderReasoningPage(
       ? ''
       : `<ul class="pg-inferred-equalities">${reasoning.inferredEqualities
           .map(inferredEqualityItem)
+          .join('')}</ul>`;
+  const propertyClashes =
+    reasoning.propertyClashes.length === 0
+      ? ''
+      : `<ul class="pg-property-clashes">${reasoning.propertyClashes
+          .map(propertyClashItem)
           .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
@@ -885,17 +905,27 @@ export function renderReasoningPage(
               property.inverseFunctional === true
                 ? ' <span class="pg-inverse-functional">inverse functional</span>'
                 : '';
+            const inverseOf = property.inverseOf;
+            const inverseOfSpan =
+              inverseOf === undefined
+                ? ''
+                : ` <span class="pg-inverse-of">inverse ${inverseOf.map((id) => escapeHtml(id)).join(', ')}</span>`;
+            const disjointWith = property.disjointWith;
+            const disjointWithSpan =
+              disjointWith === undefined
+                ? ''
+                : ` <span class="pg-disjoint-with">disjoint ${disjointWith.map((id) => escapeHtml(id)).join(', ')}</span>`;
             return (
               `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
               `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
               `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
-              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}${functional}${inverseFunctional}</li>`
+              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}${functional}${inverseFunctional}${inverseOfSpan}${disjointWithSpan}</li>`
             );
           })
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

@@ -36,7 +36,7 @@
  * than ignored. A member that is not a named class (a class expression), a list that dangles or
  * loops, and every other anonymous node stay out of the document, and the triples of an
  * unresolved list stay counted in `ignored`. Every other triple — labels, comments, blank-node
- * restrictions, class expressions, `owl:AllDisjointProperties` lists — is counted in `ignored`,
+ * restrictions, class expressions — is counted in `ignored`,
  * never silently dropped. A property that does not end with exactly one domain and one range
  * cannot be written as a `ReasoningProperty`, so it is left out of the document and counted in
  * `droppedProperties`; the page prints both counts so an incomplete model is never presented as a
@@ -84,6 +84,16 @@
  * list or a list naming a non-object property is left in `ignored`, and a resolved key list's
  * triples count as read rather than ignored.
  *
+ * ## Inverse properties and disjoint properties
+ *
+ * `owl:inverseOf` and `owl:propertyDisjointWith` between two surviving object properties are read
+ * on both ends, because both axioms are symmetric; a triple naming a datatype property, a dropped
+ * property or a non-property stays in `ignored`. `owl:AllDisjointProperties` is the list form of
+ * `owl:propertyDisjointWith` (OWL 2 RL `prp-adp`): a node of type `owl:AllDisjointProperties` whose
+ * `owl:members` list resolves to `rdf:nil` with at least two surviving object property members
+ * expands to pairwise `disjointWith` statements; a class member, a datatype member, a single-member
+ * list and an unresolved list stay out of the document and their triples stay counted in `ignored`.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -129,6 +139,9 @@ const OWL_DISTINCT_MEMBERS = `${OWL_NAMESPACE}distinctMembers`;
 const OWL_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}FunctionalProperty`;
 const OWL_INVERSE_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}InverseFunctionalProperty`;
 const OWL_HAS_KEY = `${OWL_NAMESPACE}hasKey`;
+const OWL_INVERSE_OF = `${OWL_NAMESPACE}inverseOf`;
+const OWL_PROPERTY_DISJOINT_WITH = `${OWL_NAMESPACE}propertyDisjointWith`;
+const OWL_ALL_DISJOINT_PROPERTIES = `${OWL_NAMESPACE}AllDisjointProperties`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -157,6 +170,8 @@ type ImportedProperty = {
   readonly chain?: readonly string[];
   readonly functional?: boolean;
   readonly inverseFunctional?: boolean;
+  readonly inverseOf?: readonly string[];
+  readonly disjointWith?: readonly string[];
 };
 
 /** One class expression in the imported document, with its structural id and operands. */
@@ -267,8 +282,12 @@ function resolveList(
   return { members, nodes };
 }
 
-/** Whether a triple belonged to a resolved `owl:AllDisjointClasses` list and was read by it. */
-function isDisjointListTriple(triple: Triple, listNodes: ReadonlySet<string>): boolean {
+/** Whether a triple belonged to a resolved disjointness list and was read by it. */
+function isDisjointListTriple(
+  triple: Triple,
+  listNodes: ReadonlySet<string>,
+  nodeType: string,
+): boolean {
   if (!listNodes.has(triple.subject)) return false;
   if (
     triple.predicate === RDF_FIRST ||
@@ -277,7 +296,7 @@ function isDisjointListTriple(triple: Triple, listNodes: ReadonlySet<string>): b
   ) {
     return true;
   }
-  return triple.predicate === RDF_TYPE && triple.object === OWL_ALL_DISJOINT_CLASSES;
+  return triple.predicate === RDF_TYPE && triple.object === nodeType;
 }
 
 function ontologyIdOf(ontologyIri: string | undefined, fileName: string): string {
@@ -708,6 +727,58 @@ export async function readOntologySource(
     consumed.add(candidate.index);
     for (const node of candidate.nodes) keyListNodes.add(node);
   }
+  // Inverse and disjoint properties: `owl:inverseOf` and `owl:propertyDisjointWith` are symmetric
+  // between two surviving object properties and are written on both ends; an
+  // `owl:AllDisjointProperties` node with an `owl:members` list of at least two surviving object
+  // property members expands to pairwise `disjointWith` statements, the reading `prp-adp` states.
+  const inverseProperties = new Map<string, Set<string>>();
+  const disjointProperties = new Map<string, Set<string>>();
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_INVERSE_OF && triple.predicate !== OWL_PROPERTY_DISJOINT_WITH) {
+      continue;
+    }
+    if (triple.objectKind !== 'iri' || !isNamed(triple.subject) || !isNamed(triple.object)) {
+      continue;
+    }
+    const survives =
+      propertyKinds.get(triple.subject) === 'object' &&
+      propertyKinds.get(triple.object) === 'object' &&
+      survivingProperties.has(triple.subject) &&
+      survivingProperties.has(triple.object);
+    if (!survives) continue;
+    const target = triple.predicate === OWL_INVERSE_OF ? inverseProperties : disjointProperties;
+    addTo(target, triple.subject, triple.object);
+    addTo(target, triple.object, triple.subject);
+    consumed.add(index);
+  }
+  const allDisjointPropertyNodes = new Set<string>();
+  for (const triple of triples) {
+    if (triple.predicate === RDF_TYPE && triple.object === OWL_ALL_DISJOINT_PROPERTIES) {
+      allDisjointPropertyNodes.add(triple.subject);
+    }
+  }
+  const propertyDisjointListNodes = new Set<string>();
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_MEMBERS || !allDisjointPropertyNodes.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null || list.members.length < 2) continue;
+    const valid = list.members.every(
+      (member) =>
+        isNamed(member) &&
+        propertyKinds.get(member) === 'object' &&
+        survivingProperties.has(member),
+    );
+    if (!valid) continue;
+    consumed.add(index);
+    propertyDisjointListNodes.add(triple.subject);
+    for (const node of list.nodes) propertyDisjointListNodes.add(node);
+    for (const [position, first] of list.members.entries()) {
+      for (const second of list.members.slice(position + 1)) {
+        addTo(disjointProperties, first, second);
+        addTo(disjointProperties, second, first);
+      }
+    }
+  }
   const classes: ImportedClass[] = [...classIds].sort(codePointCompare).map((id) => {
     const stated = parents.get(id);
     const equivalent = equivalents.get(id);
@@ -748,6 +819,8 @@ export async function readOntologySource(
     const declaredRanges = ranges.get(id) as Set<string>;
     const supers = superProperties.get(id);
     const chain = chains.get(id);
+    const inverseOf = inverseProperties.get(id);
+    const disjointWith = disjointProperties.get(id);
     properties.push({
       id,
       kind,
@@ -757,6 +830,10 @@ export async function readOntologySource(
       ...(chain === undefined ? {} : { chain }),
       ...(functionalProperties.has(id) ? { functional: true } : {}),
       ...(inverseFunctionalProperties.has(id) ? { inverseFunctional: true } : {}),
+      ...(inverseOf === undefined ? {} : { inverseOf: [...inverseOf].sort(codePointCompare) }),
+      ...(disjointWith === undefined
+        ? {}
+        : { disjointWith: [...disjointWith].sort(codePointCompare) }),
     });
   }
   // Individuals: named resources that are not classes, properties or class expressions. An
@@ -900,7 +977,10 @@ export async function readOntologySource(
   let ignored = 0;
   for (const [index, triple] of triples.entries()) {
     if (consumed.has(index)) continue;
-    if (isDisjointListTriple(triple, listNodes)) continue;
+    if (isDisjointListTriple(triple, listNodes, OWL_ALL_DISJOINT_CLASSES)) continue;
+    if (isDisjointListTriple(triple, propertyDisjointListNodes, OWL_ALL_DISJOINT_PROPERTIES)) {
+      continue;
+    }
     if (consumedExpressionTriples.has(expressionTripleKey(triple))) continue;
     if (
       chainListNodes.has(triple.subject) &&

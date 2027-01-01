@@ -109,12 +109,33 @@
  * then pair; a derived equality that puts two stated-different individuals in one group lands in
  * `equalityClashes` like a stated one (eq-diff1).
  *
+ * ## Inverse properties and disjoint properties
+ *
+ * Two more property axioms make the object property graph behave like a graph rather than a
+ * directional table. `inverseOf: [q]` on an object property reads `prp-inv1` and `prp-inv2` (OWL 2
+ * Profiles §4.3 Table 5): an assertion `(x, p, y)` entails `(y, q, x)` and an assertion
+ * `(y, q, x)` entails `(x, p, y)`. The axiom is symmetric, so both ends list each other whether the
+ * document stated one side or both, and the reverse facts join the same inner fixpoint as
+ * super-properties and chains — an inverse fact therefore triggers `prp-spo1`, `prp-spo2` and the
+ * domain and range types like any other fact. A self-inverse property (`p inverseOf p`) is read
+ * the same way and gives `(y, p, x)` for `(x, p, y)`.
+ *
+ * `disjointWith: [q]` on an object property reads `prp-pdw`: an assertion `(x, p, y)` and an
+ * assertion `(x, q, y)` for two disjoint properties make the model inconsistent. The axiom is
+ * symmetric and `p disjointWith p` is allowed: every assertion of a self-disjoint property is a
+ * clash. A clash is reported in `propertyClashes` with the two properties sorted and the subject
+ * then object of the shared assertion (both are `sameAs` group roots), sorted by properties then
+ * individuals. The pair is directional: `(x, p, y)` and `(y, q, x)` are not a clash. The
+ * importer expands `owl:AllDisjointProperties` lists to pairwise `disjointWith` statements
+ * (`prp-adp`), so the same reading covers both the pairwise and the list form.
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
  * names no declared object property, a `functional` or `inverseFunctional` flag that is not a
  * boolean, either flag on a datatype property, a `hasKey` member that names no declared object
- * property, an individual id that is also a class or property id, a type that names an
+ * property, an `inverseOf` or `disjointWith` entry on a datatype property or one that names no
+ * declared object property, an individual id that is also a class or property id, a type that names an
  * expression, a fact whose property is not a declared object property, a fact whose object is not
  * a declared individual and a `sameAs` or `differentFrom` entry that names no declared individual
  * are each a named error. A type or an object that names a class the document
@@ -143,7 +164,9 @@
  * same document always produces the same reading regardless of the order the classes, parents or
  * axioms were written in. Equivalence groups take the smallest code point as their root, which
  * makes every group-derived answer independent of which class was named first. `definition` text
- * sorts operands by code point for the same reason. Individuals are sorted by id, their types and
+ * sorts operands by code point for the same reason. Inverse and disjoint property links are
+ * symmetric and sorted by code point, and property clashes are sorted by properties then subject
+ * then object. Individuals are sorted by id, their types and
  * inferred types by code point, their facts by property then object, and their `sameAs` and
  * `differentFrom` lists by code point; an equality group takes its smallest id as its root, so a
  * group's shared types, facts and differences do not depend on which member stated them. The one
@@ -189,6 +212,16 @@ export type ReasoningProperty = {
    * absent otherwise.
    */
   readonly inverseFunctional?: boolean;
+  /**
+   * The object properties this one is the inverse of (`owl:inverseOf`, prp-inv1/prp-inv2), sorted
+   * by code point; symmetric, so both ends name each other.
+   */
+  readonly inverseOf?: readonly string[];
+  /**
+   * The object properties this one is disjoint with (`owl:propertyDisjointWith`, prp-pdw), sorted
+   * by code point; symmetric, so both ends name each other.
+   */
+  readonly disjointWith?: readonly string[];
 };
 
 /** One object property assertion between two named individuals. */
@@ -237,6 +270,14 @@ export type ReasoningEqualityClash = {
   readonly individuals: readonly [string, string];
 };
 
+/** One pair of individuals two disjoint properties both relate the same way (prp-pdw, prp-adp). */
+export type ReasoningPropertyClash = {
+  /** The two disjoint object properties, sorted by code point; both equal for a self-disjoint one. */
+  readonly properties: readonly [string, string];
+  /** The shared assertion's subject then object, as `sameAs` group roots; not sorted as a pair. */
+  readonly individuals: readonly [string, string];
+};
+
 /** One unsatisfiable class: both ends of a `disjointWith` pair lie inside its closure. */
 export type ReasoningContradiction = {
   readonly class: string;
@@ -267,6 +308,8 @@ export type OntologyReasoning = {
   readonly individualContradictions: readonly ReasoningIndividualContradiction[];
   /** Pairs stated both the same and different, sorted by first then second individual. */
   readonly equalityClashes: readonly ReasoningEqualityClash[];
+  /** Assertions of two disjoint properties on one pair, sorted by properties then individuals. */
+  readonly propertyClashes: readonly ReasoningPropertyClash[];
   /** Equalities derived by prp-fp, prp-ifp and prp-key, sorted by rule, via then pair. */
   readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
@@ -323,6 +366,8 @@ type CheckedProperty = {
   readonly chain: readonly string[];
   readonly functional: boolean;
   readonly inverseFunctional: boolean;
+  readonly inverseOf: readonly string[];
+  readonly disjointWith: readonly string[];
 };
 
 /** Read an optional boolean property characteristic, named on refusal. */
@@ -364,6 +409,14 @@ function checkProperty(raw: unknown): CheckedProperty {
   if (inverseFunctional && kind !== 'object') {
     throw new Error('reasonOntology needs an inverse functional property to be an object property');
   }
+  const inverseOf = checkIdList(raw['inverseOf'], 'inverseOf', 'property');
+  const disjointWith = checkIdList(raw['disjointWith'], 'disjointWith', 'property');
+  if (inverseOf.length > 0 && kind !== 'object') {
+    throw new Error('reasonOntology needs a property with an inverseOf to be an object property');
+  }
+  if (disjointWith.length > 0 && kind !== 'object') {
+    throw new Error('reasonOntology needs a disjoint property to be an object property');
+  }
   return {
     id: raw['id'],
     kind,
@@ -373,6 +426,8 @@ function checkProperty(raw: unknown): CheckedProperty {
     chain,
     functional,
     inverseFunctional,
+    inverseOf,
+    disjointWith,
   };
 }
 
@@ -627,6 +682,18 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         );
       }
     }
+    for (const [field, members] of [
+      ['inverseOf', property.inverseOf],
+      ['disjointWith', property.disjointWith],
+    ] as const) {
+      for (const member of members) {
+        if (checkedById.get(member)?.kind !== 'object') {
+          throw new Error(
+            `reasonOntology needs the ${field} of property "${property.id}" to name declared object properties, not "${member}"`,
+          );
+        }
+      }
+    }
   }
   for (const entry of checkedClasses) {
     for (const member of entry.hasKey) {
@@ -879,10 +946,35 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     return seen;
   };
 
+  /** Symmetric closure of one property link list: both ends name each other, lists sorted. */
+  const symmetricLinks = (
+    pick: (property: CheckedProperty) => readonly string[],
+  ): ReadonlyMap<string, readonly string[]> => {
+    const links = new Map<string, Set<string>>();
+    const add = (left: string, right: string): void => {
+      const set = links.get(left);
+      if (set === undefined) links.set(left, new Set([right]));
+      else set.add(right);
+    };
+    for (const property of checkedById.values()) {
+      for (const other of pick(property)) {
+        add(property.id, other);
+        add(other, property.id);
+      }
+    }
+    const result = new Map<string, readonly string[]>();
+    for (const [id, set] of links) result.set(id, Object.freeze([...set].sort(codePointCompare)));
+    return result;
+  };
+  const inverseLinks = symmetricLinks((property) => property.inverseOf);
+  const disjointPropertyLinks = symmetricLinks((property) => property.disjointWith);
+
   const properties: ReasoningProperty[] = [...checkedById.values()]
     .sort((left, right) => codePointCompare(left.id, right.id))
-    .map((property) =>
-      Object.freeze({
+    .map((property) => {
+      const inverseOf = inverseLinks.get(property.id);
+      const disjointWith = disjointPropertyLinks.get(property.id);
+      return Object.freeze({
         id: property.id,
         kind: property.kind,
         domain: property.domain,
@@ -893,8 +985,10 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           : { chain: Object.freeze([...property.chain]) as readonly string[] }),
         ...(property.functional ? { functional: true } : {}),
         ...(property.inverseFunctional ? { inverseFunctional: true } : {}),
-      }),
-    );
+        ...(inverseOf === undefined ? {} : { inverseOf }),
+        ...(disjointWith === undefined ? {} : { disjointWith }),
+      });
+    });
 
   const sortedClasses = [...checkedClasses].sort((left, right) =>
     codePointCompare(left.id, right.id),
@@ -1198,6 +1292,21 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           }
         }
       }
+      // prp-inv1/prp-inv2: every assertion of a property entails the reversed assertion of each
+      // inverse property; the link table is symmetric, so one pass over each direction closes both.
+      for (const property of properties) {
+        const inverses = inverseLinks.get(property.id);
+        if (inverses === undefined) continue;
+        const edges = factStore.get(property.id);
+        if (edges === undefined) continue;
+        for (const [subject, objects] of edges) {
+          for (const object of objects) {
+            for (const inverseId of inverses) {
+              if (addFact(inverseId, object, subject)) closureGrowth = true;
+            }
+          }
+        }
+      }
     }
     typeClosures = new Map<string, Set<string>>();
     for (const root of groupRoots) typeClosures.set(root, new Set());
@@ -1391,6 +1500,40 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
 
+  // prp-pdw/prp-adp: one assertion (subject, object) carried by two disjoint properties makes the
+  // model inconsistent. The pair is directional, so (x, p, y) with (y, q, x) is not a clash.
+  const propertyClashes: ReasoningPropertyClash[] = [];
+  for (const [propertyId, others] of [...disjointPropertyLinks.entries()].sort((a, b) =>
+    codePointCompare(a[0], b[0]),
+  )) {
+    for (const other of others) {
+      if (codePointCompare(propertyId, other) > 0) continue;
+      const left = factStore.get(propertyId);
+      const right = factStore.get(other);
+      if (left === undefined || right === undefined) continue;
+      for (const subject of [...left.keys()].sort(codePointCompare)) {
+        const rightObjects = right.get(subject);
+        if (rightObjects === undefined) continue;
+        for (const object of [...(left.get(subject) as Set<string>)].sort(codePointCompare)) {
+          if (!rightObjects.has(object)) continue;
+          propertyClashes.push(
+            Object.freeze({
+              properties: Object.freeze([propertyId, other]) as readonly [string, string],
+              individuals: Object.freeze([subject, object]) as readonly [string, string],
+            }),
+          );
+        }
+      }
+    }
+  }
+  propertyClashes.sort(
+    (left, right) =>
+      codePointCompare(left.properties[0], right.properties[0]) ||
+      codePointCompare(left.properties[1], right.properties[1]) ||
+      codePointCompare(left.individuals[0], right.individuals[0]) ||
+      codePointCompare(left.individuals[1], right.individuals[1]),
+  );
+
   const links = classes.reduce((total, entry) => total + entry.ancestors.length, 0);
   return Object.freeze({
     id,
@@ -1404,6 +1547,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     individuals: Object.freeze(individuals),
     individualContradictions: Object.freeze(individualContradictions),
     equalityClashes: Object.freeze(equalityClashes),
+    propertyClashes: Object.freeze(propertyClashes),
     inferredEqualities: Object.freeze(
       [...inferredEqualities].sort(
         (left, right) =>

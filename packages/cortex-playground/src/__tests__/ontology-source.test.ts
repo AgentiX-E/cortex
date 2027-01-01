@@ -1109,3 +1109,115 @@ ex:loose a owl:ObjectProperty , owl:FunctionalProperty ; rdfs:domain ex:A .
     );
   });
 });
+
+describe('readOntologySource inverse properties and disjoint properties', () => {
+  it('reads owl:inverseOf, owl:propertyDisjointWith and owl:AllDisjointProperties and reasons over them', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:Place a owl:Class .
+ex:parent a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:inverseOf ex:child .
+ex:child a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:friend a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:propertyDisjointWith ex:parent .
+ex:near a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Place .
+ex:far a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Place .
+[] a owl:AllDisjointProperties ; owl:members ( ex:near ex:far ) .
+ex:ann a ex:Person ; ex:parent ex:bob ; ex:friend ex:bob ; ex:near ex:park ; ex:far ex:park .
+ex:bob a ex:Person .
+ex:park a ex:Place .
+`;
+    const reading = await readOntologySource('inverse.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(0);
+    expect(reading.droppedProperties).toBe(0);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/child',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        inverseOf: ['http://example.org/parent'],
+      },
+      {
+        id: 'http://example.org/far',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Place',
+        disjointWith: ['http://example.org/near'],
+      },
+      {
+        id: 'http://example.org/friend',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        disjointWith: ['http://example.org/parent'],
+      },
+      {
+        id: 'http://example.org/near',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Place',
+        disjointWith: ['http://example.org/far'],
+      },
+      {
+        id: 'http://example.org/parent',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        inverseOf: ['http://example.org/child'],
+        disjointWith: ['http://example.org/friend'],
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.propertyClashes).toEqual([
+      {
+        properties: ['http://example.org/far', 'http://example.org/near'],
+        individuals: ['http://example.org/ann', 'http://example.org/park'],
+      },
+      {
+        properties: ['http://example.org/friend', 'http://example.org/parent'],
+        individuals: ['http://example.org/ann', 'http://example.org/bob'],
+      },
+    ]);
+    const bob = reasoning.individuals.find((entry) => entry.id === 'http://example.org/bob')!;
+    expect(bob.facts).toEqual([
+      { property: 'http://example.org/child', object: 'http://example.org/ann' },
+    ]);
+    expect(bob.inferredFacts).toEqual([
+      { property: 'http://example.org/child', object: 'http://example.org/ann' },
+    ]);
+  });
+
+  it('leaves malformed inverse, disjoint and AllDisjointProperties axioms in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:A a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:inverseOf ex:d .
+ex:d a owl:DatatypeProperty ; rdfs:domain ex:A ; rdfs:range xsd:string ; owl:inverseOf ex:p .
+ex:q a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyDisjointWith ex:missing .
+ex:r a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+[] a owl:AllDisjointProperties ; owl:members ( ex:r ex:d ) .
+[] a owl:AllDisjointProperties ; owl:members ( ex:r ) .
+[] a owl:AllDisjointProperties ; owl:members _:missing .
+`;
+    const reading = await readOntologySource('bad-inverse.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(15);
+    expect(reading.document.properties.map((property) => property.id)).toEqual([
+      'http://example.org/d',
+      'http://example.org/p',
+      'http://example.org/q',
+      'http://example.org/r',
+    ]);
+    expect(
+      reading.document.properties.every(
+        (property) => property.inverseOf === undefined && property.disjointWith === undefined,
+      ),
+    ).toBe(true);
+  });
+});

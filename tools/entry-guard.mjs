@@ -232,10 +232,16 @@ const PLAN = {
     // that budget. Round 243 added the ontology class hierarchy drawing (`reasoning-svg.ts`, with
     // the portal figure and its CSS) to the root entry: 67 files, 804,473 B (785.6 KiB);
     // 785.6 x 1.08 = 848.5 KiB, recorded as 848 so the budget stays under its own arithmetic.
+    // Rounds 244 to 246 (individual reasoning and property chains, individual equality, functional
+    // and inverse functional properties and class keys) stayed under that budget. Round 247 added
+    // inverse and disjoint properties (`inverseOf`/`disjointWith` on properties, the reverse-fact
+    // closure, `propertyClashes` and their portal rendering) to the root entry: 67 files, 871,553
+    // B (851.1 KiB); 851.1 x 1.08 = 919.2 KiB, recorded as 919 so the budget stays under its own
+    // arithmetic.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 848 * 1024,
+      budget: 919 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

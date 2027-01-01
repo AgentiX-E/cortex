@@ -601,14 +601,29 @@ equality that puts two stated-different individuals in one group is reported in 
 A non-boolean `functional` or `inverseFunctional` flag, either flag on a datatype property and a
 `hasKey` member that names no declared object property are named errors.
 
+Two property links make the object property graph symmetric or exclusive. An object property with
+`inverseOf` (a list of declared object property ids) reads `prp-inv1` and `prp-inv2`: an
+assertion `(x, p, y)` entails `(y, q, x)` for every inverse `q`, the link is symmetric (both ends
+list each other), and the reverse facts join the same fixpoint as super-properties and chains, so
+they also feed chains, super-properties and domain/range types; a self-inverse property reverses
+its own assertions. An object property with `disjointWith` reads `prp-pdw`: an assertion
+`(x, p, y)` and an assertion `(x, q, y)` for two disjoint properties — including a property
+disjoint with itself — is reported in `propertyClashes` as `{ properties, individuals }` with the
+properties sorted and the shared assertion's subject then object (both `sameAs` group roots), not
+refused; the pair is directional, so `(x, p, y)` with `(y, q, x)` is not a clash. An `inverseOf`
+or `disjointWith` entry on a datatype property or one that names no declared object property is a
+named error.
+
 `reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
-link, undeclared, equivalent-pair, contradiction, clash and inferred-equality metrics, a `cyclic` or
-`closed` badge and a `contradicted` or `consistent` badge — an individual disjointness or an
-equality clash also marks the model contradicted) and `renderReasoningPage` prints the escaped
+link, undeclared, equivalent-pair, contradiction, clash, inferred-equality and property-clash
+metrics, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge — an individual
+disjointness, an equality clash or a disjoint-property clash also marks the model contradicted)
+and `renderReasoningPage` prints the escaped
 classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
 lines, the individuals with their same-as and different-from links, asserted and inferred types and
 facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
-the class key and property characteristic markers and warnings, and draws the class
+the property-clash lines, the class key and property characteristic, inverse and disjoint
+markers and warnings, and draws the class
 hierarchy as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
 several direct parents is drawn once under the first and the extra links are counted, a class whose
@@ -646,7 +661,12 @@ owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set the mat
 surviving object property and stay in `ignored` on a datatype property; an `owl:hasKey` list on a
 named class with surviving object property members becomes that class's `hasKey` (a class with
 more than one key axiom, an empty list or a member that is not a surviving object property stays
-in `ignored`). An
+in `ignored`). `owl:inverseOf` and `owl:propertyDisjointWith` between two surviving object
+properties are written on both ends; an entry naming a datatype property, a dropped property or a
+non-property stays in `ignored`. An `owl:AllDisjointProperties` node whose `owl:members` list
+resolves to `rdf:nil` with at least two surviving object property members expands to pairwise
+`disjointWith` statements, with the resolved list triples counted as read and a class or datatype
+member, a one-member list or a dangling list staying in `ignored`. An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`

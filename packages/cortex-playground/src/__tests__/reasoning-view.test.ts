@@ -35,6 +35,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
+        { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -64,6 +65,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
+        { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -364,6 +366,7 @@ describe('renderReasoningPage individuals', () => {
       expect.arrayContaining([
         { kind: 'metric', props: { label: 'clashes', value: '2' } },
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
+        { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
       ]),
     );
@@ -418,5 +421,56 @@ describe('renderReasoningPage individuals', () => {
     );
     expect(html).toContain('<code>a&lt;x&gt;</code>');
     expect(html).not.toContain('<x>');
+  });
+
+  it('prints inverse and disjoint property links and both property clash forms with escaped text', () => {
+    const reasoning = reasonOntology({
+      id: 'links',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'i', kind: 'object', domain: 'A', range: 'A', inverseOf: ['q'] },
+        {
+          id: 'p<x>',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          disjointWith: ['q'],
+        },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+        { id: 's', kind: 'object', domain: 'A', range: 'A', disjointWith: ['s'] },
+      ],
+      individuals: [
+        {
+          id: 'a<x>',
+          facts: [
+            { property: 'i', object: 'b' },
+            { property: 'p<x>', object: 'b' },
+            { property: 'q', object: 'b' },
+          ],
+        },
+        { id: 'b', facts: [{ property: 's', object: 'b' }] },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(reasoning.propertyClashes).toEqual([
+      { properties: ['p<x>', 'q'], individuals: ['a<x>', 'b'] },
+      { properties: ['s', 's'], individuals: ['b', 'b'] },
+    ]);
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'property clashes', value: '2' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
+    expect(html).toContain('<span class="pg-inverse-of">inverse q</span>');
+    expect(html).toContain('<span class="pg-disjoint-with">disjoint q</span>');
+    expect(html).toContain('<span class="pg-disjoint-with">disjoint p&lt;x&gt;</span>');
+    expect(html).toContain('<span class="pg-disjoint-with">disjoint s</span>');
+    expect(html).toContain(
+      '<li class="pg-property-clash"><code>a&lt;x&gt;</code> and <code>b</code> are related by both <code>p&lt;x&gt;</code> and <code>q</code>, which are disjoint properties</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-property-clash"><code>b</code> and <code>b</code> are related by <code>s</code>, which is disjoint with itself</li>',
+    );
   });
 });

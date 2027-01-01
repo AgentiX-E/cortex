@@ -4592,3 +4592,69 @@ orphan, and no paid run was dispatched; round cost ¥0.
   unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
   4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
   ¥1,100.323819.
+
+## 52. Status after round 247
+
+- **Document shape.** An object property may now carry `inverseOf` and `disjointWith`, each a list
+  of declared object property ids. `ReasoningProperty` gains `inverseOf?` / `disjointWith?`
+  (present only when non-empty, symmetric and sorted by code point) and the reading gains
+  `propertyClashes`, always present and empty when no assertion is carried by two disjoint
+  properties, as `{ properties: [first, second], individuals: [subject, object] }` with the
+  properties sorted and the shared assertion's subject then object kept in that order (both are
+  `sameAs` group roots). An `inverseOf` or `disjointWith` entry on a datatype property or one that
+  names no declared object property is a named error.
+- **Rules.** `inverseOf` reads `prp-inv1` and `prp-inv2` (OWL 2 Profiles §4.3 Table 5): an
+  assertion `(x, p, y)` entails `(y, q, x)` for each inverse `q`, and the reverse facts join the
+  same inner fixpoint as super-properties and chains, so they also feed `prp-spo1`, `prp-spo2` and
+  the domain and range types; a self-inverse property reverses its own assertions. `disjointWith`
+  reads `prp-pdw`: an assertion `(x, p, y)` and an assertion `(x, q, y)` for two disjoint
+  properties (including a self-disjoint property) is reported in `propertyClashes` rather than
+  refused; the pair is directional, so `(x, p, y)` with `(y, q, x)` is not a clash. Both links are
+  made symmetric in the reading, so a one-sided document lists each end on the other.
+- **Import.** `owl:inverseOf` and `owl:propertyDisjointWith` between two surviving object
+  properties are written on both ends; a triple naming a datatype property, a dropped property or
+  a non-property stays in `ignored`. An `owl:AllDisjointProperties` node whose `owl:members` list
+  resolves to `rdf:nil` with at least two surviving object property members expands to pairwise
+  `disjointWith` statements (`prp-adp`), with the resolved list triples counted as read; a class or
+  datatype member, a one-member list, a dangling list and a list on a node not typed
+  `owl:AllDisjointProperties` stay in `ignored`.
+- **View.** Each property prints `pg-inverse-of` (`inverse p1, p2`) and `pg-disjoint-with`
+  (`disjoint q1, q2`), a new `pg-property-clashes` list prints one `pg-property-clash` line per
+  clash (`a and b are related by both p and q, which are disjoint properties` / `relate by p,
+  which is disjoint with itself`), the summary panel gains a `property clashes` metric after
+  `equalities` and its `contradicted` badge also fires on a property clash. Everything is escaped
+  and a reading without these fields prints none of these nodes.
+- **Correction.** `cortex-core`'s `sh:targetSubjectsOf` and `sh:targetObjectsOf` were already
+  implemented and covered by the SHACL 1.2 core suite (173/173 cases, `guard:shacl --suite
+  core12`); the round-246 note that listed them as missing was wrong. `sh:target` and `sh:js`
+  remain absent.
+- **Tests.** `reasoning.test.ts` 50→59 (inverse reversal on both directions and symmetric links,
+  chain closure through an inverse fact, self-inverse, disjoint clash on one ordered pair with the
+  reverse left alone, self-disjoint property, clash across merged groups, no-clash shapes, four-key
+  sort order, nine named refusals), `ontology-source.test.ts` 24→26 (Turtle `owl:inverseOf` /
+  `owl:propertyDisjointWith` / `owl:AllDisjointProperties` import and reasoning readback with
+  `ignored` 0; malformed axioms in `ignored`), `reasoning-view.test.ts` 17→18 (links, both clash
+  sentences, metric and badge, escaped ids), `qa-reasoning-routes.test.ts` 21→22 (uploaded Turtle
+  with inverse and disjoint properties). The package is 1,060 tests in 86 files (+13); the whole
+  tree is 13,163 tests in 720 files. `reasoning.ts`, `ontology-source.ts` and `reasoning-view.ts`
+  are 100/100/100/100 on the package run (`portal.ts` unchanged at its existing 99.00 / 98.58 /
+  98.40 / 99.02).
+- **Gates.** Export census: `ReasoningPropertyClash` is declared in `src/reasoning.ts` and
+  consumed by `portal.ts`, so it has a non-test caller; totals 3,923 exports / 2,352 with a caller
+  / 1,571 orphans in 36 groups (`playground-surface` stays at 215), baseline rebuilt with a
+  round-247 sentence in the rationale. Release-candidate evidence re-emitted after prettier and
+  build and matching: 8 packages, 31 gates, publishable; `cortex-playground` 240 files /
+  3,134,046 B / `a1d59389949b4fb6…`; `cortex-io` and `cortex-core` unchanged. The portable root
+  entry grows to 871,553 B (851.1 KiB), so the budget is re-derived by the 1.08 rule to 919 KiB
+  (851.1 × 1.08 = 919.2) with the arithmetic recorded in `tools/entry-guard.mjs`. Full
+  `pnpm check` exit 0 in 12m57s on the first run. Readings: `coverage:gate` 536 files × 4
+  dimensions, 31 exempt, 0 ratcheted (playground 77 files stat 99.79 / branch 99.45 / func 99.60 /
+  line 99.85); tools pytest 4,948 passed / 54 skipped / 331 subtests; `guard:entry` all entries
+  hold (playground portable entry 67 files / 871,553 B inside 919 KiB); `guard:bundle` every
+  package `+0`; `guard:install` 8 packages, 1,725 files, 6,929 KiB (playground 240 / 708 KiB, io
+  360 / 956 KiB); `manual:check` 12 pages / 114 examples / 97/97 contract options / 24 specifiers;
+  `corpus:census` read 283.53 / assemble 1777.89 / stored 2026.27 ms / ratio 0.16x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
+  ¥1,100.323819.

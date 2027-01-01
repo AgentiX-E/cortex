@@ -723,4 +723,41 @@ ex:c2 a ex:Car .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports inverse and disjoint properties and prints the clash they cause', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parentOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:inverseOf ex:childOf .
+ex:childOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:friendOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:propertyDisjointWith ex:parentOf .
+ex:alice a ex:Person ; ex:parentOf ex:bob ; ex:friendOf ex:bob .
+ex:bob a ex:Person .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'inverse.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">property clashes</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain('<span class="pg-inverse-of">inverse http://example.org/childOf</span>');
+    expect(html).toContain(
+      '<span class="pg-disjoint-with">disjoint http://example.org/parentOf</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-property-clash"><code>http://example.org/alice</code> and ' +
+        '<code>http://example.org/bob</code> are related by both ' +
+        '<code>http://example.org/friendOf</code> and <code>http://example.org/parentOf</code>, ' +
+        'which are disjoint properties</li>',
+    );
+    expect(html).toContain(
+      '<span class="pg-inferred-facts">⊨ http://example.org/childOf → http://example.org/alice</span>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });
