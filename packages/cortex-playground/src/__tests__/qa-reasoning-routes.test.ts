@@ -803,4 +803,49 @@ ex:cat a ex:Person .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports equivalent properties and negative assertions and prints the denial it contradicts', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parent a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:equivalentProperty ex:ancestor .
+ex:ancestor a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:ann a ex:Person ; ex:parent ex:bob .
+ex:bob a ex:Person .
+ex:cat a ex:Person .
+_:n a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:ann ; owl:assertionProperty ex:ancestor ; owl:targetIndividual ex:bob .
+_:m a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:ann ; owl:assertionProperty ex:ancestor ; owl:targetIndividual ex:cat .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'equivalent-negative.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">property violations</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">negative assertions</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-equivalent-property">equivalent http://example.org/ancestor</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>http://example.org/ann</code> and ' +
+        '<code>http://example.org/bob</code> are related by ' +
+        '<code>http://example.org/ancestor</code>, which a negative property assertion denies</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-assertion"><code>http://example.org/ann</code> ' +
+        '<code>http://example.org/ancestor</code> <code>http://example.org/bob</code> is denied</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-assertion"><code>http://example.org/ann</code> ' +
+        '<code>http://example.org/ancestor</code> <code>http://example.org/cat</code> is denied</li>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

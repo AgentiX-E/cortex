@@ -37,6 +37,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -68,6 +69,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -518,6 +520,49 @@ describe('renderReasoningPage individuals', () => {
     );
     expect(html).toContain(
       '<li class="pg-property-violation"><code>a&lt;x&gt;</code> and <code>a&lt;x&gt;</code> are related by <code>irr</code>, which is irreflexive</li>',
+    );
+  });
+});
+
+describe('equivalent properties and negative assertions rendering', () => {
+  it('counts negative assertions, flags a denial as contradicted and escapes ids', () => {
+    const reasoning = reasonOntology({
+      id: 'denied',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'p<', kind: 'object', domain: 'A', range: 'A', equivalentProperty: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [
+        { id: 'a<', facts: [{ property: 'q', object: 'b' }] },
+        { id: 'b' },
+        { id: 'c' },
+      ],
+      negativeAssertions: [
+        { source: 'a<', property: 'p<', target: 'b' },
+        { source: 'a<', property: 'p<', target: 'c' },
+      ],
+    });
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'p<', rule: 'prp-npa1', individuals: ['a<', 'b'] },
+    ]);
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'negative assertions', value: '2' } },
+        { kind: 'metric', props: { label: 'property violations', value: '1' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain('<span class="pg-equivalent-property">equivalent q</span>');
+    expect(html).toContain(
+      '<li class="pg-property-violation"><code>a&lt;</code> and <code>b</code> are related by <code>p&lt;</code>, which a negative property assertion denies</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-assertion"><code>a&lt;</code> <code>p&lt;</code> <code>b</code> is denied</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-assertion"><code>a&lt;</code> <code>p&lt;</code> <code>c</code> is denied</li>',
     );
   });
 });

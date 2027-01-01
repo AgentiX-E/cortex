@@ -1344,3 +1344,123 @@ ex:cares a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; a
     ]);
   });
 });
+
+describe('equivalent properties and negative assertions', () => {
+  it('reads owl:equivalentProperty on both surviving ends and ignores other ends', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:equivalentProperty ex:q .
+ex:q a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:loose a owl:ObjectProperty ; rdfs:domain ex:Person ; owl:equivalentProperty ex:p .
+ex:d a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string ; owl:equivalentProperty ex:p .
+ex:r a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:equivalentProperty ex:d .
+`;
+    const reading = await readOntologySource('equivalent-properties.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(3);
+    expect(reading.droppedProperties).toBe(1);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/d',
+        kind: 'datatype',
+        domain: 'http://example.org/Person',
+        range: 'http://www.w3.org/2001/XMLSchema#string',
+      },
+      {
+        id: 'http://example.org/p',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        equivalentProperty: ['http://example.org/q'],
+      },
+      {
+        id: 'http://example.org/q',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+        equivalentProperty: ['http://example.org/p'],
+      },
+      {
+        id: 'http://example.org/r',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Person',
+      },
+    ]);
+  });
+
+  it('imports a negative property assertion and reports its contradiction', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:knows a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:alice a ex:Person ; ex:knows ex:bob .
+ex:bob a ex:Person .
+_:n a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows ; owl:targetIndividual ex:bob .
+`;
+    const reading = await readOntologySource('negative.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(0);
+    expect(reading.document.negativeAssertions).toEqual([
+      {
+        source: 'http://example.org/alice',
+        property: 'http://example.org/knows',
+        target: 'http://example.org/bob',
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.propertyViolations).toEqual([
+      {
+        property: 'http://example.org/knows',
+        rule: 'prp-npa1',
+        individuals: ['http://example.org/alice', 'http://example.org/bob'],
+      },
+    ]);
+  });
+
+  it('leaves malformed, literal-valued and duplicate negative assertions out of the document', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class .
+ex:knows a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:label a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string .
+ex:loose a owl:ObjectProperty .
+ex:alice a ex:Person ; owl:sameAs ex:bob .
+ex:bob a ex:Person .
+_:bad a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows ; owl:targetValue "bob" .
+_:datatype a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:label ; owl:targetIndividual ex:bob .
+_:entity a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:Person ; owl:assertionProperty ex:knows ; owl:targetIndividual ex:bob .
+_:partial a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows .
+_:dropped a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:loose ; owl:targetIndividual ex:bob .
+_:literal a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows ; owl:targetIndividual "bob" .
+_:dup1 a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows ; owl:targetIndividual ex:bob .
+_:dup2 a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:alice ; owl:assertionProperty ex:knows ; owl:targetIndividual ex:bob .
+`;
+    const reading = await readOntologySource('negative-mixed.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.document.negativeAssertions).toEqual([
+      {
+        source: 'http://example.org/alice',
+        property: 'http://example.org/knows',
+        target: 'http://example.org/bob',
+      },
+    ]);
+    expect(reading.ignored).toBe(23);
+    expect(reading.droppedProperties).toBe(1);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.propertyViolations).toEqual([]);
+    expect(reasoning.individuals.map((entry) => entry.id)).toEqual([
+      'http://example.org/alice',
+      'http://example.org/bob',
+    ]);
+  });
+});

@@ -147,17 +147,36 @@
  * own. Violations carry the property, the rule (`prp-asyp` or `prp-irp`) and the pair, sorted by
  * property, rule, then pair, on the `sameAs` group roots after the model is closed.
  *
+ * ## Equivalent properties and negative property assertions
+ *
+ * `equivalentProperty: [q]` on an object property reads `prp-eqp1` and `prp-eqp2` (OWL 2 Profiles
+ * §4.3 Table 5): an assertion `(x, p, y)` entails `(x, q, y)` and an assertion `(x, q, y)` entails
+ * `(x, p, y)`. The axiom is symmetric, so both ends list each other whether the document stated one
+ * side or both, and the copied facts join the same inner fixpoint as super-properties, chains,
+ * inverses and the property characteristics — so an equal fact triggers every other property rule
+ * like any stated one.
+ *
+ * `negativeAssertions: [{ source, property, target }]` reads `prp-npa1`: the document denies that
+ * `(source, property, target)` holds (`owl:NegativePropertyAssertion`). The pair is checked
+ * against the closed fact store, so a denial contradicted by a stated fact, by a `sameAs` merge,
+ * by a sub-property or by an equivalent property is reported in `propertyViolations` under rule
+ * `prp-npa1`, with the property and the pair as `sameAs` group roots in the denial's direction.
+ * A negative assertion is never an inference: when the pair is absent it reports nothing.
+ * `prp-npa2` (the literal-valued denial `owl:targetValue`) is not read, because literal values are
+ * not part of the document; the importer leaves such a node in `ignored`.
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
  * names no declared object property, a `functional`, `inverseFunctional`, `symmetric`, `transitive`,
  * `asymmetric` or `irreflexive` flag that is not a boolean, any of those flags on a datatype
  * property, a `hasKey` member that names no declared object
- * property, an `inverseOf` or `disjointWith` entry on a datatype property or one that names no
- * declared object property, an individual id that is also a class or property id, a type that names an
- * expression, a fact whose property is not a declared object property, a fact whose object is not
- * a declared individual and a `sameAs` or `differentFrom` entry that names no declared individual
- * are each a named error. A type or an object that names a class the document
+ * property, an `inverseOf`, `disjointWith` or `equivalentProperty` entry on a datatype property or
+ * one that names no declared object property, an individual id that is also a class or property id,
+ * a type that names an expression, a fact whose property is not a declared object property, a fact
+ * whose object is not a declared individual, a `sameAs` or `differentFrom` entry that names no
+ * declared individual and a negative assertion whose property is not a declared object property or
+ * whose ends name no declared individuals are each a named error. A type or an object that names a class the document
  * does not declare stays legal: the model is open there, and the name is reported in `undeclared`
  * instead of being refused.
  *
@@ -184,8 +203,9 @@
  * axioms were written in. Equivalence groups take the smallest code point as their root, which
  * makes every group-derived answer independent of which class was named first. `definition` text
  * sorts operands by code point for the same reason. Inverse and disjoint property links are
- * symmetric and sorted by code point, property clashes are sorted by properties then subject then
- * object, and property violations by property, rule then pair. Individuals are sorted by id, their
+ * symmetric and sorted by code point, equivalent property links are symmetric and sorted the same
+ * way, property clashes are sorted by properties then subject then object, negative assertions by
+ * source, property then target, and property violations by property, rule then pair. Individuals are sorted by id, their
  * types and
  * inferred types by code point, their facts by property then object, and their `sameAs` and
  * `differentFrom` lists by code point; an equality group takes its smallest id as its root, so a
@@ -250,6 +270,11 @@ export type ReasoningProperty = {
    * by code point; symmetric, so both ends name each other.
    */
   readonly disjointWith?: readonly string[];
+  /**
+   * The object properties equivalent to this one (`owl:equivalentProperty`, prp-eqp1/prp-eqp2),
+   * sorted by code point; symmetric, so both ends name each other.
+   */
+  readonly equivalentProperty?: readonly string[];
 };
 
 /** One object property assertion between two named individuals. */
@@ -306,15 +331,26 @@ export type ReasoningPropertyClash = {
   readonly individuals: readonly [string, string];
 };
 
-/** One assertion that violates an asymmetric or irreflexive property (prp-asyp, prp-irp). */
-export type ReasoningPropertyViolation = {
-  /** The object property that carries the characteristic violated. */
+/** One stated negative property assertion (`owl:NegativePropertyAssertion`, prp-npa1). */
+export type ReasoningNegativeAssertion = {
+  readonly source: string;
   readonly property: string;
-  /** The OWL 2 RL rule the assertion violates: asymmetric or irreflexive property. */
-  readonly rule: 'prp-asyp' | 'prp-irp';
+  readonly target: string;
+};
+
+/**
+ * One assertion that violates an asymmetric, irreflexive or negatively asserted property
+ * (prp-asyp, prp-irp, prp-npa1).
+ */
+export type ReasoningPropertyViolation = {
+  /** The object property that carries the characteristic or the denied assertion. */
+  readonly property: string;
+  /** The OWL 2 RL rule the assertion violates. */
+  readonly rule: 'prp-asyp' | 'prp-irp' | 'prp-npa1';
   /**
    * The pair the violation is about: sorted by code point for prp-asyp (both directions hold, so
-   * the order carries no meaning) and `[x, x]` for a prp-irp self-loop.
+   * the order carries no meaning), `[x, x]` for a prp-irp self-loop and the denial's source then
+   * target for prp-npa1.
    */
   readonly individuals: readonly [string, string];
 };
@@ -351,8 +387,10 @@ export type OntologyReasoning = {
   readonly equalityClashes: readonly ReasoningEqualityClash[];
   /** Assertions of two disjoint properties on one pair, sorted by properties then individuals. */
   readonly propertyClashes: readonly ReasoningPropertyClash[];
-  /** Assertions violating an asymmetric or irreflexive property, sorted by property, rule, pair. */
+  /** Assertions violating an asymmetric, irreflexive or denied property, by property, rule, pair. */
   readonly propertyViolations: readonly ReasoningPropertyViolation[];
+  /** The stated negative assertions, sorted by source, property then target. */
+  readonly negativeAssertions: readonly ReasoningNegativeAssertion[];
   /** Equalities derived by prp-fp, prp-ifp and prp-key, sorted by rule, via then pair. */
   readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
@@ -415,6 +453,7 @@ type CheckedProperty = {
   readonly irreflexive: boolean;
   readonly inverseOf: readonly string[];
   readonly disjointWith: readonly string[];
+  readonly equivalentProperty: readonly string[];
 };
 
 /** Read an optional boolean property characteristic, named on refusal. */
@@ -474,11 +513,21 @@ function checkProperty(raw: unknown): CheckedProperty {
   }
   const inverseOf = checkIdList(raw['inverseOf'], 'inverseOf', 'property');
   const disjointWith = checkIdList(raw['disjointWith'], 'disjointWith', 'property');
+  const equivalentProperty = checkIdList(
+    raw['equivalentProperty'],
+    'equivalentProperty',
+    'property',
+  );
   if (inverseOf.length > 0 && kind !== 'object') {
     throw new Error('reasonOntology needs a property with an inverseOf to be an object property');
   }
   if (disjointWith.length > 0 && kind !== 'object') {
     throw new Error('reasonOntology needs a disjoint property to be an object property');
+  }
+  if (equivalentProperty.length > 0 && kind !== 'object') {
+    throw new Error(
+      'reasonOntology needs a property with an equivalentProperty to be an object property',
+    );
   }
   return {
     id: raw['id'],
@@ -495,6 +544,7 @@ function checkProperty(raw: unknown): CheckedProperty {
     irreflexive,
     inverseOf,
     disjointWith,
+    equivalentProperty,
   };
 }
 
@@ -752,6 +802,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     for (const [field, members] of [
       ['inverseOf', property.inverseOf],
       ['disjointWith', property.disjointWith],
+      ['equivalentProperty', property.equivalentProperty],
     ] as const) {
       for (const member of members) {
         if (checkedById.get(member)?.kind !== 'object') {
@@ -828,6 +879,45 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         if (!individualIds.has(other)) {
           throw new Error(
             `reasonOntology needs the ${field} of individual "${individual.id}" to name a declared individual, not "${other}"`,
+          );
+        }
+      }
+    }
+  }
+
+  const rawNegatives = document['negativeAssertions'];
+  const checkedNegatives: ReasoningNegativeAssertion[] = [];
+  if (rawNegatives !== undefined) {
+    if (!Array.isArray(rawNegatives)) {
+      throw new Error('reasonOntology needs negativeAssertions as an array');
+    }
+    for (const raw of rawNegatives) {
+      if (
+        !isRecord(raw) ||
+        !isNonBlankString(raw['source']) ||
+        !isNonBlankString(raw['property']) ||
+        !isNonBlankString(raw['target'])
+      ) {
+        throw new Error(
+          'reasonOntology needs every negative assertion to carry a non-blank source, property and target',
+        );
+      }
+      checkedNegatives.push({
+        source: raw['source'],
+        property: raw['property'],
+        target: raw['target'],
+      });
+    }
+    for (const negative of checkedNegatives) {
+      if (checkedById.get(negative.property)?.kind !== 'object') {
+        throw new Error(
+          `reasonOntology needs the negative assertion on "${negative.property}" to name a declared object property`,
+        );
+      }
+      for (const end of [negative.source, negative.target]) {
+        if (!individualIds.has(end)) {
+          throw new Error(
+            `reasonOntology needs the negative assertion to name declared individuals, not "${end}"`,
           );
         }
       }
@@ -1035,12 +1125,14 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   };
   const inverseLinks = symmetricLinks((property) => property.inverseOf);
   const disjointPropertyLinks = symmetricLinks((property) => property.disjointWith);
+  const equivalentPropertyLinks = symmetricLinks((property) => property.equivalentProperty);
 
   const properties: ReasoningProperty[] = [...checkedById.values()]
     .sort((left, right) => codePointCompare(left.id, right.id))
     .map((property) => {
       const inverseOf = inverseLinks.get(property.id);
       const disjointWith = disjointPropertyLinks.get(property.id);
+      const equivalentProperty = equivalentPropertyLinks.get(property.id);
       return Object.freeze({
         id: property.id,
         kind: property.kind,
@@ -1058,6 +1150,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         ...(property.irreflexive ? { irreflexive: true } : {}),
         ...(inverseOf === undefined ? {} : { inverseOf }),
         ...(disjointWith === undefined ? {} : { disjointWith }),
+        ...(equivalentProperty === undefined ? {} : { equivalentProperty }),
       });
     });
 
@@ -1379,6 +1472,21 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           }
         }
       }
+      // prp-eqp1/prp-eqp2: every assertion of a property entails the assertion of each equivalent
+      // property; the link table is symmetric, so one pass over each direction closes both.
+      for (const property of properties) {
+        const equivalents = equivalentPropertyLinks.get(property.id);
+        if (equivalents === undefined) continue;
+        const edges = factStore.get(property.id);
+        if (edges === undefined) continue;
+        for (const [subject, objects] of edges) {
+          for (const object of objects) {
+            for (const equivalentId of equivalents) {
+              if (addFact(equivalentId, subject, object)) closureGrowth = true;
+            }
+          }
+        }
+      }
       // prp-symp: an assertion of a symmetric property entails the reversed assertion.
       for (const property of properties) {
         if (!property.symmetric) continue;
@@ -1666,6 +1774,24 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       }
     }
   }
+  // prp-npa1: a stated negative assertion denies (source, property, target); the closed fact
+  // store contradicts the denial when the source's group reaches the target's group.
+  const negativeViolationKeys = new Set<string>();
+  for (const negative of checkedNegatives) {
+    const source = individualRoot(negative.source);
+    const target = individualRoot(negative.target);
+    if (!(factStore.get(negative.property)?.get(source)?.has(target) ?? false)) continue;
+    const key = `${negative.property}\u0000${source}\u0000${target}`;
+    if (negativeViolationKeys.has(key)) continue;
+    negativeViolationKeys.add(key);
+    propertyViolations.push(
+      Object.freeze({
+        property: negative.property,
+        rule: 'prp-npa1',
+        individuals: Object.freeze([source, target]) as readonly [string, string],
+      }),
+    );
+  }
   propertyViolations.sort(
     (left, right) =>
       codePointCompare(left.property, right.property) ||
@@ -1673,6 +1799,19 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       codePointCompare(left.individuals[0], right.individuals[0]) ||
       codePointCompare(left.individuals[1], right.individuals[1]),
   );
+  const negativeAssertions: ReasoningNegativeAssertion[] = [];
+  const negativeAssertionKeys = new Set<string>();
+  for (const entry of [...checkedNegatives].sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) ||
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.target, right.target),
+  )) {
+    const key = `${entry.source}\u0000${entry.property}\u0000${entry.target}`;
+    if (negativeAssertionKeys.has(key)) continue;
+    negativeAssertionKeys.add(key);
+    negativeAssertions.push(Object.freeze({ ...entry }));
+  }
 
   const links = classes.reduce((total, entry) => total + entry.ancestors.length, 0);
   return Object.freeze({
@@ -1689,6 +1828,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     equalityClashes: Object.freeze(equalityClashes),
     propertyClashes: Object.freeze(propertyClashes),
     propertyViolations: Object.freeze(propertyViolations),
+    negativeAssertions: Object.freeze(negativeAssertions),
     inferredEqualities: Object.freeze(
       [...inferredEqualities].sort(
         (left, right) =>

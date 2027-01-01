@@ -186,6 +186,7 @@ describe('reasonOntology', () => {
       equalityClashes: [],
       propertyClashes: [],
       propertyViolations: [],
+      negativeAssertions: [],
       inferredEqualities: [],
     });
   });
@@ -2249,6 +2250,183 @@ describe('reasonOntology symmetric, transitive, asymmetric and irreflexive prope
     );
     expect(withProperties([{ ...dataProperty, irreflexive: true }])).toThrow(
       'reasonOntology needs an irreflexive property to be an object property',
+    );
+  });
+});
+
+describe('equivalent properties and negative assertions', () => {
+  const BASE = {
+    id: 'equivalents',
+    classes: [{ id: 'A' }, { id: 'B' }],
+    properties: [
+      {
+        id: 'p',
+        kind: 'object',
+        domain: 'A',
+        range: 'B',
+        equivalentProperty: ['q'],
+        subPropertyOf: ['broad'],
+      },
+      { id: 'q', kind: 'object', domain: 'A', range: 'B' },
+      { id: 'broad', kind: 'object', domain: 'A', range: 'B' },
+    ],
+    individuals: [],
+  };
+
+  it('copies facts across equivalent properties in both directions and feeds super-properties', () => {
+    const reasoning = reasonOntology({
+      ...BASE,
+      individuals: [
+        { id: 'a', facts: [{ property: 'p', object: 'b' }] },
+        { id: 'b' },
+        { id: 'c', facts: [{ property: 'q', object: 'd' }] },
+        { id: 'd' },
+      ],
+    });
+    expect(reasoning.properties.map((property) => property.equivalentProperty)).toEqual([
+      undefined,
+      ['q'],
+      ['p'],
+    ]);
+    const a = reasoning.individuals.find((entry) => entry.id === 'a');
+    const c = reasoning.individuals.find((entry) => entry.id === 'c');
+    expect(a?.facts).toEqual([
+      { property: 'broad', object: 'b' },
+      { property: 'p', object: 'b' },
+      { property: 'q', object: 'b' },
+    ]);
+    expect(a?.inferredFacts).toEqual([
+      { property: 'broad', object: 'b' },
+      { property: 'q', object: 'b' },
+    ]);
+    expect(c?.facts).toEqual([
+      { property: 'broad', object: 'd' },
+      { property: 'p', object: 'd' },
+      { property: 'q', object: 'd' },
+    ]);
+    expect(c?.inferredFacts).toEqual([
+      { property: 'broad', object: 'd' },
+      { property: 'p', object: 'd' },
+    ]);
+  });
+
+  it('keeps a self-equivalent property legal and reports no facts beyond its own', () => {
+    const reasoning = reasonOntology({
+      id: 'self-equivalent',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', equivalentProperty: ['p'] }],
+      individuals: [{ id: 'a', facts: [{ property: 'p', object: 'b' }] }, { id: 'b' }],
+    });
+    expect(reasoning.properties[0]?.equivalentProperty).toEqual(['p']);
+    expect(reasoning.individuals[0]?.inferredFacts).toEqual([]);
+  });
+
+  it('refuses an equivalent property on a datatype property or naming no declared object property', () => {
+    const withProperties = (properties: unknown) => () =>
+      reasonOntology({ id: 'x', classes: [{ id: 'A' }], properties });
+    expect(
+      withProperties([
+        { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string', equivalentProperty: ['q'] },
+      ]),
+    ).toThrow(
+      'reasonOntology needs a property with an equivalentProperty to be an object property',
+    );
+    expect(
+      withProperties([
+        { id: 'p', kind: 'object', domain: 'A', range: 'A', equivalentProperty: ['missing'] },
+      ]),
+    ).toThrow(
+      'reasonOntology needs the equivalentProperty of property "p" to name declared object properties, not "missing"',
+    );
+    expect(
+      withProperties([
+        { id: 'p', kind: 'object', domain: 'A', range: 'A', equivalentProperty: ['d'] },
+        { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+      ]),
+    ).toThrow(
+      'reasonOntology needs the equivalentProperty of property "p" to name declared object properties, not "d"',
+    );
+  });
+
+  it('reports a negative assertion contradicted by a stated fact', () => {
+    const reasoning = reasonOntology({
+      id: 'denied',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+      individuals: [{ id: 'a', facts: [{ property: 'p', object: 'b' }] }, { id: 'b' }],
+      negativeAssertions: [
+        { source: 'a', property: 'p', target: 'b' },
+        { source: 'a', property: 'p', target: 'b' },
+      ],
+    });
+    expect(reasoning.negativeAssertions).toEqual([{ source: 'a', property: 'p', target: 'b' }]);
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'p', rule: 'prp-npa1', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('reports a negative assertion contradicted through an equivalent property', () => {
+    const reasoning = reasonOntology({
+      id: 'denied-equivalent',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'A', equivalentProperty: ['q'] },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      individuals: [{ id: 'a', facts: [{ property: 'q', object: 'b' }] }, { id: 'b' }],
+      negativeAssertions: [{ source: 'a', property: 'p', target: 'b' }],
+    });
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'p', rule: 'prp-npa1', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('reports a negative assertion on sameAs group roots and stays quiet when the pair is absent', () => {
+    const reasoning = reasonOntology({
+      id: 'denied-groups',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+      individuals: [
+        { id: 'a', facts: [{ property: 'p', object: 'c' }] },
+        { id: 'b' },
+        { id: 'c', sameAs: ['b'] },
+        { id: 'z' },
+      ],
+      negativeAssertions: [
+        { source: 'a', property: 'p', target: 'b' },
+        { source: 'z', property: 'p', target: 'a' },
+      ],
+    });
+    expect(reasoning.negativeAssertions).toEqual([
+      { source: 'a', property: 'p', target: 'b' },
+      { source: 'z', property: 'p', target: 'a' },
+    ]);
+    expect(reasoning.propertyViolations).toEqual([
+      { property: 'p', rule: 'prp-npa1', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('refuses a malformed negative assertion by name', () => {
+    const withNegatives = (negativeAssertions: unknown) => () =>
+      reasonOntology({
+        id: 'x',
+        classes: [{ id: 'A' }],
+        properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+        individuals: [{ id: 'a' }, { id: 'b' }],
+        negativeAssertions,
+      });
+    expect(withNegatives('no')).toThrow('reasonOntology needs negativeAssertions as an array');
+    expect(withNegatives([null])).toThrow(
+      'reasonOntology needs every negative assertion to carry a non-blank source, property and target',
+    );
+    expect(withNegatives([{ source: 'a', property: 'p', target: ' ' }])).toThrow(
+      'reasonOntology needs every negative assertion to carry a non-blank source, property and target',
+    );
+    expect(withNegatives([{ source: 'a', property: 'd', target: 'b' }])).toThrow(
+      'reasonOntology needs the negative assertion on "d" to name a declared object property',
+    );
+    expect(withNegatives([{ source: 'a', property: 'p', target: 'z' }])).toThrow(
+      'reasonOntology needs the negative assertion to name declared individuals, not "z"',
     );
   });
 });

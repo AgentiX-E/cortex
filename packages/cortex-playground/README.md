@@ -625,19 +625,33 @@ property with `asymmetric: true` reads `prp-asyp` and one with `irreflexive: tru
 asserted in both directions (a self-loop counts as both directions) once as the unordered pair
 sorted by code point, an irreflexive property asserted on itself as the self-pair; a self-loop of
 a property that is both reports under both rules. A non-boolean value for any of these flags or
-any of them on a datatype property is a named error.
+any of them on a datatype property is a named error. An object property with `equivalentProperty`
+(a list of declared object property ids) reads `prp-eqp1` and `prp-eqp2`: an assertion `(x, p, y)`
+entails `(x, q, y)` for every equivalent `q`, the link is symmetric (both ends name each other) and
+the copied facts join the same inner fixpoint as super-properties, chains, inverses and the
+characteristics. The document may also carry `negativeAssertions: [{ source, property, target }]`,
+each reading `prp-npa1`: when the closed fact store relates the two `sameAs` group roots by the
+property (stated, merged, inherited or copied through an equivalent property), the denial is
+reported in `propertyViolations` as `{ property, rule: 'prp-npa1', individuals: [source, target] }`;
+a denial whose pair is absent reports nothing. An `equivalentProperty` entry on a datatype property
+or naming no declared object property, a negative assertion whose property is not a declared object
+property or whose ends name no declared individuals, and a non-array `negativeAssertions` or an
+entry without non-blank ids are each a named error. The literal-valued denial (`prp-npa2`,
+`owl:targetValue`) is not read, because literal facts are not part of the document.
 
 `reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
-link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash and
-property-violation metrics, a `cyclic` or `closed` badge and a `contradicted` or `consistent` badge
-— an individual disjointness, an equality clash, a disjoint-property clash or an asymmetric or
-irreflexive violation also marks the model contradicted)
+link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash,
+property-violation and negative-assertion metrics, a `cyclic` or `closed` badge and a `contradicted`
+or `consistent` badge — an individual disjointness, an equality clash, a disjoint-property clash or
+an asymmetric, irreflexive or negatively denied property violation also marks the model
+contradicted)
 and `renderReasoningPage` prints the escaped
 classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
 lines, the individuals with their same-as and different-from links, asserted and inferred types and
 facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
-the property-clash and property-violation lines, the class key and property characteristic,
-inverse, disjoint, symmetric, transitive, asymmetric and irreflexive markers and warnings, and
+the property-clash, property-violation and negative-assertion lines, the class key and property
+characteristic, inverse, disjoint, equivalent, symmetric, transitive, asymmetric and irreflexive
+markers and warnings, and
 draws the class
 hierarchy as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
@@ -682,7 +696,14 @@ properties are written on both ends; an entry naming a datatype property, a drop
 non-property stays in `ignored`. An `owl:AllDisjointProperties` node whose `owl:members` list
 resolves to `rdf:nil` with at least two surviving object property members expands to pairwise
 `disjointWith` statements, with the resolved list triples counted as read and a class or datatype
-member, a one-member list or a dangling list staying in `ignored`. An
+member, a one-member list or a dangling list staying in `ignored`. `owl:equivalentProperty` between
+two surviving object properties is written on both ends (`prp-eqp1`, `prp-eqp2`) and an entry naming
+a datatype property, a dropped property or a non-property stays in `ignored`. An
+`owl:NegativePropertyAssertion` node whose `owl:sourceIndividual`, `owl:assertionProperty` and
+`owl:targetIndividual` name two non-entity resources and one surviving object property becomes a
+`negativeAssertions` entry, declares both individuals and counts its four structural triples as
+read; a node with `owl:targetValue` (the literal `prp-npa2`), a missing component, an entity end or a
+non-object property stays in `ignored`. An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`

@@ -4719,3 +4719,72 @@ orphan, and no paid run was dispatched; round cost ¥0.
   unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
   4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
   ¥1,100.323819.
+
+## 54. Status after round 249
+
+- **Document shape.** An object property may carry `equivalentProperty` (a list of declared object
+  property ids, symmetric on output, absent when empty); a document may carry
+  `negativeAssertions: [{ source, property, target }]` (absent when empty). A property with an
+  `equivalentProperty` on a datatype property or naming no declared object property, a negative
+  assertion whose property is not a declared object property or whose ends name no declared
+  individuals, a non-array `negativeAssertions` and an entry without non-blank ids are named
+  errors. The reading gains `negativeAssertions`, always present, deduplicated and sorted by
+  source, property then target.
+- **Rules.** `equivalentProperty` reads `prp-eqp1` and `prp-eqp2` (W3C OWL 2 Profiles §4.3 Table
+  5): `(x, p, y)` entails `(x, q, y)` for every equivalent `q`, the link table is symmetric so a
+  one-sided statement works both ways, and the copied facts join the same inner fixpoint as
+  super-properties, chains, inverses, the four characteristics and the negative checks.
+  `negativeAssertions` reads `prp-npa1`: when the closed fact store relates the source's and the
+  target's `sameAs` group roots by the property — stated, merged, inherited or copied through an
+  equivalent property — the denial is reported in `propertyViolations` as
+  `{ property, rule: 'prp-npa1', individuals: [source, target] }`; a denial whose pair is absent
+  reports nothing. `prp-npa2` (`owl:targetValue`) is not read because literal values are not part
+  of the document.
+- **Import.** `owl:equivalentProperty` between two surviving object properties is read on both
+  ends and counts as read; a triple naming a datatype property, a dropped property or a
+  non-property stays in `ignored`. An `owl:NegativePropertyAssertion` node whose
+  `owl:sourceIndividual`, `owl:assertionProperty` and `owl:targetIndividual` name two non-entity
+  resources and one surviving object property becomes a `negativeAssertions` entry, declares both
+  individuals and counts its four structural triples as read; a node with `owl:targetValue`, a
+  missing component, an entity end or a non-object property stays out of the document and its
+  triples stay in `ignored`. With `prp-eqp1/2` and `prp-npa1` read, the portal reasoning page
+  covers 18 of the 20 Table 5 property rules (`prp-ap` is a tautology; `prp-npa2` is the literal
+  denial not represented here).
+- **View.** Each property prints an `equivalent …` marker `pg-equivalent-property` after the
+  inverse and disjoint markers, the summary panel gains a `negative assertions`
+  metric after `property violations` and its `contradicted` badge already fires on the new
+  violation, a `pg-negative-assertions` list prints one `pg-negative-assertion` line per stated
+  denial (`source property target is denied`), and the `pg-property-violation` line reads `a and
+  b are related by p, which a negative property assertion denies`. Everything is escaped and a
+  reading without these fields prints none of these nodes.
+- **Tests.** `reasoning.test.ts` 67→74 (equivalence copies both directions, feeds a
+  super-property and reports inferred facts; self-equivalence stays legal; three named refusals;
+  denial contradicted by a stated fact, through an equivalent property and on `sameAs` group
+  roots with a quiet absent pair; five malformed-negative refusals), `ontology-source.test.ts`
+  28→31 (Turtle `owl:equivalentProperty` bilateral import with dropped, datatype and non-object
+  ends in `ignored` = 3; valid `owl:NegativePropertyAssertion` import and `prp-npa1` readback with
+  `ignored` = 0; mixed fixture with `owl:targetValue`, datatype property, entity end, missing
+  target, literal target, dropped property and duplicate nodes leaving one deduplicated entry and
+  `ignored` = 23), `reasoning-view.test.ts` 19→20 (metric, contradiction badge, equivalent marker,
+  both denial lines and escaped ids), `qa-reasoning-routes.test.ts` 23→24 (uploaded Turtle with
+  equivalent properties and two negative assertions, one contradicted). The package is 1,084
+  tests in 86 files (+12); the whole tree is 13,187 tests in 720 files. `reasoning.ts`,
+  `ontology-source.ts` and `reasoning-view.ts` are 100/100/100/100 on the package run (`portal.ts`
+  at 99.03 / 98.63 / 98.44 / 99.05).
+- **Gates.** Export census: `ReasoningNegativeAssertion` is declared in `src/reasoning.ts` and
+  consumed by `portal.ts`, so it has a non-test caller; totals 3,925 exports / 2,355 with a caller
+  / 1,570 orphans in 36 groups (`playground-surface` stays at 215), baseline rebuilt with a
+  round-249 sentence in the rationale. Release-candidate evidence re-emitted after prettier and
+  build and matching: 8 packages, 31 gates, publishable; `cortex-playground` 240 files /
+  3,203,178 B / `b9b1b78557db7c40…`; `cortex-io` and `cortex-core` unchanged. The portable root
+  entry is 895,040 B inside the 919 KiB budget, so no budget change. Full `pnpm check` exit 0 in
+  13m13s on the first run. Readings: `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0
+  ratcheted (playground 77 files stat 99.81 / branch 99.49 / func 99.61 / line 99.87); tools
+  pytest 4,948 passed / 54 skipped / 331 subtests in 488.42s; `guard:entry` all entries hold;
+  `guard:bundle` every package `+0`; `guard:install` 8 packages, 1,725 files, 6,941 KiB
+  (playground 240 / 720 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples / 97/97
+  contract options / 24 specifiers; `corpus:census` read 314.23 / assemble 2044.06 / stored
+  2165.24 ms / ratio 0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents;
+  `format` passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs
+  MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0,
+  cumulative confirmed spend ¥1,100.323819.

@@ -95,6 +95,18 @@
  * expands to pairwise `disjointWith` statements; a class member, a datatype member, a single-member
  * list and an unresolved list stay out of the document and their triples stay counted in `ignored`.
  *
+ * ## Equivalent properties and negative property assertions
+ *
+ * `owl:equivalentProperty` between two surviving object properties is read on both ends, the same
+ * symmetric reading `owl:inverseOf` gets (`prp-eqp1`, `prp-eqp2`); a triple naming a datatype
+ * property, a dropped property or a non-property stays in `ignored`. An
+ * `owl:NegativePropertyAssertion` node (`prp-npa1`) whose `owl:sourceIndividual`,
+ * `owl:assertionProperty` and `owl:targetIndividual` name two non-entity resources and one
+ * surviving object property is written into `negativeAssertions`, declares both individuals and
+ * counts its four structural triples as read; a node carrying `owl:targetValue` (the literal-valued
+ * `prp-npa2` the document does not read), a missing component, an entity end or a non-object
+ * property stays out of the document and its triples stay counted in `ignored`.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -147,6 +159,11 @@ const OWL_HAS_KEY = `${OWL_NAMESPACE}hasKey`;
 const OWL_INVERSE_OF = `${OWL_NAMESPACE}inverseOf`;
 const OWL_PROPERTY_DISJOINT_WITH = `${OWL_NAMESPACE}propertyDisjointWith`;
 const OWL_ALL_DISJOINT_PROPERTIES = `${OWL_NAMESPACE}AllDisjointProperties`;
+const OWL_EQUIVALENT_PROPERTY = `${OWL_NAMESPACE}equivalentProperty`;
+const OWL_NEGATIVE_PROPERTY_ASSERTION = `${OWL_NAMESPACE}NegativePropertyAssertion`;
+const OWL_SOURCE_INDIVIDUAL = `${OWL_NAMESPACE}sourceIndividual`;
+const OWL_ASSERTION_PROPERTY = `${OWL_NAMESPACE}assertionProperty`;
+const OWL_TARGET_INDIVIDUAL = `${OWL_NAMESPACE}targetIndividual`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -181,6 +198,14 @@ type ImportedProperty = {
   readonly irreflexive?: boolean;
   readonly inverseOf?: readonly string[];
   readonly disjointWith?: readonly string[];
+  readonly equivalentProperty?: readonly string[];
+};
+
+/** One negative object property assertion the imported document denies (prp-npa1). */
+type ImportedNegativeAssertion = {
+  readonly source: string;
+  readonly property: string;
+  readonly target: string;
 };
 
 /** One class expression in the imported document, with its structural id and operands. */
@@ -208,6 +233,7 @@ type ImportedOntology = {
   readonly expressions?: readonly ImportedExpression[];
   readonly properties: readonly ImportedProperty[];
   readonly individuals?: readonly ImportedIndividual[];
+  readonly negativeAssertions?: readonly ImportedNegativeAssertion[];
 };
 
 /** What the page prints about an import: the format it decoded as and what the mapping saw. */
@@ -752,8 +778,13 @@ export async function readOntologySource(
   // property members expands to pairwise `disjointWith` statements, the reading `prp-adp` states.
   const inverseProperties = new Map<string, Set<string>>();
   const disjointProperties = new Map<string, Set<string>>();
+  const equivalentProperties = new Map<string, Set<string>>();
   for (const [index, triple] of triples.entries()) {
-    if (triple.predicate !== OWL_INVERSE_OF && triple.predicate !== OWL_PROPERTY_DISJOINT_WITH) {
+    if (
+      triple.predicate !== OWL_INVERSE_OF &&
+      triple.predicate !== OWL_PROPERTY_DISJOINT_WITH &&
+      triple.predicate !== OWL_EQUIVALENT_PROPERTY
+    ) {
       continue;
     }
     if (triple.objectKind !== 'iri' || !isNamed(triple.subject) || !isNamed(triple.object)) {
@@ -765,7 +796,12 @@ export async function readOntologySource(
       survivingProperties.has(triple.subject) &&
       survivingProperties.has(triple.object);
     if (!survives) continue;
-    const target = triple.predicate === OWL_INVERSE_OF ? inverseProperties : disjointProperties;
+    const target =
+      triple.predicate === OWL_INVERSE_OF
+        ? inverseProperties
+        : triple.predicate === OWL_PROPERTY_DISJOINT_WITH
+          ? disjointProperties
+          : equivalentProperties;
     addTo(target, triple.subject, triple.object);
     addTo(target, triple.object, triple.subject);
     consumed.add(index);
@@ -840,6 +876,7 @@ export async function readOntologySource(
     const chain = chains.get(id);
     const inverseOf = inverseProperties.get(id);
     const disjointWith = disjointProperties.get(id);
+    const equivalentProperty = equivalentProperties.get(id);
     properties.push({
       id,
       kind,
@@ -857,6 +894,9 @@ export async function readOntologySource(
       ...(disjointWith === undefined
         ? {}
         : { disjointWith: [...disjointWith].sort(codePointCompare) }),
+      ...(equivalentProperty === undefined
+        ? {}
+        : { equivalentProperty: [...equivalentProperty].sort(codePointCompare) }),
     });
   }
   // Individuals: named resources that are not classes, properties or class expressions. An
@@ -975,6 +1015,70 @@ export async function readOntologySource(
       consumed.add(index);
     }
   }
+  // Negative property assertions: an `owl:NegativePropertyAssertion` node naming a source
+  // individual, a surviving object property and a target individual denies that assertion
+  // (`prp-npa1`) and declares both individuals. A node with `owl:targetValue` (the literal denial
+  // `prp-npa2`), a missing component, an entity end or a non-object property stays out of the
+  // document and its triples stay counted in `ignored`.
+  const negativeNodes = new Set<string>();
+  for (const triple of triples) {
+    if (triple.predicate === RDF_TYPE && triple.object === OWL_NEGATIVE_PROPERTY_ASSERTION) {
+      negativeNodes.add(triple.subject);
+    }
+  }
+  type NegativeDraft = {
+    source?: string;
+    property?: string;
+    target?: string;
+    readonly indices: number[];
+  };
+  const negativeDrafts = new Map<string, NegativeDraft>();
+  for (const node of [...negativeNodes].sort(codePointCompare)) {
+    negativeDrafts.set(node, { indices: [] });
+  }
+  for (const [index, triple] of triples.entries()) {
+    if (!negativeNodes.has(triple.subject)) continue;
+    const structural =
+      triple.predicate === OWL_SOURCE_INDIVIDUAL ||
+      triple.predicate === OWL_ASSERTION_PROPERTY ||
+      triple.predicate === OWL_TARGET_INDIVIDUAL ||
+      (triple.predicate === RDF_TYPE && triple.object === OWL_NEGATIVE_PROPERTY_ASSERTION);
+    if (!structural) continue;
+    const draft = negativeDrafts.get(triple.subject) as NegativeDraft;
+    draft.indices.push(index);
+    if (triple.predicate === RDF_TYPE) continue;
+    if (triple.objectKind !== 'iri' || !isNamed(triple.object)) continue;
+    if (triple.predicate === OWL_SOURCE_INDIVIDUAL) draft.source = triple.object;
+    else if (triple.predicate === OWL_ASSERTION_PROPERTY) draft.property = triple.object;
+    else draft.target = triple.object;
+  }
+  const negativeAssertions: ImportedNegativeAssertion[] = [];
+  const negativeKeys = new Set<string>();
+  for (const draft of negativeDrafts.values()) {
+    if (draft.source === undefined || draft.property === undefined || draft.target === undefined) {
+      continue;
+    }
+    if (propertyKinds.get(draft.property) !== 'object') continue;
+    if (!survivingProperties.has(draft.property)) continue;
+    if (isEntity(draft.source) || isEntity(draft.target)) continue;
+    for (const index of draft.indices) consumed.add(index);
+    individualOf(draft.source);
+    individualOf(draft.target);
+    const key = `${draft.source}\u0000${draft.property}\u0000${draft.target}`;
+    if (negativeKeys.has(key)) continue;
+    negativeKeys.add(key);
+    negativeAssertions.push({
+      source: draft.source,
+      property: draft.property,
+      target: draft.target,
+    });
+  }
+  negativeAssertions.sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) ||
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.target, right.target),
+  );
   const individuals: ImportedIndividual[] = [...individualsById.keys()]
     .sort(codePointCompare)
     .map((id) => {
@@ -1033,6 +1137,7 @@ export async function readOntologySource(
       ...(expressions.length === 0 ? {} : { expressions }),
       properties,
       ...(individuals.length === 0 ? {} : { individuals }),
+      ...(negativeAssertions.length === 0 ? {} : { negativeAssertions }),
     },
   };
 }
