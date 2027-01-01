@@ -1355,7 +1355,9 @@ describe('custom SPARQL targets (SHACL-AF §3)', () => {
       q(ex('T'), rdfType, ex('NotATarget')),
     ]);
     expect(unknownType.ignored).toEqual([
-      expect.stringContaining(`sh:target (custom target type ${EX}NotATarget is not SPARQL-based)`),
+      expect.stringContaining(
+        `sh:target (custom target type ${EX}NotATarget is not SPARQL-based or JavaScript-based)`,
+      ),
     ]);
 
     const untyped = shape([q(ex('S'), sh('target'), ex('T'))]);

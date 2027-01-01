@@ -58,7 +58,7 @@ network. With no arguments the tool verifies the committed files against the man
 | feature | state |
 |---|---|
 | constraint components | 28 of 28 in SHACL 1.0 Core, 12 SHACL 1.2 components, `sh:SPARQLConstraintComponent` and `sh:JSConstraintComponent` (42 total), listed in `IMPLEMENTED_COMPONENTS` |
-| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere`, and `sh:target` with `sh:SPARQLTarget` / `sh:SPARQLTargetType` (§17) |
+| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere`, and `sh:target` with `sh:SPARQLTarget` / `sh:SPARQLTargetType` (§17) or `sh:JSTarget` / `sh:JSTargetType` over `JsPort` (§20) |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
@@ -80,10 +80,11 @@ cannot claim a capability the code does not have.
   `QueryPort` contract and the RDFS closure (§9); `sh:target` in round 252 with the SPARQL custom
   targets (§17); `sh:resultAnnotation` in round 253 (§18); and `sh:js` in round 254 over the
   host-injected `JsPort` (§19). `UNREAD_FAMILIES` is empty since round 254, and an uninterpreted
-  `sh:` predicate keeps the generic `(not interpreted)` wording. A custom target that is not
-  SPARQL-based (`sh:JSTarget`, `sh:JSTargetType`, or a type carrying neither `rdf:type`) is still
-  reported under the type it names rather than dropped, and a rule with no supported rule type
-  (`sh:JSRule` included) keeps its named problem.
+  `sh:` predicate keeps the generic `(not interpreted)` wording. Since round 255 a custom target
+  carrying `rdf:type sh:JSTarget` or an instance of a declared `sh:JSTargetType` is read and run
+  over the same port (§20); a target with neither `rdf:type`, or with a type that is neither
+  SPARQL-based nor JavaScript-based, is still reported under the type it names rather than dropped,
+  and a rule with no supported rule type (`sh:JSRule` included) keeps its named problem.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -780,3 +781,56 @@ is a closed result tree (§6.3: boolean, string, object with `message`/`value`/`
   calls on a property shape, message fallback, missing port / refusal / exception, a missing
   function, a non-result return, nine malformed declarations and the dependency-first library
   flattening, and `sh:deactivated`.
+
+## 20. SHACL-JS custom targets over the injected port (round 255)
+
+`sh:JSTarget` and `sh:JSTargetType` are read as SHACL-JS §10 custom targets over the same host
+`JsPort` §19 introduced. The port now carries a purpose: a constraint call and a target call share
+one function signature, and the answer is checked against the purpose so a node list cannot be read
+as a constraint result or a boolean as a target.
+
+- **Declaration.** A `sh:target` node typed `sh:JSTarget` runs its own executable (SHACL-JS §10.1);
+  a node that is an instance of a class typed `sh:JSTargetType` runs that class's executable
+  (§10.2), and a subclass inherits through `rdfs:subClassOf` the way a SPARQL target type does.
+  The executable syntax is §19's: exactly one non-empty `xsd:string` `sh:jsFunctionName` (a missing,
+  repeated or non-string name is a named problem), at least one `sh:jsLibrary` whose closure is
+  flattened dependency-first with each URL once, each URL an `xsd:anyURI` or `xsd:string` literal,
+  and a dependency cycle a named problem. Target-type parameters are `sh:parameter` nodes with an
+  IRI `sh:path` naming a valid variable and an optional `sh:optional true`; the instance's values on
+  the parameter path are bound by local name. A missing required parameter leaves the target
+  contributing no focus nodes — the SHACL-AF §3.2 rule, not a failure — while a repeated parameter
+  value, a malformed declaration or a malformed type is a named problem that becomes a failure. A JS
+  target may bind a blank node parameter: a SPARQL target refuses one because a blank node cannot be
+  a variable binding, while a JavaScript argument can be any term.
+- **Evaluation.** The call carries `purpose: 'target'`, the function name, the flattened libraries,
+  the bound parameters (sorted by name, only those present) and `data`, the data graph quads — the
+  note's `$data`, which a target needs because it selects from the graph rather than from one focus
+  node. It returns `nodes`, a list of RDF terms; one call selects all focus nodes for one target.
+  A missing port, a refusal, an exception, a returned non-list result (a boolean, string, object,
+  array or `other`) and a malformed declaration are failures in `ValidationReport.failures` with
+  `conforms false`: a target that could not run never reads as an empty focus set. A constraint call
+  that returns a node list is refused with its own named failure, so the two purposes cannot be
+  confused in either direction.
+- **Focus nodes.** Returned terms join the shape's other target selectors, deduplicated and sorted
+  by term key, so a target that returns the same node twice does not double-report it and the focus
+  order does not depend on the script. The kernel does not silently filter the returned terms by
+  node kind: the port is the host's code and a literal it returns is a reported focus node rather
+  than a dropped one (pySHACL filters to `URIRef`; that is a host choice, not a kernel rule).
+- **Reading.** A `sh:JSTarget` value is read as a target instead of reported under the unsupported
+  type message; an untyped target, or one whose type is neither SPARQL-based nor JavaScript-based,
+  keeps the `ignored` census entry `sh:target (custom target type … is not SPARQL-based or
+  JavaScript-based) on <shape>`. `sh:JSTarget` and `sh:JSTargetType` do not add an unread family
+  (`UNREAD_FAMILIES` stays empty); `sh:JSRule`, `sh:JSFunction` and `sh:JSValidator` (SHACL-JS
+  §7–§9) remain unimplemented and keep their named problems.
+- **Tests.** `ontology-js.test.ts` grows 12 → 21: a `sh:JSTarget` returning a node, the `purpose` and
+  `data` the port receives, a `sh:JSTargetType` parameter binding, a `subClassOf` target type, a
+  skipped required parameter, an absent optional parameter and a blank node parameter, a repeated
+  parameter, three malformed declarations, a missing port, a refusal, a boolean result and a
+  constraint call returning a node list. `ontology-shapes-reader.test.ts` grows 112 → 114: the
+  `INTERPRETED` lock table gains a `sh:JSTarget` entry and a target-type census case proves the
+  parameter nodes do not become property shapes. `ontology-sparql.test.ts` keeps 57 with the
+  unsupported-type message updated; `validation.test.ts` grows 27 → 28 (a portal validation with a
+  `sh:JSTarget` and no port reports the named failure). The five W3C suite readings are unchanged
+  (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite
+  carries a `sh:JSTarget` case, so the evidence is the spec clauses, the pySHACL 0.40.2 source
+  (`pyshacl/extras/js/target.py`, `shape.py`, `target.py`) and the unit suite.

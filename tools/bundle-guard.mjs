@@ -112,6 +112,15 @@ const REPO = resolve(HERE, '..');
  * consumer that never declares `sh:js` pays 638 B and no behaviour change; the unread-family table is
  * now empty, so every remaining shape predicate reports as `(not interpreted)` rather than as a named
  * gap.
+ *
+ * ## The fifth move: SHACL-JS custom targets, round 255
+ *
+ * `./ontology` 104,507 -> 104,780 B gzip (+273, +0.26%). The injected port gains a second purpose:
+ * `sh:JSTarget` and `sh:JSTargetType` (SHACL-JS §10) select focus nodes by calling a host-supplied
+ * function with the target type's parameter values and the data graph, so the request gains `$data`
+ * and the closed result gains a node list. No JavaScript runtime enters the bundle -- the bytes are
+ * the reader for the target-type closure and the target branch. The baseline records the reading
+ * because a family moving from `ignored` to `read` is a capability rather than an accident.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

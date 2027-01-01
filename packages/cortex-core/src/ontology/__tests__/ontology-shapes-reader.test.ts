@@ -809,6 +809,16 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
         `_:target <${SH}select> "SELECT ?this WHERE { ?this ?p ?o }" .`,
       ],
     ],
+    [
+      'target (JavaScript)',
+      [
+        `_:shape <${SH}target> _:target .`,
+        `_:target <${RDF}type> <${SH}JSTarget> .`,
+        `_:target <${SH}jsFunctionName> "target" .`,
+        `_:target <${SH}jsLibrary> _:library .`,
+        `_:library <${SH}jsLibraryURL> "https://example.test/target.js"^^<${XSD}anyURI> .`,
+      ],
+    ],
     ['property', [`_:shape <${SH}property> _:child .`, `_:child <${SH}path> <${EX}name> .`]],
     ['severity', [`_:shape <${SH}severity> <${SH}Warning> .`]],
     ['message', [`_:shape <${SH}message> "text" .`]],
@@ -937,6 +947,30 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       expect(graphOf(...lines).ignored).toEqual([]);
     });
   }
+
+  it('reads a JavaScript custom target and its target type without a census entry', () => {
+    // A target type's parameter nodes carry `sh:path` like a property shape; they are declarations,
+    // not shapes, and a reader that forgot the parameter set would either make a property shape out
+    // of them or count `sh:parameter` as unread.
+    const graph = graphOf(
+      `_:shape <${SH}target> _:target .`,
+      `_:target <${RDF}type> <${EX}ByCountry> .`,
+      `_:target <${EX}country> <${EX}germany> .`,
+      `<${EX}ByCountry> <${RDF}type> <${SH}JSTargetType> .`,
+      `<${EX}ByCountry> <${SH}jsFunctionName> "byCountry" .`,
+      `<${EX}ByCountry> <${SH}jsLibrary> _:library .`,
+      `_:library <${SH}jsLibraryURL> "https://example.test/target.js"^^<${XSD}anyURI> .`,
+      `<${EX}ByCountry> <${SH}parameter> _:parameter .`,
+      `_:parameter <${SH}path> <${EX}country> .`,
+    );
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes).toHaveLength(1);
+    expect(graph.shapes[0]?.targets.find((target) => target.kind === 'js')).toMatchObject({
+      kind: 'js',
+      functionName: 'byCountry',
+      bindings: { country: iri(`${EX}germany`) },
+    });
+  });
 });
 
 describe('two readings a hand-built graph can reach and a file cannot', () => {

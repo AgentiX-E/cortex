@@ -179,6 +179,19 @@ export type ShapeTarget =
       readonly query: string;
       readonly bindings?: Readonly<Record<string, Term>>;
       readonly problem?: string;
+    }
+  | {
+      /**
+       * A SHACL-JS custom target (`sh:JSTarget` or an instance of an `sh:JSTargetType`, SHACL-JS
+       * §10): the JavaScript function whose returned array of RDF terms are the focus nodes, with
+       * the target type's parameter values bound by local name. `problem` records a read-time
+       * refusal that validation reports as a failure rather than a silent empty target.
+       */
+      readonly kind: 'js';
+      readonly functionName: string;
+      readonly libraries: readonly string[];
+      readonly bindings?: Readonly<Record<string, Term>>;
+      readonly problem?: string;
     };
 
 /**
@@ -964,7 +977,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const { components, parameterNodes } = discoverCustomComponents(index);
   const functions = readNodeExprFunctions(index);
   const { parameterNodes: templateParameters, ruleClasses } = discoverRuleTemplates(index);
-  const { types: targetTypes, parameterNodes: targetParameters } = discoverSparqlTargetTypes(index);
+  const { types: targetTypes, parameterNodes: targetParameters } = discoverTargetTypes(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -1519,37 +1532,46 @@ function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | 
   return { select: query, ...withMessage };
 }
 
+/** One JavaScript executable read from its `sh:jsFunctionName` and `sh:jsLibrary` closure. */
+type JsExecutable = {
+  readonly functionName: string;
+  readonly libraries: readonly string[];
+  readonly problem?: string;
+};
+
 /**
- * Read one `sh:js` value into a JavaScript constraint, or `null` when it is deactivated.
+ * Read the executable half of a SHACL-JS node (SHACL-JS §5): exactly one `sh:jsFunctionName` as a
+ * non-empty `xsd:string` literal and at least one `sh:jsLibrary`, with the library closure
+ * flattened here, dependency-first and deduplicated, and a dependency cycle refused with a named
+ * problem because the note requires it to be reported as a failure. `sh:jsLibraryURL` accepts
+ * `xsd:string` beside `xsd:anyURI`: the note's syntax rule names the latter, but its own §6.1
+ * example writes the URL as a plain literal.
  *
- * The syntax rules are SHACL-JS §5: exactly one `sh:jsFunctionName` as an `xsd:string` literal, at
- * least one `sh:jsLibrary`, each library node carrying `sh:jsLibraryURL` values. The `sh:jsLibrary`
- * closure is flattened here, dependency-first and deduplicated, and a dependency cycle is refused
- * with a named problem because the note requires it to be reported as a failure. `sh:jsLibraryURL`
- * accepts `xsd:string` beside `xsd:anyURI`: the note's syntax rule names the latter, but its own
- * §6.1 example writes the URL as a plain literal.
+ * `subject` and `label` name the construct in the problem sentences (`sh:js` / "the JavaScript
+ * constraint", `sh:JSTarget` / "the JavaScript target", ...), so each caller reports the node it
+ * actually read rather than a generic one.
  */
-function readJsConstraint(index: QuadIndex, node: Term): JsConstraint | null {
-  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
-  const messageTerm = index.objectsOf(node, iri(`${SHACL}message`))[0];
-  const message =
-    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
-  const failed = (problem: string): JsConstraint => ({
+function readJsExecutable(
+  index: QuadIndex,
+  node: Term,
+  subject: string,
+  label: string,
+): JsExecutable {
+  const failed = (problem: string): JsExecutable => ({
     functionName: '',
     libraries: [],
-    ...(message === undefined ? {} : { message }),
     problem,
   });
   const names = index.objectsOf(node, iri(`${SHACL}jsFunctionName`));
-  if (names.length === 0) return failed('the JavaScript constraint has no sh:jsFunctionName');
-  if (names.length > 1) return failed('sh:js has more than one sh:jsFunctionName');
+  if (names.length === 0) return failed(`${label} has no sh:jsFunctionName`);
+  if (names.length > 1) return failed(`${subject} has more than one sh:jsFunctionName`);
   const name = names[0] as Term;
   if (name.kind !== 'literal' || name.datatype !== `${XSD}string`) {
     return failed('sh:jsFunctionName is not an xsd:string literal');
   }
   if (name.value.trim().length === 0) return failed('sh:jsFunctionName is empty');
   const declared = index.objectsOf(node, iri(`${SHACL}jsLibrary`));
-  if (declared.length === 0) return failed('the JavaScript constraint has no sh:jsLibrary');
+  if (declared.length === 0) return failed(`${label} has no sh:jsLibrary`);
   const urls: string[] = [];
   const seen = new Set<string>();
   const visiting = new Set<string>();
@@ -1583,10 +1605,21 @@ function readJsConstraint(index: QuadIndex, node: Term): JsConstraint | null {
     const problem = walk(library);
     if (problem !== undefined) return failed(problem);
   }
+  return { functionName: name.value, libraries: urls };
+}
+
+/** Read one `sh:js` value into a JavaScript constraint, or `null` when it is deactivated. */
+function readJsConstraint(index: QuadIndex, node: Term): JsConstraint | null {
+  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
+  const messageTerm = index.objectsOf(node, iri(`${SHACL}message`))[0];
+  const message =
+    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+  const executable = readJsExecutable(index, node, 'sh:js', 'the JavaScript constraint');
   return {
-    functionName: name.value,
-    libraries: urls,
+    functionName: executable.functionName,
+    libraries: executable.libraries,
     ...(message === undefined ? {} : { message }),
+    ...(executable.problem === undefined ? {} : { problem: executable.problem }),
   };
 }
 
@@ -1766,7 +1799,10 @@ function discoverRuleTemplates(index: QuadIndex): {
   return { templates, parameterNodes, ruleClasses };
 }
 
-/** One `sh:parameter` of a `sh:SPARQLTargetType`: variable name, property path and optionality. */
+/**
+ * One `sh:parameter` of a custom target type (`sh:SPARQLTargetType` or `sh:JSTargetType`):
+ * argument name, property path and optionality.
+ */
 type TargetParameter = {
   readonly name: string;
   readonly path: string;
@@ -1774,16 +1810,26 @@ type TargetParameter = {
 };
 
 /**
- * One `sh:SPARQLTargetType` declaration (SHACL Advanced Features §3.2): the SELECT query every
- * instance runs and the parameters pre-bound from the target declaration. `problem` records a
- * malformed declaration; every instance then fails with that problem rather than running a
- * partial target.
+ * One custom target type declaration: either a `sh:SPARQLTargetType` (SHACL Advanced Features
+ * §3.2), whose SELECT query produces the focus nodes with the target's parameter values
+ * pre-bound, or a `sh:JSTargetType` (SHACL-JS §10.2), whose JavaScript function returns them.
+ * `problem` records a malformed declaration; every instance then fails with that problem rather
+ * than running a partial target.
  */
-type SparqlTargetType = {
-  readonly query: string;
-  readonly parameters: readonly TargetParameter[];
-  readonly problem?: string;
-};
+type TargetType =
+  | {
+      readonly kind: 'sparql';
+      readonly query: string;
+      readonly parameters: readonly TargetParameter[];
+      readonly problem?: string;
+    }
+  | {
+      readonly kind: 'js';
+      readonly functionName: string;
+      readonly libraries: readonly string[];
+      readonly parameters: readonly TargetParameter[];
+      readonly problem?: string;
+    };
 
 /**
  * Read one target SELECT query and its prefix declarations, folded into `PREFIX` lines the same
@@ -1811,60 +1857,102 @@ function readTargetQuery(
 }
 
 /**
- * Discover the `sh:SPARQLTargetType` declarations of a shapes graph (SHACL Advanced Features
- * §3.2).
+ * Read the `sh:parameter` declarations of a custom target type node.
+ *
+ * Each parameter carries one IRI `sh:path` whose local name is the argument name, and an optional
+ * `sh:optional true`. A malformed declaration is a named problem rather than a silently dropped
+ * parameter, and every parameter node is reported so the reader keeps it out of the shape list
+ * (it is a declaration, not a property shape).
+ */
+function readTargetParameters(
+  index: QuadIndex,
+  node: Term,
+  iriValue: string,
+  parameterNodes: Set<string>,
+): { readonly parameters: readonly TargetParameter[]; readonly problem?: string } {
+  const parameters: TargetParameter[] = [];
+  const names = new Set<string>();
+  let problem: string | undefined;
+  for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
+    parameterNodes.add(termKey(parameter));
+    const pathTerm = index.objectsOf(parameter, iri(`${SHACL}path`))[0];
+    if (pathTerm === undefined || pathTerm.kind !== 'iri') {
+      problem ??= `a parameter of ${iriValue} has no IRI sh:path`;
+      continue;
+    }
+    const name = parameterName(pathTerm.value);
+    if (name === undefined) {
+      problem ??= `the parameter ${pathTerm.value} of ${iriValue} is not a valid variable name`;
+      continue;
+    }
+    if (names.has(name)) {
+      problem ??= `two parameters of ${iriValue} use the name ${name}`;
+      continue;
+    }
+    names.add(name);
+    parameters.push({
+      name,
+      path: pathTerm.value,
+      optional: isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]),
+    });
+  }
+  return { parameters, ...(problem === undefined ? {} : { problem }) };
+}
+
+/**
+ * Discover the custom target type declarations of a shapes graph: `sh:SPARQLTargetType` (SHACL
+ * Advanced Features §3.2) and `sh:JSTargetType` (SHACL-JS §10.2).
  *
  * Returns the target types by class IRI — including subclasses through `rdfs:subClassOf` — and the
  * parameter declaration nodes, which carry `sh:path` and must not be read as property shapes. A
  * malformed declaration stays in the map with its `problem`, so an instance names the reason it
  * could not run instead of being dropped as an unknown target.
  */
-function discoverSparqlTargetTypes(index: QuadIndex): {
-  readonly types: ReadonlyMap<string, SparqlTargetType>;
+function discoverTargetTypes(index: QuadIndex): {
+  readonly types: ReadonlyMap<string, TargetType>;
   readonly parameterNodes: ReadonlySet<string>;
 } {
-  const declarations = new Map<string, Term>();
-  for (const quadruple of index.match({ p: RDF_TYPE })) {
-    if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHACL}SPARQLTargetType`) continue;
-    if (quadruple.s.kind !== 'iri') continue;
-    declarations.set(quadruple.s.value, quadruple.s);
-  }
   const parameterNodes = new Set<string>();
-  const types = new Map<string, SparqlTargetType>();
+  const declarations = new Map<string, Term>();
+  const jsDeclarations = new Map<string, Term>();
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri' || quadruple.s.kind !== 'iri') continue;
+    if (quadruple.o.value === `${SHACL}SPARQLTargetType`) {
+      declarations.set(quadruple.s.value, quadruple.s);
+    } else if (quadruple.o.value === `${SHACL}JSTargetType`) {
+      jsDeclarations.set(quadruple.s.value, quadruple.s);
+    }
+  }
+  const types = new Map<string, TargetType>();
   for (const [iriValue, node] of [...declarations.entries()].sort((left, right) =>
     codePointCompare(left[0], right[0]),
   )) {
-    const parameters: TargetParameter[] = [];
-    const names = new Set<string>();
-    let problem: string | undefined;
-    for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
-      parameterNodes.add(termKey(parameter));
-      const pathTerm = index.objectsOf(parameter, iri(`${SHACL}path`))[0];
-      if (pathTerm === undefined || pathTerm.kind !== 'iri') {
-        problem ??= `a parameter of ${iriValue} has no IRI sh:path`;
-        continue;
-      }
-      const name = parameterName(pathTerm.value);
-      if (name === undefined) {
-        problem ??= `the parameter ${pathTerm.value} of ${iriValue} is not a valid variable name`;
-        continue;
-      }
-      if (names.has(name)) {
-        problem ??= `two parameters of ${iriValue} use the name ${name}`;
-        continue;
-      }
-      names.add(name);
-      parameters.push({
-        name,
-        path: pathTerm.value,
-        optional: isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]),
-      });
-    }
+    const parameters = readTargetParameters(index, node, iriValue, parameterNodes);
     const query = readTargetQuery(index, node, `the target type ${iriValue}`);
-    if (query.problem !== undefined) problem ??= query.problem;
+    const problem = parameters.problem ?? query.problem;
     types.set(iriValue, {
+      kind: 'sparql',
       query: query.query,
-      parameters,
+      parameters: parameters.parameters,
+      ...(problem === undefined ? {} : { problem }),
+    });
+  }
+  for (const [iriValue, node] of [...jsDeclarations.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    const parameters = readTargetParameters(index, node, iriValue, parameterNodes);
+    const executable = readJsExecutable(
+      index,
+      node,
+      'sh:JSTargetType',
+      `the JavaScript target type ${iriValue}`,
+    );
+    const problem = parameters.problem ?? executable.problem;
+    types.set(iriValue, {
+      kind: 'js',
+      functionName: executable.functionName,
+      libraries: executable.libraries,
+      parameters: parameters.parameters,
       ...(problem === undefined ? {} : { problem }),
     });
   }
@@ -1884,24 +1972,30 @@ function discoverSparqlTargetTypes(index: QuadIndex): {
 }
 
 type CustomTargetRead =
-  | { readonly kind: 'target'; readonly target: Extract<ShapeTarget, { readonly kind: 'sparql' }> }
+  | {
+      readonly kind: 'target';
+      readonly target: Extract<ShapeTarget, { readonly kind: 'sparql' | 'js' }>;
+    }
   | { readonly kind: 'skipped' }
   | { readonly kind: 'ignored'; readonly detail: string };
 
 /**
- * Read one `sh:target` value into a SPARQL target, or say why it stayed unread.
+ * Read one `sh:target` value into a SPARQL or JavaScript custom target, or say why it stayed
+ * unread.
  *
- * A `sh:SPARQLTarget` runs its own `sh:select`; an instance of a `sh:SPARQLTargetType` runs the
- * type's query with its parameter values pre-bound. A missing required parameter makes the target
- * contribute no focus nodes (the specification says the target is ignored, not that validation
- * fails); a repeated or blank parameter value and a malformed type or query make it a target with a
- * `problem`, which validation reports as a failure. An untyped target or one of an unsupported
- * type is returned with a named detail for the reader's `ignored` census.
+ * A `sh:SPARQLTarget` runs its own `sh:select`; a `sh:JSTarget` runs its JavaScript executable
+ * (SHACL-JS §10.1); an instance of a `sh:SPARQLTargetType` or `sh:JSTargetType` runs the type's
+ * query or function with its parameter values bound. A missing required parameter makes the target
+ * contribute no focus nodes (the SHACL-AF rule for target types is to ignore it, not to fail
+ * validation); a repeated parameter value, a blank parameter value on a SPARQL target and a
+ * malformed type or executable make it a target with a `problem`, which validation reports as a
+ * failure. An untyped target or one of an unsupported type is returned with a named detail for the
+ * reader's `ignored` census.
  */
 function readCustomTarget(
   index: QuadIndex,
   node: Term,
-  targetTypes: ReadonlyMap<string, SparqlTargetType>,
+  targetTypes: ReadonlyMap<string, TargetType>,
 ): CustomTargetRead {
   if (node.kind === 'literal' || node.kind === 'triple') {
     return { kind: 'ignored', detail: 'value is not a node' };
@@ -1915,6 +2009,10 @@ function readCustomTarget(
     const query = readTargetQuery(index, node, 'a SPARQL target');
     return { kind: 'target', target: { kind: 'sparql', ...query } };
   }
+  if (types.includes(`${SHACL}JSTarget`)) {
+    const executable = readJsExecutable(index, node, 'sh:JSTarget', 'the JavaScript target');
+    return { kind: 'target', target: { kind: 'js', ...executable } };
+  }
   const typeIri = types.find((type) => targetTypes.has(type));
   if (typeIri === undefined) {
     return {
@@ -1922,14 +2020,22 @@ function readCustomTarget(
       detail:
         types.length === 0
           ? 'custom target has no rdf:type'
-          : `custom target type ${types.join(', ')} is not SPARQL-based`,
+          : `custom target type ${types.join(', ')} is not SPARQL-based or JavaScript-based`,
     };
   }
-  const declaration = targetTypes.get(typeIri) as SparqlTargetType;
+  const declaration = targetTypes.get(typeIri) as TargetType;
   if (declaration.problem !== undefined) {
     return {
       kind: 'target',
-      target: { kind: 'sparql', query: declaration.query, problem: declaration.problem },
+      target:
+        declaration.kind === 'sparql'
+          ? { kind: 'sparql', query: declaration.query, problem: declaration.problem }
+          : {
+              kind: 'js',
+              functionName: declaration.functionName,
+              libraries: declaration.libraries,
+              problem: declaration.problem,
+            },
     };
   }
   const bindings: Record<string, Term> = {};
@@ -1946,28 +2052,44 @@ function readCustomTarget(
       continue;
     }
     const value = values[0] as Term;
-    if (value.kind === 'blank') {
+    if (value.kind === 'blank' && declaration.kind === 'sparql') {
       problem ??= `the target binds ${parameter.name} to a blank node`;
       continue;
     }
     bindings[parameter.name] = value;
   }
+  const keys = Object.keys(bindings).sort(codePointCompare);
+  const sorted = Object.fromEntries(keys.map((key) => [key, bindings[key] as Term]));
   if (problem !== undefined) {
-    return { kind: 'target', target: { kind: 'sparql', query: declaration.query, problem } };
+    return {
+      kind: 'target',
+      target:
+        declaration.kind === 'sparql'
+          ? { kind: 'sparql', query: declaration.query, problem }
+          : {
+              kind: 'js',
+              functionName: declaration.functionName,
+              libraries: declaration.libraries,
+              problem,
+            },
+    };
   }
   if (missing) return { kind: 'skipped' };
-  const keys = Object.keys(bindings).sort(codePointCompare);
   return {
     kind: 'target',
-    target: {
-      kind: 'sparql',
-      query: declaration.query,
-      ...(keys.length === 0
-        ? {}
+    target:
+      declaration.kind === 'sparql'
+        ? {
+            kind: 'sparql',
+            query: declaration.query,
+            ...(keys.length === 0 ? {} : { bindings: sorted }),
+          }
         : {
-            bindings: Object.fromEntries(keys.map((key) => [key, bindings[key] as Term])),
-          }),
-    },
+            kind: 'js',
+            functionName: declaration.functionName,
+            libraries: declaration.libraries,
+            ...(keys.length === 0 ? {} : { bindings: sorted }),
+          },
   };
 }
 
@@ -2135,7 +2257,7 @@ function fill(
   components: readonly CustomComponent[],
   functions: NodeExprFunctions,
   ruleClasses: ReadonlyMap<string, RuleTemplate>,
-  targetTypes: ReadonlyMap<string, SparqlTargetType>,
+  targetTypes: ReadonlyMap<string, TargetType>,
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -3137,6 +3259,43 @@ function targetNodes(context: Context, shape: Shape): readonly Term[] {
       }
       continue;
     }
+    if (target.kind === 'js') {
+      if (target.problem !== undefined) {
+        addFailure(context, `sh:target on ${shape.id}: ${target.problem}`);
+        continue;
+      }
+      const port = context.jsPort;
+      if (port === undefined) {
+        addFailure(
+          context,
+          `sh:target on ${shape.id} was not evaluated: no JavaScript port is bound`,
+        );
+        continue;
+      }
+      const outcome = port({
+        purpose: 'target',
+        functionName: target.functionName,
+        libraries: target.libraries,
+        bindings: target.bindings ?? {},
+        data: context.index.quads,
+      });
+      if (!outcome.ok) {
+        addFailure(
+          context,
+          `sh:target on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`,
+        );
+        continue;
+      }
+      if (outcome.value.kind !== 'nodes') {
+        addFailure(
+          context,
+          `sh:target on ${shape.id} returned a ${outcome.value.kind} JavaScript result rather than a node list`,
+        );
+        continue;
+      }
+      for (const node of outcome.value.nodes) selected.set(termKey(node), node);
+      continue;
+    }
     for (const quadruple of index.match({ p: iri(target.predicate) })) {
       const node = target.kind === 'subjectsOf' ? quadruple.s : quadruple.o;
       selected.set(termKey(node), node);
@@ -3453,15 +3612,21 @@ function evaluateJs(
   };
   for (const value of values) {
     const outcome = port({
+      purpose: 'constraint',
       functionName: js.functionName,
       libraries: js.libraries,
       bindings: { this: focus, value },
+      data: context.index.quads,
     });
     if (!outcome.ok) {
       addFailure(context, `sh:js on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`);
       continue;
     }
     for (const leaf of jsLeaves(outcome.value)) {
+      if (leaf.kind === 'nodes') {
+        addFailure(context, `sh:js on ${shape.id} returned a node list for a constraint call`);
+        continue;
+      }
       if (leaf.kind === 'boolean') {
         if (!leaf.value) push(value, defaultMessage, resultPath);
         continue;

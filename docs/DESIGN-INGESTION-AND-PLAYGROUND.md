@@ -5100,3 +5100,48 @@ orphan, and no paid run was dispatched; round cost ¥0.
   module census). SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
   92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
   confirmed spend ¥1,100.323819.
+
+## 60. Status after round 255
+
+- **Port.** `JsRequest` adds `purpose: 'constraint' | 'target'` and `data` — the `$data` data graph
+  as quads — and `JsResult` adds `{ kind: 'nodes'; nodes: readonly Term[] }`. The same host-bound
+  `JsPort` now serves SHACL-JS §6 constraints and §10 custom targets; no JavaScript runtime enters
+  the core or the browser bundle.
+- **Reading.** `readJsExecutable` is the executable grammar shared by `sh:js`, `sh:JSTarget` and
+  `sh:JSTargetType` (one non-empty `xsd:string` `sh:jsFunctionName`, at least one `sh:jsLibrary`,
+  dependency-first deduplicated URL closure, cycle as a named problem). `readTargetParameters` is
+  shared by `sh:SPARQLTargetType` and `sh:JSTargetType` (`sh:parameter` / IRI `sh:path` /
+  `sh:optional`); `discoverTargetTypes` collects both classes and inherits through
+  `rdfs:subClassOf`; `readCustomTarget` reads a `sh:target` node typed `sh:JSTarget` (it runs its
+  own executable) or an instance of a declared JS target type (it runs the type's executable with
+  the instance's parameter values). An untyped target, or one whose type is neither SPARQL-based
+  nor JavaScript-based, keeps its `ignored` census line with the updated wording `is not
+  SPARQL-based or JavaScript-based`.
+- **Evaluation.** `targetNodes` calls the port with `purpose: 'target'`, the parameter bindings
+  sorted by name (JS targets accept blank node parameter values; SPARQL targets still refuse
+  them) and the data graph, and turns the returned `nodes` into focus nodes deduplicated by term
+  key. A missing required parameter skips the target (SHACL-AF §3.2, no failure); a repeated
+  parameter, a malformed declaration or type, a missing port, a refusal and a result that is not a
+  node list are named failures with `conforms false`. A constraint call that returns `nodes` is
+  refused with `sh:js on <shape> returned a node list for a constraint call`.
+- **Portal.** `/validate` reads a JS custom target; with no `JsPort` bound it reports the named
+  failure `sh:target on <shape> was not evaluated: no JavaScript port is bound` (the browser page
+  stays script-free). `sh:JSRule`, `sh:JSFunction` and `sh:JSValidator` remain unimplemented.
+- **Tests and gates.** Core **3,005 tests in 125 files** (2,994 → +11: `ontology-js.test.ts`
+  12 → 21, `ontology-shapes-reader.test.ts` 112 → 114, `ontology-sparql.test.ts` message
+  updated); playground **1,111 tests in 86 files** (1,110 → +1); whole tree **13,257 in 721 files**
+  (counting unchanged suites). `shapes.ts` coverage **98.93 / 96.68 / 98.23 / 99.84**, core
+  aggregate 121 files **99.60 / 98.51 / 99.72 / 99.87**. Five SHACL suite readings hold (core
+  98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0); export
+  census unchanged at 3,930 / 2,358 / 1,572 in 36 groups; capability ledger unchanged at 184
+  reached / 150 named by none. `guard:entry` holds (core `./ontology` closure 63 files,
+  1,143,569 → 1,150,782 B; playground portable root 67 files / 934,469 B ≤ 941,056 B);
+  `guard:bundle` every subpath `+0` after the core `./ontology` baseline moved 104,507 → 104,780 B
+  gzip (+273, +0.26%); `guard:install` 8 packages, 1,728 files, 6,984 KiB; `guard:assemble` 46
+  fields / 40 forwarded / 6 explained / 0 open; `guard:browser` 24 checks; `manual:check` 12
+  pages / 114 examples / 97/97 options / 24 specifiers; `corpus:census` read 454.39 / assemble
+  2,907.44 / stored 3,255.06 ms / ratio 0.16x; `docs:crosscheck` 84 of 85 with 1 skipped over 416
+  documents; `format` passes. `pnpm check` exits 0 on the first pass (17m52s); tools pytest 4,948
+  passed / 54 skipped / 331 subtests (651.90s). SOTA position unchanged (`S1` 94.55% vs Maximem
+  Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+`
+  0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.

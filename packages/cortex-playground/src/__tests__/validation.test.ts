@@ -288,6 +288,31 @@ describe('readValidation', () => {
     expect(reading.conforms).toBe(false);
   });
 
+  it('reports a JavaScript custom target as failing when no JavaScript port is bound', async () => {
+    const reading = await readValidation(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:S a sh:NodeShape ;\n' +
+            '  sh:target [ a sh:JSTarget ; sh:jsFunctionName "target" ; sh:jsLibrary [ sh:jsLibraryURL "https://example.org/t.js"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] ] .\n',
+        ),
+      },
+      {
+        fileName: 'data.ttl',
+        bytes: encode('@prefix ex: <http://example.org/> .\nex:alice a ex:Person .\n'),
+      },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toEqual([]);
+    expect(reading.failures).toEqual([
+      'sh:target on I<http://example.org/S> was not evaluated: no JavaScript port is bound',
+    ]);
+    expect(reading.conforms).toBe(false);
+  });
+
   it('reports a conforming data graph, a second syntax and a sorted focus census', async () => {
     const good = await readValidation(
       { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },

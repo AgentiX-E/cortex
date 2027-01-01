@@ -1,40 +1,50 @@
 /**
  * The JavaScript execution port: the contract between the pure validation layer and a JavaScript
- * runtime (SHACL-JS constraints, `sh:js`).
+ * runtime (SHACL-JS constraints, `sh:js`, and JavaScript-based custom targets, `sh:JSTarget` /
+ * `sh:JSTargetType`).
  *
  * `cortex-core` reads a shapes graph as values and never executes JavaScript. A caller that wants
- * `sh:js` constraints to run binds a {@link JsPort} implementation at its own edge — a browser page
- * with a sandboxed evaluator, a Node process with `vm`, or a test harness — and the core decides
- * what the shapes graph says and what the returned value means to a report. That split is the same
- * one {@link QueryPort} draws for SPARQL: the layer that owns the specification semantics keeps no
- * runtime dependency on any engine.
+ * `sh:js` constraints or JavaScript targets to run binds a {@link JsPort} implementation at its own
+ * edge — a browser page with a sandboxed evaluator, a Node process with `vm`, or a test harness —
+ * and the core decides what the shapes graph says and what the returned value means to a report or
+ * a focus set. That split is the same one {@link QueryPort} draws for SPARQL: the layer that owns
+ * the specification semantics keeps no runtime dependency on any engine.
  *
  * ## What crosses the port
  *
  * A {@link JsRequest} names the function (`sh:jsFunctionName`), the script URLs to evaluate first
  * (the `sh:jsLibrary` closure, dependencies before their dependants, each URL once, cycles already
- * refused by the reader), and the SHACL-JS parameter mapping without the `$` sigil (`this`, `value`).
- * The host maps those terms into its own SHACL-JS term objects and calls the function; the
- * specification's own signature is `function validate($this, $value)`.
+ * refused by the reader), the SHACL-JS parameter mapping without the `$` sigil, and the data graph
+ * the specification's functions read through `$data`. The host maps those terms into its own
+ * SHACL-JS term objects and calls the function; the specification's own signatures are
+ * `function validate($this, $value)` for §6 and `function target($country)` for §10.2. `purpose`
+ * says which of the two the call is: a `constraint` call answers with the §6.3 result tree, a
+ * `target` call answers with the node array §10 defines.
  *
  * ## What comes back
  *
- * A {@link JsResult} is the closed tree the specification's result mapping (§6.3) actually reads:
- * a boolean, a string, an object with the three fields the note defines (`message`, `value`,
- * `path`), an array of results, or `other`. Nothing else has a meaning in a validation report, so
- * the tree says so rather than leaving the caller to guess which JavaScript values matter. An
- * exception, a missing function, an unloadable library or an unsupported runtime is a
- * {@link JsRefusal} with a closed code and a detail sentence, never a thrown error: the validator
- * turns it into a named failure so the report cannot silently pass a check that did not run.
+ * A {@link JsResult} is the closed tree the specification actually reads. For a `constraint` call
+ * it is the §6.3 result mapping: a boolean, a string, an object with the three fields the note
+ * defines (`message`, `value`, `path`), an array of results, or `other`. For a `target` call it is
+ * `nodes`: the RDF terms of the array the function returned. Nothing else has a meaning, so the
+ * tree says so rather than leaving the caller to guess which JavaScript values matter. An
+ * exception, a missing function, an unloadable library or an unsupported runtime is a refusal with
+ * a closed code and a detail sentence, never a thrown error: the validator turns it into a named
+ * failure so the report cannot silently pass a check that did not run.
  */
 
-import type { Term } from './terms.js';
+import type { Quad, Term } from './terms.js';
 
 /** Why a JavaScript call could not answer, closed. */
 type JsRefusalCode = 'library' | 'function' | 'exception' | 'unsupported';
 
-/** One call request: the function, its libraries in execution order and the `$`-less bindings. */
+/** One call request: the function, its libraries, its bindings and the data graph `$data`. */
 export type JsRequest = {
+  /**
+   * Which SHACL-JS mechanism makes the call: `constraint` for a `sh:js` constraint (answer with
+   * the §6.3 result tree), `target` for a `sh:JSTarget` or `sh:JSTargetType` (answer with `nodes`).
+   */
+  readonly purpose: 'constraint' | 'target';
   /** The value of `sh:jsFunctionName`, without a `$` sigil. */
   readonly functionName: string;
   /**
@@ -44,17 +54,23 @@ export type JsRequest = {
    */
   readonly libraries: readonly string[];
   /**
-   * The SHACL-JS parameter mapping, keyed without the `$` sigil: `this` is the focus node, `value`
-   * the current value node. A host passes each term as its SHACL-JS term object (`$this`, `$value`).
+   * The SHACL-JS parameter mapping, keyed without the `$` sigil: `this` is the focus node and
+   * `value` the current value node for a constraint, the target type's parameter values by local
+   * name for a target (`{}` for a plain `sh:JSTarget`). A host passes each term as its SHACL-JS
+   * term object (`$this`, `$value`, `$country`).
    */
   readonly bindings: Readonly<Record<string, Term>>;
+  /** The data graph a function reads through `$data`, as the note's §6.1 example does. */
+  readonly data: readonly Quad[];
 };
 
 /**
- * The return value of a SHACL-JS validator function, as the closed tree §6.3 maps to results.
+ * The return value of a SHACL-JS function, as the closed tree the specification reads.
  *
  * `object.value` and `object.path` are already RDF terms: the host converts its SHACL-JS term
  * objects into the core's `Term`. `path` is only read for a node shape, as the note requires.
+ * `nodes` is the array of RDF terms a `sh:JSTarget`/`sh:JSTargetType` function returns (§10); it is
+ * only meaningful for a `target` call, and a `constraint` call that returns it is a named failure.
  */
 export type JsResult =
   | { readonly kind: 'boolean'; readonly value: boolean }
@@ -66,6 +82,7 @@ export type JsResult =
       readonly path?: Term;
     }
   | { readonly kind: 'array'; readonly items: readonly JsResult[] }
+  | { readonly kind: 'nodes'; readonly nodes: readonly Term[] }
   | { readonly kind: 'other' };
 
 /** What a call returns: a result tree or a refusal. */
