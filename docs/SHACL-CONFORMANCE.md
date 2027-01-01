@@ -66,6 +66,7 @@ network. With no arguments the tool verifies the committed files against the man
 | JavaScript constraints | `sh:js` with `sh:jsFunctionName` / `sh:jsLibrary` / `sh:jsLibraryURL` over the host-injected `JsPort`, result mapping per SHACL-JS §6.3 (§19) |
 | JavaScript constraint components | `sh:JSValidator` in a `sh:ConstraintComponent`'s `sh:validator` / `sh:nodeValidator` / `sh:propertyValidator` slot over the same `JsPort`: per value node with `this`/`value` and the component parameters, or once per focus node with `this`/`path` for a property shape's `sh:propertyValidator` (SHACL-JS §7.3, §22) |
 | JavaScript rules | `sh:JSRule` with `sh:jsFunctionName` / `sh:jsLibrary` over the same `JsPort`, per focus node with `$this`, returning `[subject, predicate, object]` triples or `{subject, predicate, object}` members per SHACL-JS §9 (§21) |
+| JavaScript functions | `sh:JSFunction` with `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.jsFunctions` and invoked through `callJsFunction` over the same `JsPort`, with the §8.2 result conversion (§23) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -87,9 +88,10 @@ cannot claim a capability the code does not have.
   over the same port (§20); a target with neither `rdf:type`, or with a type that is neither
   SPARQL-based nor JavaScript-based, is still reported under the type it names rather than dropped,
   and a rule with no supported rule type keeps its named problem. Since round 256 a `sh:JSRule`
-  is read and run over the same port (§21), and since round 257 a `sh:JSValidator` in a
-  constraint component's validator slot is read and run over the same port (§22); `sh:JSFunction`
-  (SHACL-JS §8) remains unimplemented and keeps its named problem.
+  is read and run over the same port (§21), since round 257 a `sh:JSValidator` in a
+  constraint component's validator slot is read and run over the same port (§22), and since
+  round 258 a `sh:JSFunction` is read into `ShapesGraph.jsFunctions` and called through
+  `callJsFunction` over that port (§23).
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -825,9 +827,8 @@ as a constraint result or a boolean as a target.
   type message; an untyped target, or one whose type is neither SPARQL-based nor JavaScript-based,
   keeps the `ignored` census entry `sh:target (custom target type … is not SPARQL-based or
   JavaScript-based) on <shape>`. `sh:JSTarget` and `sh:JSTargetType` do not add an unread family
-  (`UNREAD_FAMILIES` stays empty); `sh:JSRule` was added in round 256 (§21) and `sh:JSValidator`
-  in round 257 (§22); `sh:JSFunction` (SHACL-JS §8) remains unimplemented and keeps its named
-  problem.
+  (`UNREAD_FAMILIES` stays empty); `sh:JSRule` was added in round 256 (§21), `sh:JSValidator`
+  in round 257 (§22) and `sh:JSFunction` in round 258 (§23).
 - **Tests.** `ontology-js.test.ts` grows 12 → 21: a `sh:JSTarget` returning a node, the `purpose` and
   `data` the port receives, a `sh:JSTargetType` parameter binding, a `subClassOf` target type, a
   skipped required parameter, an absent optional parameter and a blank node parameter, a repeated
@@ -899,8 +900,8 @@ argument, and infers the triples the function returns.
 `sh:JSValidator` (SHACL-JS §7) turns a `sh:ConstraintComponent`'s validator slot into a JavaScript
 call over the same host `JsPort`. It is the fourth executable family the port serves, and the one
 that feeds the §6.3 result tree through the custom-component machinery rather than the `sh:js`
-constraint. Four of the five SHACL-JS mechanisms — §6 constraints, §7 components, §9 rules and §10
-targets — are now implemented; only §8 `sh:JSFunction` remains.
+constraint. It was the fourth of the five SHACL-JS mechanisms — §6 constraints, §7 components,
+§9 rules and §10 targets — to land; §8 `sh:JSFunction` followed in round 258 (§23).
 
 - **Declaration.** A component's `sh:validator`, `sh:nodeValidator` and `sh:propertyValidator` node
   is read by its declared class: a SPARQL validator keeps the existing `sh:ask` / `sh:select`
@@ -956,3 +957,101 @@ targets — are now implemented; only §8 `sh:JSFunction` remains.
   `sh:JSValidator` case, so the evidence is the §7 text, the pySHACL 0.40.2 source
   (`pyshacl/extras/js/constraint_component.py`, `constraints/constraint_component.py`) and the unit
   suite.
+
+## 23. SHACL-JS JavaScript functions over the injected port (round 258)
+
+`sh:JSFunction` (SHACL-JS §8) is the fifth and last executable family the host `JsPort` serves.
+Unlike the constraint, target, rule and validator it is not invoked by the engine during
+validation: it is a declaration of a function a host's SPARQL engine can call, so the kernel reads
+the declaration, orders its parameters and exposes one call contract — `callJsFunction` — that
+applies the §8.2 result conversion. With this the five SHACL-JS mechanisms (§6, §7, §8, §9, §10)
+are all implemented, each over the same injected port.
+
+- **Declaration.** Every SHACL instance of `sh:JSFunction` that is an IRI — including one that is
+  an instance through `rdfs:subClassOf`, the same `classClosure` every other declaration uses —
+  is read into `ShapesGraph.jsFunctions`, in IRI order; absent when the graph declares none. The
+  executable half is shared with the other three executable families: exactly one non-empty
+  `xsd:string` `sh:jsFunctionName`, at least one `sh:jsLibrary`, the dependency-first deduplicated
+  URL closure and a cycle refused, with messages naming `the JavaScript function <iri>` /
+  `sh:JSFunction`. §8.2 ("Each … `sh:JSFunction` … that is an IRI declares one function")
+  excludes blank nodes: a blank node instance declares no function and is counted so the reader
+  reports `sh:JSFunction (a blank node declares no function)` in `ignored` instead of dropping it
+  silently. Parameters are read from `sh:parameter` exactly as a constraint component's are:
+  each parameter node's single `sh:path` IRI names the `$binding` (`parameterName`, which refutes
+  the reserved variables `this`, `value`, `path`, `PATH`, `shapesGraph`, `currentShape`), and
+  `sh:optional true` marks a parameter that may be absent (SHACL-AF §5.2). Ordering follows
+  SHACL-AF §5.2: when any parameter states `sh:order` the whole list sorts by ascending numeric
+  `sh:order` with an unspecified value counted as 0, otherwise by ascending local name; a tie on
+  `sh:order` breaks by local name, so the order is total and independent of graph order (pySHACL's
+  `get_params_in_order` requires every parameter to carry `sh:order` before it sorts by it; the
+  note says "if any", and the kernel follows the note). `sh:returnType` is read as a single IRI
+  that guides the §8.2 cast of a Number. A malformed piece — no or repeated function name, no
+  library, a cycle, a parameter that is not a node, a parameter without one IRI `sh:path`, a
+  non-variable name, two parameters with the same name, a non-numeric or repeated `sh:order`, more
+  than one `sh:returnType` or a non-IRI one — becomes the first such reason in the function's
+  `problem`; the function stays in the table with it, the way a malformed target or rule does.
+- **Reading.** A `sh:parameter` declaration node carries `sh:path`, so an earlier reader that only
+  excluded component parameter nodes could have read it as a property shape: on the §8.1 example
+  the reader produced one stray property shape `_…` with `sh:DatatypeConstraintComponent`. Every
+  `sh:parameter` node of a `sh:JSFunction` (IRI or blank node instance) is now removed from the
+  shape roots, so the §8.1 example reads with `shapes: []` and `ignored: []`.
+- **Evaluation.** `callJsFunction(functions, id, args, { jsPort, data })` is the contract a host
+  binds its engine to. `args` are positional in the parameter order above; each supplied argument
+  is bound by the parameter's local name (`{ number: 4 }` for §8.1's `square($number)`), `data` is
+  bound to `$data`, and `$shapes` stays unbound — §8.2 states that `$data` is available and
+  `$shapes` is not defined for a function. The call carries `purpose: 'function'`, the function
+  name and the library closure. Fewer arguments than the mandatory parameters answers
+  `{ ok: true, kind: 'none' }` without calling the port, which is SHACL-AF §5.2's "If a function
+  gets invoked without all its mandatory parameters then it returns no result node"; more
+  arguments than the declaration has is a named failure (a positional call cannot be a valid call
+  to the function). An optional parameter that is not supplied is simply absent from the bindings.
+- **Results.** The §8.2 conversion has six rules and `jsFunctionTerm` applies them in order: a
+  String becomes an `xsd:string` literal; an Object representing an RDF node (`term`) is returned
+  as it is; a Boolean becomes an `xsd:boolean` literal; a Number is cast to `sh:returnType` when
+  that datatype's lexical space accepts the value's lexical form and otherwise to `xsd:decimal`;
+  anything else — an object that is not a node, an array, a node list, a triple list — returns no
+  result. A non-finite Number is spelled the XSD way (`INF`, `-INF`, `NaN`), which `xsd:float` and
+  `xsd:double` accept and the other numeric datatypes reject, so such a value with no
+  `float`/`double` return type falls to `xsd:decimal`, is not well-formed there, and returns no
+  result. "Can be converted to a well-formed literal" is judged by the same `wellFormed` that
+  `sh:datatype` uses (`DATATYPE_LEXICAL` and `DATATYPE_BOUNDS`), so `300` with `sh:returnType
+  xsd:byte` falls to `xsd:decimal` and `4` with `xsd:integer` stays `"4"^^xsd:integer`; a
+  `sh:returnType` outside the XSD numeric family (`xsd:string`, `ex:Widget`) never casts a Number
+  and falls to `xsd:decimal` too. pySHACL (`build_results_as_shacl_function`) builds
+  `Literal(str(res), datatype=return_type, normalize=False)` for an int/float without checking the
+  lexical form; the kernel follows the note's "well-formed" condition instead, a deliberate
+  divergence recorded here rather than an accident.
+- **Failures.** An undeclared IRI is `the JavaScript function <id> is not declared in the shapes
+  graph`; a declaration with a `problem` is **not called with that problem** (`the JavaScript
+  function <id> was not called: <problem>`); too many arguments is `was called with <n> arguments
+  but declares <m>`; a missing port is `was not called: no JavaScript port is bound`; a refusal is
+  `was refused (<code>): <detail>`. All five are `{ ok: false, detail }` rather than silent
+  `none`, because SHACL-JS §8.2 reserves "return no result" for the conversion, not for a call
+  that could not run. The mirror of the port's `function` purpose holds on the other side too: a
+  `term` or `number` result handed to a constraint call is a named failure (`returned a node|a
+  number for a constraint call`), beside the existing node-list and triple-list refusals.
+- **Host integration.** The layer embeds no SPARQL engine and no JavaScript runtime, so nothing
+  here registers a function: `readShapesGraph` yields `jsFunctions`, `callJsFunction` answers
+  `ex:square(4)` for the host's function registry (pySHACL registers the function IRI into
+  Oxigraph as a custom function whose body builds the same `SHACLJSContext` with
+  `shapes_graph=None`), and the host's `JsPort` for `purpose: 'function'` maps a JavaScript
+  `number` to `{ kind: 'number', value }` and an RDF node object to `{ kind: 'term', term }`.
+  `QueryPort` is unchanged: a host that wants `ex:square` inside SPARQL `BIND` calls
+  `callJsFunction` from its own registry, the same split `validateShapes` and `executeRules` use
+  for constraints and rules.
+- **Tests.** `ontology-js.test.ts` grows 40 → 53 (thirteen cases in a `JavaScript functions
+  (SHACL-JS §8)` group): the §8.1 declaration read with no shapes and no ignored entry, parameter
+  ordering by name and by `sh:order` with a zero default, two declarations in IRI order with both
+  parameter lists kept out of the shapes, a real `new Function` body for `square($number)` and its
+  exact request (`purpose: 'function'`, `bindings: { number }`, `data`), the `xsd:decimal`
+  fallback for a value or return type the cast does not accept (`4.5`, no return type, `xsd:string`,
+  `ex:Widget`, `300` into `xsd:byte`), `INF` and `NaN` accepted only by float and double, String
+  and Boolean and RDF-node results, no result for an array, a non-node object and `null`, a
+  missing mandatory parameter answering `none` without a call and an extra argument answering a
+  failure, an undeclared function, a missing port and a refusal, ten malformed declarations, a
+  blank node instance reported in `ignored`, and the two new cross-purpose refusals for a
+  constraint call. The five W3C suite readings are unchanged (core 98/98, core12 173/173, sparql
+  23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite carries a `sh:JSFunction` case, so
+  the evidence is the §8 text, SHACL-AF §5.2/§5.3, the pySHACL 0.40.2 source
+  (`pyshacl/extras/js/function.py`, `shacl_function.py`, `js_executable.py`, `context.py`) and the
+  unit suite.

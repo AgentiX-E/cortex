@@ -5247,3 +5247,71 @@ orphan, and no paid run was dispatched; round cost ¥0.
   SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
   `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed
   spend ¥1,100.323819.
+
+## 63. Status after round 258
+
+- **Port.** `JsRequest.purpose` gains `'function'` — the fifth purpose on the same port — with the
+  function's arguments bound by local name and `$data` as the data graph; `$shapes` stays unbound,
+  as SHACL-JS §8.2 says. `JsResult` gains two leaves: `term` (an object representing an RDF node)
+  and `number` (a JavaScript Number that the §8.2 cast turns into a literal). No JavaScript runtime
+  and no SPARQL engine enter the core or the browser bundle; a host registers its function through
+  the call contract.
+- **Reading.** Every IRI SHACL instance of `sh:JSFunction` (`classClosure`, so through
+  `rdfs:subClassOf` too) is read into `ShapesGraph.jsFunctions` in IRI order, absent when the graph
+  declares none: the shared `readJsExecutable` half (exactly one non-empty `xsd:string`
+  `sh:jsFunctionName`, at least one `sh:jsLibrary`, the dependency-first URL closure, cycles
+  refused), the `sh:parameter` list in the SHACL-AF §5.2 order (ascending `sh:order` with 0 for an
+  unspecified value when any parameter states one, otherwise ascending local name, ties broken by
+  local name), `sh:optional true` and an optional single IRI `sh:returnType`. A blank node instance
+  declares no function and is named in `ignored` (`sh:JSFunction (a blank node declares no
+  function)`). Every parameter node — of a blank instance too — is removed from the shape roots:
+  a parameter carries `sh:path`, and the §8.1 example had been read as one stray property shape.
+  A malformed piece becomes the function's first `problem` and the function stays in the table.
+- **Evaluation.** `callJsFunction(functions, id, args, { jsPort, data })` is the contract a host
+  binds: `args` are positional in the declaration's order, bound by parameter local name, with
+  `purpose: 'function'`, the function name, the library closure and `data`. Fewer arguments than
+  the mandatory parameters answers `{ ok: true, kind: 'none' }` without calling the port (SHACL-AF
+  §5.2: "returns no result node"); an optional parameter that is omitted is simply absent from the
+  bindings; more arguments than the declaration has is a named failure.
+- **Results.** `jsFunctionTerm` applies the six §8.2 rules: String → `xsd:string` literal; an RDF
+  node object → returned as it is; Boolean → `xsd:boolean` literal; Number → the `sh:returnType`
+  datatype when its lexical space accepts the value and otherwise `xsd:decimal`; anything else
+  (a non-node object, an array, a node list, a triple list) → no result. "Can be converted to a
+  well-formed literal" is the same `wellFormed` `sh:datatype` uses, so `4.5` into `xsd:integer`,
+  `300` into `xsd:byte`, `INF`/`NaN` into any non-float datatype and a return type outside the XSD
+  numeric family all fall to `xsd:decimal`; pySHACL builds the literal without checking it, which
+  `docs/SHACL-CONFORMANCE.md` §23 records as a deliberate divergence.
+- **Failures.** Five named details — undeclared IRI, a declaration with a `problem`, too many
+  arguments, no port (`was not called: no JavaScript port is bound`) and a port refusal — plus the
+  mirrored refusals: a `term` or `number` handed to a constraint call is `returned a node|a number
+  for a constraint call`, beside the existing node-list and triple-list refusals.
+- **Portal.** Unchanged: the page binds no `JsPort`, so it evaluates no `sh:JSFunction`
+  (functions are declared for a host SPARQL engine, not run by the validator), and it stays
+  script-free.
+- **Tests and gates.** Core **3,038 tests in 125 files** (3,025 → +13, all in
+  `ontology-js.test.ts`, 40 → 53, whose `scriptedPort` now answers the `function` purpose);
+  playground **1,112 in 86 files** unchanged; whole tree **13,291 in 721 files** (counting
+  unchanged suites). `shapes.ts` coverage **99.01 / 96.80 / 98.37 / 99.85**, core aggregate 121
+  files **99.60 / 98.50 / 99.71 / 99.87**; `coverage:gate` 536 files × 4 dimensions / 32 exempt /
+  0 ratcheted. Five SHACL suite readings hold (core 98/98, core12 173/173, sparql 23/23 full 22,
+  nodeexpr 284/284, rules 49/49, blocked 0); export census 3,935 / 2,358 / 1,577 in 36 groups (the
+  five new exports `JsFunction`, `JsFunctionParameter`, `JsFunctionOutcome`,
+  `JsFunctionCallOptions` and `callJsFunction` recorded beside `JsOutcome`); capability ledger
+  unchanged at 184 reached / 150 named by none. `guard:entry` holds with the core `./ontology`
+  budget re-derived from the 1.08 rule (closure 63 files, 1,163,208 → 1,179,293 B; budget
+  1,226 → 1,243 KiB); playground portable root 67 files / 934,476 B ≤ 941,056 B; `guard:bundle`
+  every subpath `+0` after the core `./ontology` baseline moved 105,377 → **106,364 B gzip
+  (+987, +0.94%)** and the header gained "The eighth move: SHACL-JS functions, round 258". The
+  release candidate was re-emitted and matches in one `--check` (8 packages, 31 gates,
+  publishable): `cortex-core` **399 files / 5,407,307 B / `0209e5a7997d…`** (was 5,363,994 B),
+  `cortex-playground` **240 / 3,322,446 B / `e4a5f9a9b202…`** unchanged, `cortex-io` **360 /
+  4,076,654 B / `1c4ecc039bdd…`** unchanged. `guard:install` 8 packages, 1,728 files, 6,999 KiB;
+  `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0 open; `guard:browser` 24 checks;
+  `manual:check` 12 pages / 114 examples / 97/97 options / 24 specifiers; `corpus:census` read
+  289.18 / assemble 1,788.82 / stored 2,125.35 ms / ratio 0.16x; `docs:crosscheck` 84 of 85 with 1
+  skipped over 416 documents; `format` passes; `pnpm check` exits 0 on the first pass (13m10s).
+  `shapes.ts` +335/−2, `js-port.ts` +36/−22,
+  `ontology-js.test.ts` +413/−0, `ontology/index.ts` +5; `cortex-io` untouched. SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
+  ¥1,100.323819.

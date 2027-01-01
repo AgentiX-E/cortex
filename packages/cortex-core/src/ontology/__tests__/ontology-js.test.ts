@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   blankFrom,
+  callJsFunction,
   executeRules,
   iri,
   literal,
@@ -141,6 +142,14 @@ function scriptedPort(sources: Readonly<Record<string, string>>): {
           triples.push(terms as [Term, Term, Term]);
         }
         return { ok: true, value: { kind: 'triples', triples } };
+      }
+      if (request.purpose === 'function') {
+        // SHACL-JS §8.2: the JavaScript value a function returns, as the port's closed tree — a
+        // Number, an RDF node object, a String or a Boolean; anything else is `other`.
+        if (typeof raw === 'number') return { ok: true, value: { kind: 'number', value: raw } };
+        if (raw !== null && typeof raw === 'object' && 'term' in raw) {
+          return { ok: true, value: { kind: 'term', term: (raw as Facade).term } };
+        }
       }
       return { ok: true, value: toResult(raw) };
     } catch (error) {
@@ -1167,5 +1176,409 @@ describe('JavaScript constraint components (SHACL-JS §7)', () => {
     expect(calls.map((call) => call.functionName)).toEqual(['hasMaxLength']);
     expect(queries).toEqual(['SELECT $this WHERE { $this ?p ?o }']);
     expect(report.results.map((result) => result.sourceShape)).toEqual([SHAPE]);
+  });
+});
+
+const SQUARE = `${EX}square`;
+const SQUARE_LIBRARY = 'https://example.test/square.js';
+
+/**
+ * The SHACL-JS §8.1 function declaration: `ex:square` over `ex:number`, returning `xsd:integer`.
+ *
+ * `returnType` default is `xsd:integer`; `null` states none; `functionName: null` and
+ * `library: false` omit the pieces a malformed declaration is missing.
+ */
+function jsFunctionShape(
+  options: {
+    readonly returnType?: Term | null;
+    readonly returnTypes?: readonly Term[];
+    readonly parameters?: readonly {
+      readonly name: string;
+      readonly id?: string;
+      readonly optional?: boolean;
+      readonly order?: string;
+    }[];
+    readonly functionName?: string | null;
+    readonly library?: boolean;
+  } = {},
+): Quad[] {
+  const fn = ex('square');
+  const lines: Quad[] = [q(fn, iri(`${RDF}type`), sh('JSFunction'))];
+  for (const parameter of options.parameters ?? [{ name: 'number' }]) {
+    const node = blankFrom('square', parameter.id ?? parameter.name);
+    lines.push(q(fn, sh('parameter'), node));
+    lines.push(q(node, sh('path'), ex(parameter.name)));
+    if (parameter.optional === true) {
+      lines.push(q(node, sh('optional'), literal('true', `${XSD}boolean`)));
+    }
+    if (parameter.order !== undefined) {
+      lines.push(q(node, sh('order'), literal(parameter.order, `${XSD}integer`)));
+    }
+  }
+  if (options.returnTypes !== undefined) {
+    for (const returnType of options.returnTypes) {
+      lines.push(q(fn, sh('returnType'), returnType));
+    }
+  } else if (options.returnType === undefined) {
+    lines.push(q(fn, sh('returnType'), iri(`${XSD}integer`)));
+  } else if (options.returnType !== null) {
+    lines.push(q(fn, sh('returnType'), options.returnType));
+  }
+  if (options.functionName !== null) {
+    lines.push(q(fn, sh('jsFunctionName'), literal(options.functionName ?? 'square')));
+  }
+  if (options.library !== false) {
+    lines.push(q(fn, sh('jsLibrary'), ex('squareLibrary')));
+    lines.push(q(ex('squareLibrary'), sh('jsLibraryURL'), literal(SQUARE_LIBRARY, `${XSD}anyURI`)));
+  }
+  return lines;
+}
+
+describe('JavaScript functions (SHACL-JS §8)', () => {
+  it('reads the §8.1 declaration and keeps its parameter node out of the shapes', () => {
+    const graph = shapeOf(jsFunctionShape());
+    expect(graph.shapes).toEqual([]);
+    expect(graph.ignored).toEqual([]);
+    expect(graph.jsFunctions).toEqual([
+      {
+        id: SQUARE,
+        functionName: 'square',
+        libraries: [SQUARE_LIBRARY],
+        parameters: [{ name: 'number', path: `${EX}number`, optional: false }],
+        returnType: `${XSD}integer`,
+      },
+    ]);
+  });
+
+  it('orders parameters by local name, and by sh:order with a zero default once one states it', () => {
+    const named = shapeOf(jsFunctionShape({ parameters: [{ name: 'y' }, { name: 'x' }] }));
+    expect(named.jsFunctions?.[0]?.parameters.map((parameter) => parameter.name)).toEqual([
+      'x',
+      'y',
+    ]);
+    const ordered = shapeOf(
+      jsFunctionShape({
+        parameters: [
+          { name: 'a', order: '2' },
+          { name: 'b' },
+          { name: 'c', order: '-1' },
+          { name: 'd', order: '2' },
+        ],
+      }),
+    );
+    // SHACL-AF §5.2: a parameter without sh:order is 0 once any parameter states one; the tie
+    // between `a` and `d` breaks on the local name so the order is total.
+    expect(ordered.jsFunctions?.[0]?.parameters.map((parameter) => parameter.name)).toEqual([
+      'c',
+      'b',
+      'a',
+      'd',
+    ]);
+  });
+
+  it('lists two declarations in IRI order and keeps both parameter lists out of the shapes', () => {
+    const second = ex('alpha');
+    const secondParameter = blankFrom('alpha', 'x');
+    const graph = shapeOf([
+      ...jsFunctionShape({ parameters: [] }),
+      q(second, iri(`${RDF}type`), sh('JSFunction')),
+      q(second, sh('parameter'), secondParameter),
+      q(secondParameter, sh('path'), ex('x')),
+      q(second, sh('jsFunctionName'), literal('alpha')),
+      q(second, sh('jsLibrary'), ex('alphaLibrary')),
+      q(
+        ex('alphaLibrary'),
+        sh('jsLibraryURL'),
+        literal('https://example.test/alpha.js', `${XSD}anyURI`),
+      ),
+    ]);
+    expect(graph.jsFunctions?.map((fn) => fn.id)).toEqual([`${EX}alpha`, SQUARE]);
+    expect(graph.shapes).toEqual([]);
+  });
+
+  it('calls the function with its parameters bound and casts a Number to the return type', () => {
+    const graph = shapeOf(jsFunctionShape());
+    const data: Quad[] = [q(ex('alice'), ex('age'), literal('7', `${XSD}integer`))];
+    const { port, calls } = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square($number) { return $number.lex * $number.lex; }',
+    });
+    const outcome = callJsFunction(
+      graph.jsFunctions ?? [],
+      SQUARE,
+      [literal('4', `${XSD}integer`)],
+      { jsPort: port, data },
+    );
+    expect(outcome).toEqual({
+      ok: true,
+      kind: 'term',
+      term: literal('16', `${XSD}integer`),
+    });
+    expect(calls).toEqual([
+      {
+        purpose: 'function',
+        functionName: 'square',
+        libraries: [SQUARE_LIBRARY],
+        bindings: { number: literal('4', `${XSD}integer`) },
+        data,
+      },
+    ]);
+  });
+
+  it('falls back to xsd:decimal when the return type does not accept the Number', () => {
+    const { port } = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square($number) { return $number.lex / 2; }',
+    });
+    const call = (lines: readonly Quad[]): Term | undefined => {
+      const graph = shapeOf(lines);
+      const outcome = callJsFunction(graph.jsFunctions ?? [], SQUARE, [literal('9')], {
+        jsPort: port,
+        data: [],
+      });
+      return outcome.ok && outcome.kind === 'term' ? outcome.term : undefined;
+    };
+    // 9 / 2 is 4.5: not an integer, so the xsd:integer return type declines it.
+    expect(call(jsFunctionShape())).toEqual(literal('4.5', `${XSD}decimal`));
+    // No return type at all: rule 4 is the xsd:decimal literal.
+    expect(call(jsFunctionShape({ returnType: null }))).toEqual(literal('4.5', `${XSD}decimal`));
+    // A return type outside the numeric family is not a Number cast either.
+    expect(call(jsFunctionShape({ returnType: iri(`${XSD}string`) }))).toEqual(
+      literal('4.5', `${XSD}decimal`),
+    );
+    // Out of the datatype's bounds: `xsd:byte` does not accept 300, so the decimal stands.
+    const bytePort = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square() { return 300; }',
+    });
+    const byteGraph = shapeOf(jsFunctionShape({ returnType: iri(`${XSD}byte`) }));
+    expect(
+      callJsFunction(byteGraph.jsFunctions ?? [], SQUARE, [literal('1')], {
+        jsPort: bytePort.port,
+        data: [],
+      }),
+    ).toEqual({ ok: true, kind: 'term', term: literal('300', `${XSD}decimal`) });
+    // A return type outside the XSD namespace is no XSD numeric cast either.
+    expect(call(jsFunctionShape({ returnType: ex('Widget') }))).toEqual(
+      literal('4.5', `${XSD}decimal`),
+    );
+  });
+
+  it('spells a non-finite Number with XSD INF and NaN, which only float and double accept', () => {
+    const { port } = scriptedPort({
+      [SQUARE_LIBRARY]:
+        'function square($number) { return $number.lex === "nan" ? NaN : Infinity; }',
+    });
+    const double = shapeOf(jsFunctionShape({ returnType: iri(`${XSD}double`) }));
+    const infinite = callJsFunction(double.jsFunctions ?? [], SQUARE, [literal('go')], {
+      jsPort: port,
+      data: [],
+    });
+    expect(infinite).toEqual({ ok: true, kind: 'term', term: literal('INF', `${XSD}double`) });
+    const nan = callJsFunction(double.jsFunctions ?? [], SQUARE, [literal('nan')], {
+      jsPort: port,
+      data: [],
+    });
+    expect(nan).toEqual({ ok: true, kind: 'term', term: literal('NaN', `${XSD}double`) });
+    const decimal = shapeOf(jsFunctionShape({ returnType: null }));
+    expect(
+      callJsFunction(decimal.jsFunctions ?? [], SQUARE, [literal('go')], {
+        jsPort: port,
+        data: [],
+      }),
+    ).toEqual({ ok: true, kind: 'none' });
+  });
+
+  it('converts a String, a Boolean and an RDF node object by the §8.2 rules', () => {
+    const graph = shapeOf(jsFunctionShape({ parameters: [] }));
+    const stringPort = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square() { return "sixteen"; }',
+    }).port;
+    expect(
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [], { jsPort: stringPort, data: [] }),
+    ).toEqual({ ok: true, kind: 'term', term: literal('sixteen') });
+    const booleanPort = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square() { return true; }',
+    }).port;
+    expect(
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [], { jsPort: booleanPort, data: [] }),
+    ).toEqual({ ok: true, kind: 'term', term: literal('true', `${XSD}boolean`) });
+    const nodePort = scriptedPort({
+      [SQUARE_LIBRARY]:
+        'function square() { return TermFactory.namedNode("https://example.test/alice"); }',
+    }).port;
+    expect(
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [], { jsPort: nodePort, data: [] }),
+    ).toEqual({ ok: true, kind: 'term', term: ex('alice') });
+  });
+
+  it('returns no result for a value the §8.2 conversion does not cast', () => {
+    const graph = shapeOf(jsFunctionShape({ parameters: [] }));
+    const none = (source: string): unknown =>
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [], {
+        jsPort: scriptedPort({ [SQUARE_LIBRARY]: source }).port,
+        data: [],
+      });
+    expect(none('function square() { return [1, 2]; }')).toEqual({ ok: true, kind: 'none' });
+    expect(none('function square() { return { message: "not a node" }; }')).toEqual({
+      ok: true,
+      kind: 'none',
+    });
+    expect(none('function square() { return null; }')).toEqual({ ok: true, kind: 'none' });
+  });
+
+  it('answers no result when a mandatory parameter is missing and binds only the supplied ones', () => {
+    const graph = shapeOf(
+      jsFunctionShape({
+        parameters: [{ name: 'number' }, { name: 'scale', optional: true }],
+      }),
+    );
+    const { port, calls } = scriptedPort({
+      [SQUARE_LIBRARY]: 'function square($number, $scale) { return $number.lex; }',
+    });
+    expect(callJsFunction(graph.jsFunctions ?? [], SQUARE, [], { jsPort: port, data: [] })).toEqual(
+      { ok: true, kind: 'none' },
+    );
+    expect(calls).toEqual([]);
+    const outcome = callJsFunction(graph.jsFunctions ?? [], SQUARE, [literal('4')], {
+      jsPort: port,
+      data: [],
+    });
+    expect(outcome).toEqual({ ok: true, kind: 'term', term: literal('4') });
+    expect(calls[0]?.bindings).toEqual({ number: literal('4') });
+    expect(
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [literal('4'), literal('2'), literal('1')], {
+        jsPort: port,
+        data: [],
+      }),
+    ).toEqual({
+      ok: false,
+      detail: `the JavaScript function ${SQUARE} was called with 3 arguments but declares 2`,
+    });
+  });
+
+  it('names an undeclared function, a missing port and a refusal', () => {
+    const graph = shapeOf(jsFunctionShape());
+    expect(callJsFunction(graph.jsFunctions ?? [], `${EX}nope`, [], { data: [] })).toEqual({
+      ok: false,
+      detail: `the JavaScript function ${EX}nope is not declared in the shapes graph`,
+    });
+    expect(callJsFunction(graph.jsFunctions ?? [], SQUARE, [literal('4')], { data: [] })).toEqual({
+      ok: false,
+      detail: `the JavaScript function ${SQUARE} was not called: no JavaScript port is bound`,
+    });
+    const refusing: JsPort = () => ({
+      ok: false,
+      code: 'function',
+      detail: 'no function square was defined',
+    });
+    expect(
+      callJsFunction(graph.jsFunctions ?? [], SQUARE, [literal('4')], {
+        jsPort: refusing,
+        data: [],
+      }),
+    ).toEqual({
+      ok: false,
+      detail: `the JavaScript function ${SQUARE} was refused (function): no function square was defined`,
+    });
+  });
+
+  it('reports a malformed declaration as a problem rather than dropping the function', () => {
+    const problemOf = (lines: readonly Quad[]): string | undefined =>
+      shapeOf(lines).jsFunctions?.[0]?.problem;
+    expect(problemOf(jsFunctionShape({ functionName: null }))).toBe(
+      `the JavaScript function ${SQUARE} has no sh:jsFunctionName`,
+    );
+    expect(problemOf(jsFunctionShape({ library: false }))).toBe(
+      `the JavaScript function ${SQUARE} has no sh:jsLibrary`,
+    );
+    expect(
+      problemOf(
+        jsFunctionShape({
+          returnTypes: [iri(`${XSD}integer`), iri(`${XSD}string`)],
+        }),
+      ),
+    ).toBe(`the JavaScript function ${SQUARE} has more than one sh:returnType`);
+    expect(problemOf(jsFunctionShape({ returnType: literal('integer') }))).toBe(
+      `the sh:returnType of the JavaScript function ${SQUARE} is not an IRI`,
+    );
+    expect(
+      problemOf(
+        jsFunctionShape({
+          parameters: [
+            { name: 'number', id: 'first' },
+            { name: 'number', id: 'second' },
+          ],
+        }),
+      ),
+    ).toBe(`two parameters of the JavaScript function ${SQUARE} use the name number`);
+    expect(problemOf(jsFunctionShape({ parameters: [{ name: 'number', order: 'fast' }] }))).toBe(
+      `sh:order of a parameter of the JavaScript function ${SQUARE} is not a number`,
+    );
+    // The remaining malformed parameter shapes: not a node, no IRI sh:path, a reserved name and a
+    // repeated sh:order.
+    const fn = ex('square');
+    const extra = (lines: readonly Quad[]): string | undefined =>
+      problemOf([
+        q(fn, iri(`${RDF}type`), sh('JSFunction')),
+        q(fn, sh('jsFunctionName'), literal('square')),
+        q(fn, sh('jsLibrary'), ex('squareLibrary')),
+        q(ex('squareLibrary'), sh('jsLibraryURL'), literal(SQUARE_LIBRARY, `${XSD}anyURI`)),
+        ...lines,
+      ]);
+    expect(extra([q(fn, sh('parameter'), literal('not a node'))])).toBe(
+      `a parameter of the JavaScript function ${SQUARE} is not a node`,
+    );
+    expect(extra([q(fn, sh('parameter'), blankFrom('noPath'))])).toBe(
+      `a parameter of the JavaScript function ${SQUARE} has no single IRI sh:path`,
+    );
+    expect(
+      extra([
+        q(fn, sh('parameter'), blankFrom('reserved')),
+        q(blankFrom('reserved'), sh('path'), ex('value')),
+      ]),
+    ).toBe(
+      `the parameter ${EX}value of the JavaScript function ${SQUARE} is not a valid variable name`,
+    );
+    const twiceOrdered = blankFrom('twiceOrdered');
+    expect(
+      extra([
+        q(fn, sh('parameter'), twiceOrdered),
+        q(twiceOrdered, sh('path'), ex('number')),
+        q(twiceOrdered, sh('order'), literal('1', `${XSD}integer`)),
+        q(twiceOrdered, sh('order'), literal('2', `${XSD}integer`)),
+      ]),
+    ).toBe(`a parameter of the JavaScript function ${SQUARE} has more than one sh:order`);
+    const malformed = shapeOf(jsFunctionShape({ functionName: null }));
+    expect(callJsFunction(malformed.jsFunctions ?? [], SQUARE, [], { data: [] })).toEqual({
+      ok: false,
+      detail: `the JavaScript function ${SQUARE} was not called: the JavaScript function ${SQUARE} has no sh:jsFunctionName`,
+    });
+  });
+
+  it('leaves a blank node sh:JSFunction out of the table and says so in ignored', () => {
+    const node = blankFrom('blankFunction');
+    const parameter = blankFrom('blankParameter');
+    const graph = shapeOf([
+      q(node, iri(`${RDF}type`), sh('JSFunction')),
+      q(node, sh('parameter'), parameter),
+      q(parameter, sh('path'), ex('number')),
+      q(node, sh('jsFunctionName'), literal('square')),
+      q(node, sh('jsLibrary'), ex('blankLibrary')),
+      q(ex('blankLibrary'), sh('jsLibraryURL'), literal(SQUARE_LIBRARY, `${XSD}anyURI`)),
+    ]);
+    expect(graph.jsFunctions).toBeUndefined();
+    expect(graph.shapes).toEqual([]);
+    expect(graph.ignored).toEqual(['sh:JSFunction (a blank node declares no function)']);
+  });
+
+  it('refuses a bare node and a number handed to a constraint call by name', () => {
+    const graph = shapeOf(jsShape());
+    for (const [value, sentence] of [
+      [{ kind: 'term', term: ex('alice') }, 'returned a node for a constraint call'],
+      [{ kind: 'number', value: 1 }, 'returned a number for a constraint call'],
+    ] as const) {
+      const port: JsPort = () => ({ ok: true, value });
+      const report = validateShapes([], graph, { jsPort: port });
+      expect(report.conforms).toBe(false);
+      expect(report.failures).toEqual([`sh:js on ${SHAPE} ${sentence}`]);
+    }
   });
 });

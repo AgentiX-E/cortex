@@ -140,6 +140,16 @@ const REPO = resolve(HERE, '..');
  * mapping, and the one shared §6.3 result-mapping function both the `sh:js` constraint and the
  * JavaScript validator now call. No JavaScript runtime enters the bundle, the `JsPort` contract is
  * unchanged, and a consumer that declares no `sh:JSValidator` pays 356 B and no behaviour change.
+ *
+ * ## The eighth move: SHACL-JS functions, round 258
+ *
+ * `./ontology` 105,377 -> 106,364 B gzip (+987, +0.94%). `sh:JSFunction` (SHACL-JS §8) is the
+ * fifth and last executable family on the same port: the bytes are the declaration reader (the
+ * `sh:parameter` list in the SHACL-AF §5.2 order, `sh:returnType`, the blank-node census), the
+ * shape-root exclusion for parameter nodes, and `callJsFunction` with the §8.2 result conversion
+ * over the `wellFormed` table the validator already carries. No JavaScript runtime and no SPARQL
+ * engine enter the bundle, a host registers the function through the call contract, and a consumer
+ * that declares no `sh:JSFunction` pays 987 B and no behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

@@ -65,6 +65,8 @@ import {
   XSD,
   codePointCompare,
   iri,
+  literal,
+  type Literal,
   type Quad,
   type Term,
   termKey,
@@ -398,6 +400,36 @@ type JsConstraint = {
   readonly problem?: string;
 };
 
+/** One `sh:parameter` declaration of a `sh:JSFunction`: the `$name` binding and its ordering. */
+export type JsFunctionParameter = {
+  /** The local name of the parameter's `sh:path`, the `$name` binding without the `$` sigil. */
+  readonly name: string;
+  /** The full `sh:path` IRI of the parameter declaration. */
+  readonly path: string;
+  readonly optional: boolean;
+};
+
+/**
+ * One JavaScript function (`sh:JSFunction`, SHACL-JS §8): an IRI that declares a function an
+ * engine can call by that IRI, for example from a SPARQL `FILTER`/`BIND` built on this package's
+ * function contract.
+ *
+ * `parameters` is in call order, which SHACL-AF §5.2 fixes: when any parameter states an
+ * `sh:order` they sort ascending by its numeric value (unspecified is 0), otherwise ascending by
+ * the local names of their `sh:path` values. `returnType` is the declared `sh:returnType` IRI,
+ * which §8.2 rule 3 uses when it casts a Number. `problem` is the named reason the function
+ * cannot be called: the declaration stays in the table so a caller reports it instead of treating
+ * a malformed function as an absent one.
+ */
+export type JsFunction = {
+  readonly id: string;
+  readonly functionName: string;
+  readonly libraries: readonly string[];
+  readonly parameters: readonly JsFunctionParameter[];
+  readonly returnType?: string;
+  readonly problem?: string;
+};
+
 /**
  * One SHACL rule (`sh:rule`): a SPARQL rule (`sh:SPARQLRule`), a triple rule (`sh:TripleRule`)
  * carrying the node expressions of `sh:subject`/`sh:predicate`/`sh:object`, or a JavaScript rule
@@ -521,6 +553,11 @@ export type ShapesGraph = {
   readonly rules?: readonly ShaclRule[];
   /** `sh:RuleSet` definitions of the shapes graph, in term-key order. */
   readonly ruleSets?: readonly RuleSet[];
+  /**
+   * The JavaScript functions (`sh:JSFunction`, SHACL-JS §8) the shapes graph declares, in IRI
+   * order. Absent when the shapes graph declares none.
+   */
+  readonly jsFunctions?: readonly JsFunction[];
 };
 
 export type ValidationResult = {
@@ -1035,6 +1072,14 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const functions = readNodeExprFunctions(index);
   const { parameterNodes: templateParameters, ruleClasses } = discoverRuleTemplates(index);
   const { types: targetTypes, parameterNodes: targetParameters } = discoverTargetTypes(index);
+  const {
+    functions: jsFunctions,
+    parameterNodes: jsFunctionParameters,
+    blankNodes: jsFunctionBlankNodes,
+  } = readJsFunctions(index);
+  if (jsFunctionBlankNodes > 0) {
+    ignored.add('sh:JSFunction (a blank node declares no function)');
+  }
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -1096,6 +1141,9 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   // Target type parameters carry `sh:path` like property shapes, and a `sh:target` value is a
   // target declaration rather than a shape; neither may enter the shape list through that scan.
   for (const key of targetParameters) roots.delete(key);
+  // A `sh:JSFunction` parameter declaration carries `sh:path` like a property shape and is not a
+  // shape; reading it as one would make a function's argument list a stray property shape.
+  for (const key of jsFunctionParameters) roots.delete(key);
   for (const quadruple of index.match({ p: iri(`${SHACL}target`) }))
     roots.delete(termKey(quadruple.o));
   for (const quadruple of index.match({ p: iri(`${SHACL}rule`) }))
@@ -1218,6 +1266,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     ...(ruleSets.length === 0
       ? {}
       : { ruleSets: ruleSets.sort((a, b) => codePointCompare(a.id, b.id)) }),
+    ...(jsFunctions.length === 0 ? {} : { jsFunctions }),
   };
 }
 
@@ -2028,6 +2077,137 @@ function discoverTargetTypes(index: QuadIndex): {
     }
   }
   return { types, parameterNodes };
+}
+
+/**
+ * Discover the JavaScript function declarations of a shapes graph (`sh:JSFunction`, SHACL-JS §8).
+ *
+ * §8.2: each SHACL instance of `sh:JSFunction` that is an IRI declares one function, identified by
+ * that IRI. A blank node instance declares no function and is counted so the reader can name it in
+ * `ignored`. Every `sh:parameter` declaration node is reported so the reader keeps it out of the
+ * shape list: it carries `sh:path` like a property shape, and reading it as one would turn a
+ * function's argument list into a stray property shape.
+ */
+function readJsFunctions(index: QuadIndex): {
+  readonly functions: readonly JsFunction[];
+  readonly parameterNodes: ReadonlySet<string>;
+  readonly blankNodes: number;
+} {
+  const parameterNodes = new Set<string>();
+  const declarations = new Map<string, Term>();
+  const blankNodes = new Set<string>();
+  const classes = classClosure(index, `${SHACL}JSFunction`);
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri' || !classes.has(quadruple.o.value)) continue;
+    if (quadruple.s.kind !== 'iri') {
+      blankNodes.add(termKey(quadruple.s));
+      // A blank node declares no function (§8.2), but its `sh:parameter` values are still
+      // parameter declarations: they carry `sh:path` and must not be read as property shapes.
+      for (const parameter of index.objectsOf(quadruple.s, iri(`${SHACL}parameter`))) {
+        parameterNodes.add(termKey(parameter));
+      }
+      continue;
+    }
+    declarations.set(quadruple.s.value, quadruple.s);
+  }
+  const functions: JsFunction[] = [];
+  for (const [id, node] of [...declarations.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    functions.push(readJsFunction(index, node, id, parameterNodes));
+  }
+  return { functions, parameterNodes, blankNodes: blankNodes.size };
+}
+
+/**
+ * Read one `sh:JSFunction` declaration: its parameter list in call order, its `sh:returnType` and
+ * the §5 executable half the other four JavaScript mechanisms share.
+ *
+ * SHACL-AF §5.2 orders the parameters — ascending `sh:order` with 0 for an unspecified value when
+ * any parameter states one, otherwise ascending by the local names of the `sh:path` values — and
+ * a tie on `sh:order` is broken by that same local name so the order is total. A malformed piece
+ * (a repeated name, a parameter without one IRI `sh:path`, a path that is no variable name, a
+ * non-numeric `sh:order`, a repeated or non-IRI `sh:returnType`, or a §5 executable problem) makes
+ * the first such reason the function's `problem`; the function stays in the table with it.
+ */
+function readJsFunction(
+  index: QuadIndex,
+  node: Term,
+  id: string,
+  parameterNodes: Set<string>,
+): JsFunction {
+  const label = `the JavaScript function ${id}`;
+  const executable = readJsExecutable(index, node, 'sh:JSFunction', label);
+  let problem = executable.problem;
+  const parameters: (JsFunctionParameter & { readonly order?: number })[] = [];
+  const names = new Set<string>();
+  for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
+    parameterNodes.add(termKey(parameter));
+    if (parameter.kind === 'literal' || parameter.kind === 'triple') {
+      problem ??= `a parameter of ${label} is not a node`;
+      continue;
+    }
+    const paths = index.objectsOf(parameter, iri(`${SHACL}path`));
+    const path = paths[0];
+    if (paths.length !== 1 || path === undefined || path.kind !== 'iri') {
+      problem ??= `a parameter of ${label} has no single IRI sh:path`;
+      continue;
+    }
+    const name = parameterName(path.value);
+    if (name === undefined) {
+      problem ??= `the parameter ${path.value} of ${label} is not a valid variable name`;
+      continue;
+    }
+    if (names.has(name)) {
+      problem ??= `two parameters of ${label} use the name ${name}`;
+      continue;
+    }
+    names.add(name);
+    const orders = index.objectsOf(parameter, iri(`${SHACL}order`));
+    let order: number | undefined;
+    if (orders.length > 1) {
+      problem ??= `a parameter of ${label} has more than one sh:order`;
+    } else if (orders.length === 1) {
+      const declared = orders[0] as Term;
+      const parsed = declared.kind === 'literal' ? Number(declared.value) : Number.NaN;
+      if (Number.isFinite(parsed)) order = parsed;
+      else problem ??= `sh:order of a parameter of ${label} is not a number`;
+    }
+    parameters.push({
+      name,
+      path: path.value,
+      optional: isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]),
+      ...(order === undefined ? {} : { order }),
+    });
+  }
+  const named = [...parameters].sort((left, right) => codePointCompare(left.name, right.name));
+  const ordered = parameters.some((parameter) => parameter.order !== undefined)
+    ? [...parameters].sort((left, right) => {
+        const difference = (left.order ?? 0) - (right.order ?? 0);
+        return difference !== 0 ? difference : codePointCompare(left.name, right.name);
+      })
+    : named;
+  const returnTypes = index.objectsOf(node, iri(`${SHACL}returnType`));
+  let returnType: string | undefined;
+  if (returnTypes.length > 1) {
+    problem ??= `${label} has more than one sh:returnType`;
+  } else if (returnTypes.length === 1) {
+    const declared = returnTypes[0] as Term;
+    if (declared.kind === 'iri') returnType = declared.value;
+    else problem ??= `the sh:returnType of ${label} is not an IRI`;
+  }
+  return {
+    id,
+    functionName: executable.functionName,
+    libraries: executable.libraries,
+    parameters: ordered.map((parameter) => ({
+      name: parameter.name,
+      path: parameter.path,
+      optional: parameter.optional,
+    })),
+    ...(returnType === undefined ? {} : { returnType }),
+    ...(problem === undefined ? {} : { problem }),
+  };
 }
 
 type CustomTargetRead =
@@ -3641,6 +3821,150 @@ function evaluateSparql(
 }
 
 /**
+ * What one `sh:JSFunction` call answered: a term, the §8.2 "return no result", or a named
+ * failure.
+ *
+ * "No result" is an outcome rather than an error because SHACL-JS §8.2 makes it one — both for a
+ * result value the conversion does not cast and for a call that omits a mandatory parameter
+ * (SHACL-AF §5.2). A caller binding a SPARQL engine turns it into that engine's error or unbound
+ * value; a caller asking directly sees that the function answered nothing.
+ */
+export type JsFunctionOutcome =
+  | { readonly ok: true; readonly kind: 'term'; readonly term: Term }
+  | { readonly ok: true; readonly kind: 'none' }
+  | { readonly ok: false; readonly detail: string };
+
+/** The inputs one `sh:JSFunction` call needs besides the function and its arguments. */
+export type JsFunctionCallOptions = {
+  /** The JavaScript evaluator the function runs through; absent, the call is a named failure. */
+  readonly jsPort?: JsPort;
+  /** The data graph the function reads through `$data` (SHACL-JS §8.2). */
+  readonly data: readonly Quad[];
+};
+
+/**
+ * The XSD lexical form of a JavaScript number, or `undefined` when no numeric datatype accepts it.
+ *
+ * SHACL-JS §8.2 rule 3 converts a Number only when it "can be converted to a well-formed literal
+ * with datatype T", so the datatype has to be one whose lexical space this layer knows how to
+ * judge: the integer family (bounds included), `xsd:decimal`, `xsd:float` and `xsd:double` —
+ * exactly the datatypes `sh:datatype` checks through `wellFormed`. A non-finite value takes XSD's
+ * own spelling (`INF`, `-INF`, `NaN`), which `wellFormed` accepts for `float`/`double` only and so
+ * falls through for the other datatypes. A non-numeric datatype is not a conversion: the number
+ * then falls to rule 4's `xsd:decimal`.
+ */
+function numberLiteral(value: number, datatype: string): Literal | undefined {
+  if (!datatype.startsWith(XSD)) return undefined;
+  if (!NUMERIC_DATATYPES.has(datatype.slice(XSD.length))) return undefined;
+  const lexical = Number.isNaN(value)
+    ? 'NaN'
+    : value === Number.POSITIVE_INFINITY
+      ? 'INF'
+      : value === Number.NEGATIVE_INFINITY
+        ? '-INF'
+        : String(value);
+  const candidate = literal(lexical, datatype);
+  return wellFormed(candidate) ? candidate : undefined;
+}
+
+/**
+ * Apply SHACL-JS §8.2's result conversion to one value a `sh:JSFunction` returned.
+ *
+ * The six rules in order: a String becomes an `xsd:string` literal; an Object representing an RDF
+ * node is returned as it is (`term`); a Number is cast to `returnType` when that datatype accepts
+ * its lexical form and otherwise to `xsd:decimal`; a Boolean becomes an `xsd:boolean` literal;
+ * anything else — including an object that is not an RDF node, an array or a triple list —
+ * returns no result. `undefined` is that "no result", which §8.2 makes an outcome rather than an
+ * error.
+ */
+function jsFunctionTerm(value: JsResult, returnType: string | undefined): Term | undefined {
+  if (value.kind === 'string') return literal(value.value);
+  if (value.kind === 'term') return value.term;
+  if (value.kind === 'boolean') return literal(value.value ? 'true' : 'false', `${XSD}boolean`);
+  if (value.kind === 'number') {
+    if (returnType !== undefined) {
+      const cast = numberLiteral(value.value, returnType);
+      if (cast !== undefined) return cast;
+    }
+    return numberLiteral(value.value, `${XSD}decimal`);
+  }
+  return undefined;
+}
+
+/**
+ * Call one JavaScript function a shapes graph declares (`sh:JSFunction`, SHACL-JS §8).
+ *
+ * `args` are positional, in the order `readShapesGraph` put the function's parameters (SHACL-AF
+ * §5.2: ascending `sh:order` when any parameter states one, otherwise the local names of the
+ * `sh:path` values). The function is called through `options.jsPort` with `purpose: 'function'`,
+ * `$data` bound to `options.data` and each declared parameter bound by its local name; `$shapes`
+ * stays unbound, as §8.2 says. An argument list shorter than the mandatory parameters answers
+ * `none` (SHACL-AF §5.2: "returns no result node"), and so does a value §8.2's conversion does
+ * not cast; an undeclared function, a declaration with a `problem`, a missing port, a refused call
+ * and more arguments than the declaration has are named failures.
+ *
+ * The layer keeps no SPARQL engine, so this is the contract a host for it binds:
+ * `readShapesGraph` gives the declarations, this answers `ex:square(4)` for the host's function
+ * registry, and the host's `JsPort` holds the runtime — the same three-way split
+ * {@link validateShapes} and {@link executeRules} use for constraints and rules.
+ */
+export function callJsFunction(
+  functions: readonly JsFunction[],
+  id: string,
+  args: readonly Term[],
+  options: JsFunctionCallOptions,
+): JsFunctionOutcome {
+  const declared = functions.find((candidate) => candidate.id === id);
+  if (declared === undefined) {
+    return {
+      ok: false,
+      detail: `the JavaScript function ${id} is not declared in the shapes graph`,
+    };
+  }
+  if (declared.problem !== undefined) {
+    return {
+      ok: false,
+      detail: `the JavaScript function ${id} was not called: ${declared.problem}`,
+    };
+  }
+  if (args.length > declared.parameters.length) {
+    return {
+      ok: false,
+      detail: `the JavaScript function ${id} was called with ${args.length} arguments but declares ${declared.parameters.length}`,
+    };
+  }
+  const mandatory = declared.parameters.filter((parameter) => !parameter.optional).length;
+  if (args.length < mandatory) return { ok: true, kind: 'none' };
+  const port = options.jsPort;
+  if (port === undefined) {
+    return {
+      ok: false,
+      detail: `the JavaScript function ${id} was not called: no JavaScript port is bound`,
+    };
+  }
+  const bindings: Record<string, Term> = {};
+  declared.parameters.forEach((parameter, index) => {
+    const argument = args[index];
+    if (argument !== undefined) bindings[parameter.name] = argument;
+  });
+  const outcome = port({
+    purpose: 'function',
+    functionName: declared.functionName,
+    libraries: declared.libraries,
+    bindings,
+    data: options.data,
+  });
+  if (!outcome.ok) {
+    return {
+      ok: false,
+      detail: `the JavaScript function ${id} was refused (${outcome.code}): ${outcome.detail}`,
+    };
+  }
+  const term = jsFunctionTerm(outcome.value, declared.returnType);
+  return term === undefined ? { ok: true, kind: 'none' } : { ok: true, kind: 'term', term };
+}
+
+/**
  * Flatten a SHACL-JS result tree into its leaves: an array contributes its members, recursively,
  * and every other kind is one result (or none, for `other`).
  */
@@ -3659,8 +3983,9 @@ function jsLeaves(result: JsResult): readonly JsResult[] {
  * uses and whether the call had a value node. An array contributes each member, recursively;
  * `false` and a string report on the call's value node; an object reports only the value it names,
  * and its path overrides the fallback only for a node shape and only when it is an IRI; `true` and
- * `other` report nothing. A node list or triple list returned to a constraint call is a named
- * failure rather than a silent conformance.
+ * `other` report nothing. A value that belongs to another purpose — a node list, a triple list, a
+ * bare node or a number returned to a constraint call — is a named failure rather than a silent
+ * conformance.
  */
 function mapJsResult(
   result: JsResult,
@@ -3684,6 +4009,14 @@ function mapJsResult(
     }
     if (leaf.kind === 'triples') {
       options.fail('returned a triple list for a constraint call');
+      continue;
+    }
+    if (leaf.kind === 'term') {
+      options.fail('returned a node for a constraint call');
+      continue;
+    }
+    if (leaf.kind === 'number') {
+      options.fail('returned a number for a constraint call');
       continue;
     }
     if (leaf.kind === 'boolean') {
