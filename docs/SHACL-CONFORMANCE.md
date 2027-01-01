@@ -64,6 +64,7 @@ network. With no arguments the tool verifies the committed files against the man
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
 | result annotations | `sh:resultAnnotation` with `sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue` on `sh:sparql` constraints and custom validators (§18) |
 | JavaScript constraints | `sh:js` with `sh:jsFunctionName` / `sh:jsLibrary` / `sh:jsLibraryURL` over the host-injected `JsPort`, result mapping per SHACL-JS §6.3 (§19) |
+| JavaScript constraint components | `sh:JSValidator` in a `sh:ConstraintComponent`'s `sh:validator` / `sh:nodeValidator` / `sh:propertyValidator` slot over the same `JsPort`: per value node with `this`/`value` and the component parameters, or once per focus node with `this`/`path` for a property shape's `sh:propertyValidator` (SHACL-JS §7.3, §22) |
 | JavaScript rules | `sh:JSRule` with `sh:jsFunctionName` / `sh:jsLibrary` over the same `JsPort`, per focus node with `$this`, returning `[subject, predicate, object]` triples or `{subject, predicate, object}` members per SHACL-JS §9 (§21) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
@@ -86,8 +87,9 @@ cannot claim a capability the code does not have.
   over the same port (§20); a target with neither `rdf:type`, or with a type that is neither
   SPARQL-based nor JavaScript-based, is still reported under the type it names rather than dropped,
   and a rule with no supported rule type keeps its named problem. Since round 256 a `sh:JSRule`
-  is read and run over the same port (§21); `sh:JSFunction` and `sh:JSValidator` (SHACL-JS §7–§8)
-  remain unimplemented and keep their named problems.
+  is read and run over the same port (§21), and since round 257 a `sh:JSValidator` in a
+  constraint component's validator slot is read and run over the same port (§22); `sh:JSFunction`
+  (SHACL-JS §8) remains unimplemented and keeps its named problem.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -823,8 +825,9 @@ as a constraint result or a boolean as a target.
   type message; an untyped target, or one whose type is neither SPARQL-based nor JavaScript-based,
   keeps the `ignored` census entry `sh:target (custom target type … is not SPARQL-based or
   JavaScript-based) on <shape>`. `sh:JSTarget` and `sh:JSTargetType` do not add an unread family
-  (`UNREAD_FAMILIES` stays empty); `sh:JSRule` was added in round 256 (§21); `sh:JSFunction` and
-  `sh:JSValidator` (SHACL-JS §7–§8) remain unimplemented and keep their named problems.
+  (`UNREAD_FAMILIES` stays empty); `sh:JSRule` was added in round 256 (§21) and `sh:JSValidator`
+  in round 257 (§22); `sh:JSFunction` (SHACL-JS §8) remains unimplemented and keeps its named
+  problem.
 - **Tests.** `ontology-js.test.ts` grows 12 → 21: a `sh:JSTarget` returning a node, the `purpose` and
   `data` the port receives, a `sh:JSTargetType` parameter binding, a `subClassOf` target type, a
   skipped required parameter, an absent optional parameter and a blank node parameter, a repeated
@@ -890,3 +893,66 @@ argument, and infers the triples the function returns.
   are unchanged (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49):
   no W3C suite carries a `sh:JSRule` case, so the evidence is the §9 text, the pySHACL 0.40.2
   source (`pyshacl/extras/js/rules.py`, `rules/__init__.py`) and the unit suite.
+
+## 22. SHACL-JS custom constraint components over the injected port (round 257)
+
+`sh:JSValidator` (SHACL-JS §7) turns a `sh:ConstraintComponent`'s validator slot into a JavaScript
+call over the same host `JsPort`. It is the fourth executable family the port serves, and the one
+that feeds the §6.3 result tree through the custom-component machinery rather than the `sh:js`
+constraint. Four of the five SHACL-JS mechanisms — §6 constraints, §7 components, §9 rules and §10
+targets — are now implemented; only §8 `sh:JSFunction` remains.
+
+- **Declaration.** A component's `sh:validator`, `sh:nodeValidator` and `sh:propertyValidator` node
+  is read by its declared class: a SPARQL validator keeps the existing `sh:ask` / `sh:select`
+  reading, and a node that is a SHACL instance of `sh:JSValidator` is read with the shared
+  JavaScript executable reader (exactly one non-empty `xsd:string` `sh:jsFunctionName`, at least
+  one `sh:jsLibrary`, the dependency-first URL closure, cycles refused) with the messages naming
+  `the JavaScript validator` / `sh:JSValidator`. A node typed with both a SPARQL validator class
+  and `sh:JSValidator` stays SPARQL, so an existing graph's reading is never re-routed. A node that
+  is neither keeps the existing `the validator is not a SPARQL ASK/SELECT validator` problem. One
+  component may declare a SPARQL validator in one slot and a JavaScript validator in another, as
+  §7.2 allows; each shape picks its slot by §6.2.3 as before, so the two engines serve different
+  shapes of the same component (pySHACL raises on a mix; that is an implementation limit, not a
+  spec rule). A `sh:JSValidator` node is never a shape and adds no `ignored` entry.
+- **Evaluation.** The chosen validator runs with `purpose: 'constraint'` and the component's
+  parameter bindings by local name. Two mappings, both from §7.3: for a property shape whose
+  chosen validator is the component's `sh:propertyValidator`, the call is made once per focus node
+  with `{ this, path, ...parameters }`, where `path` is the shape's `sh:path` term — the test for
+  that mode is the exact §7.3 condition, recorded on the constraint as `customPath` when the
+  property validator is selected; otherwise the call is made once per value node with
+  `{ this, value, ...parameters }`. A node shape's single value node is the focus node itself, as
+  everywhere in SHACL. Component parameters are the existing custom-component ones: a missing
+  required parameter leaves the component inapplicable, `sh:optional true` may be absent, and the
+  reserved names (`this`, `value`, `path`, `PATH`, `shapesGraph`, `currentShape`) are refused as
+  parameter names.
+- **Results.** The answer is mapped by the same §6.3 function the `sh:js` constraint uses: an array
+  contributes each member recursively, `false` and a string report on the call's value node, an
+  object reports the value it names and overrides the result path only on a node shape and only
+  with an IRI, `true` and `other` report nothing. Each result cites the component IRI as
+  `sh:sourceConstraintComponent` and the shape as `sh:sourceShape`. Under the §7.3 path mapping
+  there is no value node: results carry no `sh:value` unless the returned object names one, and
+  `sh:resultPath` is the shape's path (pySHACL substitutes the focus node for the value and adds
+  `path` to value-mode property-shape calls; the kernel follows the note's mapping literally).
+- **Messages.** A returned message (string result or object `message`) wins; otherwise the
+  validator's `sh:message` is a template whose `{$name}` / `{?name}` placeholders are filled from
+  the call's bindings — the §7.1 example `Value has more than {$maxLength} characters` — and a
+  missing or non-literal validator message falls back to the shape's `sh:message`.
+- **Failures.** A missing port is `sh:custom constraint <component> on <shape> was not evaluated:
+  no JavaScript port is bound`; a refusal is `… was refused (<code>): <detail>`; a node list or
+  triple list returned to a validator call is `… returned a node list|triple list for a constraint
+  call`; a malformed declaration keeps the existing `sh:custom constraint <component> on <shape>:
+  <problem>` form (`the JavaScript validator has no sh:jsFunctionName`, …). None of them can read
+  as conformance.
+- **Tests.** `ontology-js.test.ts` grows 31 → 40: its `scriptedPort` now matches a function's
+  parameters to bindings by `$name` as §5 requires (previously positional), and the new
+  `JavaScript constraint components (SHACL-JS §7)` group covers a node-shaped `sh:validator` with a
+  parameter and a `{$maxLength}` template, a property shape's value-mode calls, a
+  `sh:propertyValidator` path-mode call with the `sh:path` term bound and no value node, a
+  `sh:nodeValidator` returning an object and a string in an array, the shape-message fallback and
+  an object-message override, two malformed declarations, a missing port, a refusal, a node list
+  and a triple list result, and one component serving a JavaScript `sh:validator` and a SPARQL
+  `sh:propertyValidator` side by side. The five W3C suite readings are unchanged (core 98/98,
+  core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite carries a
+  `sh:JSValidator` case, so the evidence is the §7 text, the pySHACL 0.40.2 source
+  (`pyshacl/extras/js/constraint_component.py`, `constraints/constraint_component.py`) and the unit
+  suite.

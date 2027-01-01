@@ -297,6 +297,12 @@ type ConstraintCore =
       readonly componentIri: string;
       readonly customBindings: readonly CustomBinding[];
       readonly customValidator: CustomValidator;
+      /**
+       * The property shape's `sh:path` term when the component's `sh:propertyValidator` is the
+       * chosen validator: SHACL-JS §7.3's path mapping binds `path` to it and calls the function
+       * once per focus node instead of once per value node. Absent for the value-node mapping.
+       */
+      readonly customPath?: Term;
     }
   | { readonly component: 'sh:ExpressionConstraintComponent'; readonly expression: NodeExpr }
   | {
@@ -323,13 +329,30 @@ type ResultAnnotationValue = {
   readonly value: Term;
 };
 
-type CustomValidator = {
-  readonly form: 'ask' | 'select';
-  readonly query: string;
-  readonly message?: string;
-  readonly annotations?: readonly ResultAnnotation[];
-  readonly problem?: string;
-};
+/**
+ * One validator of a custom constraint component: a SPARQL query (`sh:SPARQLAskValidator` at
+ * `sh:validator`, `sh:SPARQLSelectValidator` at `sh:nodeValidator` / `sh:propertyValidator`) or a
+ * SHACL-JS `sh:JSValidator` (SHACL-JS §7).
+ *
+ * A `js` validator answers with the §6.3 result tree rather than a query answer, and carries the
+ * same executable fields a `sh:js` constraint does (function name, library closure). Its
+ * `sh:message` is a template: `{$name}` placeholders are filled from the call's bindings.
+ */
+type CustomValidator =
+  | {
+      readonly form: 'ask' | 'select';
+      readonly query: string;
+      readonly message?: string;
+      readonly annotations?: readonly ResultAnnotation[];
+      readonly problem?: string;
+    }
+  | {
+      readonly form: 'js';
+      readonly functionName: string;
+      readonly libraries: readonly string[];
+      readonly message?: string;
+      readonly problem?: string;
+    };
 
 type CustomParameterDecl = {
   readonly name: string;
@@ -832,12 +855,15 @@ function readResultAnnotations(index: QuadIndex, node: Term, label: string): Res
 }
 
 /**
- * Read one SHACL-SPARQL validator node (`sh:SPARQLAskValidator` or `sh:SPARQLSelectValidator`).
+ * Read one validator slot of a custom constraint component.
  *
- * A validator is a node with a `sh:ask` (ASK) or `sh:select` (SELECT) query, its `sh:prefixes`
- * resolved the same way as a `sh:sparql` constraint's. Every malformed form keeps the node as a
- * validator with a named `problem`, so a shape using it reports a failure rather than silently
- * losing the check.
+ * The node's declared class selects the engine: a SPARQL validator (`sh:SPARQLAskValidator` at
+ * `sh:validator`, `sh:SPARQLSelectValidator` at `sh:nodeValidator` / `sh:propertyValidator`) keeps
+ * its `sh:ask` / `sh:select` reading, a SHACL-JS `sh:JSValidator` (SHACL-JS §7.2) is read as a
+ * JavaScript executable, and a node that is neither keeps the named SPARQL problem. A node that
+ * declares both classes stays SPARQL, so an existing graph's reading is never re-routed. Every
+ * malformed form keeps the node as a validator with a named `problem`, so a shape using it reports
+ * a failure rather than silently losing the check.
  */
 function readCustomValidator(
   index: QuadIndex,
@@ -851,6 +877,7 @@ function readCustomValidator(
   const expectedClass =
     form === 'ask' ? `${SHACL}SPARQLAskValidator` : `${SHACL}SPARQLSelectValidator`;
   if (!isInstance(index, term, expectedClass)) {
+    if (isInstance(index, term, `${SHACL}JSValidator`)) return readJsValidator(index, term);
     return {
       ...blank,
       problem: `the validator is not a SPARQL ${form === 'ask' ? 'ASK' : 'SELECT'} validator`,
@@ -882,6 +909,31 @@ function readCustomValidator(
     ...(message === undefined ? {} : { message }),
     ...(read.annotations.length === 0 ? {} : { annotations: read.annotations }),
     ...(violation === undefined ? {} : { problem: violation }),
+  };
+}
+
+/**
+ * Read one `sh:JSValidator` (SHACL-JS §7.2): a JavaScript executable in a component's validator
+ * slot, read with the same grammar `sh:js`, `sh:JSTarget` and `sh:JSRule` use.
+ *
+ * The slot (`sh:validator`, `sh:nodeValidator`, `sh:propertyValidator`) is not recorded here: the
+ * §7.3 path mapping is chosen when the component is bound to a shape, which is the only place that
+ * knows whether the shape is a property shape and whether the property validator was selected, so
+ * the same validator node can serve a value-node slot and a path slot without being read twice
+ * with different meanings. `sh:message` is carried as the template its placeholders are filled
+ * from at each call.
+ */
+function readJsValidator(index: QuadIndex, term: Term): CustomValidator {
+  const executable = readJsExecutable(index, term, 'sh:JSValidator', 'the JavaScript validator');
+  const messageTerm = index.objectsOf(term, iri(`${SHACL}message`))[0];
+  const message =
+    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+  return {
+    form: 'js',
+    functionName: executable.functionName,
+    libraries: executable.libraries,
+    ...(message === undefined ? {} : { message }),
+    ...(executable.problem === undefined ? {} : { problem: executable.problem }),
   };
 }
 
@@ -2831,11 +2883,15 @@ function fill(
         : (component.propertyValidator ?? component.validator);
     if (chosen === undefined) continue;
     const problem = component.problem ?? chosen.problem;
+    // SHACL-JS §7.3: the path mapping applies only when a property shape runs the component's
+    // `sh:propertyValidator`; every other selection runs per value node with `this` and `value`.
+    const customPath = chosen === component.propertyValidator ? pathTerm : undefined;
     draft.constraints.push({
       component: 'sh:CustomConstraintComponent',
       componentIri: component.iri,
       customBindings: bindings.sort((left, right) => codePointCompare(left.name, right.name)),
       customValidator: problem === undefined ? chosen : { ...chosen, problem },
+      ...(customPath === undefined ? {} : { customPath }),
     });
   }
 
@@ -3596,6 +3652,61 @@ function jsLeaves(result: JsResult): readonly JsResult[] {
 }
 
 /**
+ * Map one JavaScript call's result tree into validation results (SHACL-JS §6.3).
+ *
+ * Shared by the `sh:js` constraint and a `sh:JSValidator` custom constraint: both read the same
+ * closed tree, and the callers differ only in the component a result cites, the sentence a failure
+ * uses and whether the call had a value node. An array contributes each member, recursively;
+ * `false` and a string report on the call's value node; an object reports only the value it names,
+ * and its path overrides the fallback only for a node shape and only when it is an IRI; `true` and
+ * `other` report nothing. A node list or triple list returned to a constraint call is a named
+ * failure rather than a silent conformance.
+ */
+function mapJsResult(
+  result: JsResult,
+  shape: Shape,
+  options: {
+    readonly value: Term | undefined;
+    readonly path: string | undefined;
+    readonly message: string | undefined;
+    readonly push: (
+      value: Term | undefined,
+      message: string | undefined,
+      path: string | undefined,
+    ) => void;
+    readonly fail: (sentence: string) => void;
+  },
+): void {
+  for (const leaf of jsLeaves(result)) {
+    if (leaf.kind === 'nodes') {
+      options.fail('returned a node list for a constraint call');
+      continue;
+    }
+    if (leaf.kind === 'triples') {
+      options.fail('returned a triple list for a constraint call');
+      continue;
+    }
+    if (leaf.kind === 'boolean') {
+      if (!leaf.value) options.push(options.value, options.message, options.path);
+      continue;
+    }
+    if (leaf.kind === 'string') {
+      options.push(options.value, leaf.value, options.path);
+      continue;
+    }
+    if (leaf.kind === 'object') {
+      // SHACL-JS §6.3: an object's path overrides the result path only for a node shape, and only
+      // when it is a named node; for a property shape the shape's own path stands.
+      const path =
+        shape.path === undefined && leaf.path !== undefined && leaf.path.kind === 'iri'
+          ? leaf.path.value
+          : options.path;
+      options.push(leaf.value, leaf.message ?? options.message, path);
+    }
+  }
+}
+
+/**
  * Evaluate one JavaScript-based constraint (`sh:js`, SHACL-JS §6) over the value nodes.
  *
  * The function is called once per (focus node, value node) pair with `{ this, value }` pre-bound,
@@ -3616,13 +3727,14 @@ function evaluateJs(
   resultPath: string | undefined,
 ): ValidationResult[] {
   const js = constraint.js;
+  const label = `sh:js on ${shape.id}`;
   if (js.problem !== undefined) {
-    addFailure(context, `sh:js on ${shape.id}: ${js.problem}`);
+    addFailure(context, `${label}: ${js.problem}`);
     return [];
   }
   const port = context.jsPort;
   if (port === undefined) {
-    addFailure(context, `sh:js on ${shape.id} was not evaluated: no JavaScript port is bound`);
+    addFailure(context, `${label} was not evaluated: no JavaScript port is bound`);
     return [];
   }
   const defaultMessage = js.message ?? constraint.message ?? shapeMessage;
@@ -3651,43 +3763,100 @@ function evaluateJs(
       data: context.index.quads,
     });
     if (!outcome.ok) {
-      addFailure(context, `sh:js on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`);
+      addFailure(context, `${label} was refused (${outcome.code}): ${outcome.detail}`);
       continue;
     }
-    for (const leaf of jsLeaves(outcome.value)) {
-      if (leaf.kind === 'nodes') {
-        addFailure(context, `sh:js on ${shape.id} returned a node list for a constraint call`);
-        continue;
-      }
-      if (leaf.kind === 'triples') {
-        addFailure(context, `sh:js on ${shape.id} returned a triple list for a constraint call`);
-        continue;
-      }
-      if (leaf.kind === 'boolean') {
-        if (!leaf.value) push(value, defaultMessage, resultPath);
-        continue;
-      }
-      if (leaf.kind === 'string') {
-        push(value, leaf.value, resultPath);
-        continue;
-      }
-      if (leaf.kind === 'object') {
-        // SHACL-JS §6.3: an object's path overrides the result path only for a node shape, and only
-        // when it is a named node; for a property shape the shape's own path stands.
-        const path =
-          shape.path === undefined && leaf.path !== undefined && leaf.path.kind === 'iri'
-            ? leaf.path.value
-            : resultPath;
-        const message = leaf.message ?? defaultMessage;
-        push(leaf.value, message, path);
-      }
-    }
+    mapJsResult(outcome.value, shape, {
+      value,
+      path: resultPath,
+      message: defaultMessage,
+      push,
+      fail: (sentence) => addFailure(context, `${label} ${sentence}`),
+    });
   }
   return results;
 }
 
 /**
- * Evaluate one custom constraint component (SHACL-SPARQL section 6).
+ * Evaluate one JavaScript custom constraint component (SHACL-JS §7.3).
+ *
+ * The function is called with the component's parameter bindings and `this`, plus `value` for
+ * every value node — or, when the chosen validator is the component's `sh:propertyValidator` on a
+ * property shape (the constraint carries the shape's `sh:path` term as `customPath`), `path` once
+ * per focus node and no value node at all. The answer is the §6.3 result tree the `sh:js`
+ * constraint reads, so the same mapping produces results under the component's own IRI; the
+ * validator's `sh:message` is the default message with its `{$name}` placeholders filled from the
+ * call's bindings before the shape's own `sh:message` is considered.
+ */
+function evaluateCustomJs(
+  context: Context,
+  shape: Shape,
+  focus: Term,
+  values: readonly Term[],
+  constraint: Extract<Constraint, { readonly component: 'sh:CustomConstraintComponent' }>,
+  validator: Extract<CustomValidator, { readonly form: 'js' }>,
+  severity: ShapeSeverity,
+  shapeMessage: string | undefined,
+  resultPath: string | undefined,
+): ValidationResult[] {
+  const label = `sh:custom constraint ${constraint.componentIri} on ${shape.id}`;
+  const port = context.jsPort;
+  if (port === undefined) {
+    addFailure(context, `${label} was not evaluated: no JavaScript port is bound`);
+    return [];
+  }
+  const shared: Record<string, Term> = { this: focus };
+  for (const binding of constraint.customBindings) shared[binding.name] = binding.value;
+  const results: ValidationResult[] = [];
+  const push = (
+    value: Term | undefined,
+    message: string | undefined,
+    path: string | undefined,
+  ): void => {
+    results.push({
+      focusNode: focus,
+      ...(path === undefined ? {} : { resultPath: path }),
+      sourceConstraintComponent: constraint.componentIri,
+      sourceShape: shape.id,
+      severity,
+      ...(value === undefined ? {} : { value }),
+      ...(message === undefined ? {} : { message }),
+    });
+  };
+  const calls: readonly { bindings: Record<string, Term>; value: Term | undefined }[] =
+    constraint.customPath === undefined
+      ? values.map((value) => ({ bindings: { ...shared, value }, value }))
+      : [{ bindings: { ...shared, path: constraint.customPath }, value: undefined }];
+  for (const call of calls) {
+    const outcome = port({
+      purpose: 'constraint',
+      functionName: validator.functionName,
+      libraries: validator.libraries,
+      bindings: call.bindings,
+      data: context.index.quads,
+    });
+    if (!outcome.ok) {
+      addFailure(context, `${label} was refused (${outcome.code}): ${outcome.detail}`);
+      continue;
+    }
+    const message =
+      validator.message === undefined
+        ? shapeMessage
+        : formatMessage(validator.message, call.bindings);
+    mapJsResult(outcome.value, shape, {
+      value: call.value,
+      path: resultPath,
+      message,
+      push,
+      fail: (sentence) => addFailure(context, `${label} ${sentence}`),
+    });
+  }
+  return results;
+}
+
+/**
+ * Evaluate one custom constraint component: a `sh:JSValidator` by SHACL-JS §7.3, otherwise a
+ * SHACL-SPARQL validator (section 6).
  *
  * ASK validators pre-bind `?value` for each value node and fail when the query returns false;
  * SELECT validators pre-bind `?this` (and every parameter) once and fail for each returned row.
@@ -3712,6 +3881,19 @@ function evaluateCustom(
       `sh:custom constraint ${constraint.componentIri} on ${shape.id}: ${validator.problem}`,
     );
     return [];
+  }
+  if (validator.form === 'js') {
+    return evaluateCustomJs(
+      context,
+      shape,
+      focus,
+      values,
+      constraint,
+      validator,
+      severity,
+      shapeMessage,
+      resultPath,
+    );
   }
   const port = context.queryPort;
   if (port === undefined) {

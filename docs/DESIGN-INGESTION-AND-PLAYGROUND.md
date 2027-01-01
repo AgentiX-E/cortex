@@ -5192,3 +5192,58 @@ orphan, and no paid run was dispatched; round cost ¥0.
   `js-port.ts` +23/−10; `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem
   Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+`
   0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 62. Status after round 257
+
+- **Port.** `JsRequest` and `JsResult` are unchanged: a `sh:JSValidator` call is a `constraint`
+  call, with the component parameters bound by local name beside `this` and `value`, or `this`
+  and `path` for §7.3's path mapping. No JavaScript runtime enters the core or the browser
+  bundle; the port contract's header now names §7 beside §6, §9 and §10.
+- **Reading.** A component's `sh:validator`, `sh:nodeValidator` or `sh:propertyValidator` node is
+  read by its declared class: SPARQL validators as before, a SHACL instance of `sh:JSValidator`
+  through the shared `readJsExecutable` (messages naming `the JavaScript validator`) into
+  `CustomValidator.form: 'js'` with `functionName`, `libraries` and an optional `sh:message`
+  template. A node typed with both classes stays SPARQL; one with neither keeps the existing
+  `the validator is not a SPARQL ASK/SELECT validator` problem. A validator node never becomes a
+  shape and adds no `ignored` entry.
+- **Evaluation.** `evaluateCustomJs` calls the port once per value node with `{ this, value,
+  ...parameters }`, or — when a property shape's chosen validator is the component's
+  `sh:propertyValidator` — once per focus node with `{ this, path, ...parameters }`, the §7.3
+  condition recorded on the constraint as `customPath` from the shape's `sh:path` term. Results
+  come from the single private `mapJsResult` the `sh:js` constraint now also calls, carry the
+  component IRI as `sh:sourceConstraintComponent`, and take the validator's `sh:message` template
+  (placeholders filled from the call's bindings) before the shape's own message. One component may
+  serve a SPARQL validator in one slot and a JavaScript validator in another, per §7.2.
+- **Failures.** No port, a refusal, and a node list or triple list returned to a validator call
+  are named failures `sh:custom constraint <component> on <shape> …`; a malformed declaration
+  keeps the existing `sh:custom constraint <component> on <shape>: <problem>` form. The kernel
+  never turns an unrun JavaScript validator into conformance.
+- **Portal.** A component whose chosen validator is a `sh:JSValidator` reports
+  `sh:custom constraint <component> on <shape> was not evaluated: no JavaScript port is bound`
+  when no `JsPort` is bound (the page stays script-free). `sh:JSFunction` (SHACL-JS §8) remains
+  unimplemented.
+- **Tests and gates.** Core **3,025 tests in 125 files** (3,016 → +9: `ontology-js.test.ts`
+  31 → 40, whose `scriptedPort` now binds by parameter name as §5 requires); playground
+  **1,112 in 86 files** unchanged; whole tree **13,278 in 721 files**. `shapes.ts` coverage
+  **98.96 / 96.79 / 98.28 / 99.85**, core aggregate 121 files **99.59 / 98.52 / 99.71 / 99.87**;
+  `coverage:gate` 536 files × 4 dimensions / 32 exempt / 0 ratcheted. Five SHACL suite readings hold
+  (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0);
+  export census unchanged at 3,930 / 2,358 / 1,572 in 36 groups; capability ledger unchanged at
+  184 reached / 150 named by none. `guard:entry` holds with the core `./ontology` budget re-derived
+  from the 1.08 rule (closure 63 files, 1,155,064 → 1,163,208 B; budget 1,128 → 1,226 KiB);
+  playground portable root 67 files / 934,476 B ≤ 941,056 B; `guard:bundle` every subpath `+0`
+  after the core `./ontology` baseline moved 105,021 → **105,377 B gzip (+356, +0.34%)** and the
+  header gained "The seventh move: SHACL-JS constraint components, round 257". The release
+  candidate was re-emitted and matches in one `--check` (8 packages, 31 gates, publishable):
+  `cortex-core` **399 files / 5,363,994 B / `36aee5ac56d4…`** (was 5,344,355 B),
+  `cortex-playground` **240 / 3,322,446 B / `e4a5f9a9b202…`** (was 3,322,259 B; its README is
+  packed), `cortex-io` **360 / 4,076,654 B / `1c4ecc039bdd…`** unchanged. `guard:install` 8
+  packages, 1,728 files, 6,990 KiB; `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0
+  open; `guard:browser` 24 checks; `manual:check` 12 pages / 114 examples / 97/97 options / 24
+  specifiers; `corpus:census` read 299.13 / assemble 1,995.62 / stored 2,115.96 ms / ratio 0.15x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. `pnpm check` exits
+  0 on the first pass (13m18s); tools pytest 4,948 passed / 54 skipped / 331 subtests (500.43s).
+  `shapes.ts` +225/−43, `js-port.ts` +20/−14, `ontology-js.test.ts` +292/−2; `cortex-io` untouched.
+  SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%,
+  `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed
+  spend ¥1,100.323819.

@@ -1,10 +1,12 @@
 /**
  * The JavaScript execution port: the contract between the pure validation layer and a JavaScript
- * runtime (SHACL-JS constraints, `sh:js`, JavaScript-based custom targets, `sh:JSTarget` /
- * `sh:JSTargetType`, and JavaScript rules, `sh:JSRule`).
+ * runtime (SHACL-JS constraints, `sh:js`, JavaScript-based custom constraint components,
+ * `sh:JSValidator`, JavaScript-based custom targets, `sh:JSTarget` / `sh:JSTargetType`, and
+ * JavaScript rules, `sh:JSRule`).
  *
  * `cortex-core` reads a shapes graph as values and never executes JavaScript. A caller that wants
- * `sh:js` constraints or JavaScript targets to run binds a {@link JsPort} implementation at its own
+ * `sh:js` constraints, `sh:JSValidator` validators or JavaScript targets to run binds a
+ * {@link JsPort} implementation at its own
  * edge — a browser page with a sandboxed evaluator, a Node process with `vm`, or a test harness —
  * and the core decides what the shapes graph says and what the returned value means to a report or
  * a focus set. That split is the same one {@link QueryPort} draws for SPARQL: the layer that owns
@@ -16,10 +18,11 @@
  * (the `sh:jsLibrary` closure, dependencies before their dependants, each URL once, cycles already
  * refused by the reader), the SHACL-JS parameter mapping without the `$` sigil, and the data graph
  * the specification's functions read through `$data`. The host maps those terms into its own
- * SHACL-JS term objects and calls the function; the specification's own signatures are
- * `function validate($this, $value)` for §6 and `function target($country)` for §10.2. `purpose`
- * says which of the two the call is: a `constraint` call answers with the §6.3 result tree, a
- * `target` call answers with the node array §10 defines.
+ * SHACL-JS term objects and calls the function; §5 matches each variable name in the mapping to
+ * the parameter `$name`, so a signature declares what it reads (`function validate($this,
+ * $value)`, `function hasMaxLength($value, $maxLength)`, `function target($country)`). `purpose`
+ * says which mechanism makes the call: a `constraint` call answers with the §6.3 result tree, a
+ * `target` call with the node array §10 defines, a `rule` call with the §9.2 triple list.
  *
  * ## What comes back
  *
@@ -45,9 +48,10 @@ type JsRefusalCode = 'library' | 'function' | 'exception' | 'unsupported';
 /** One call request: the function, its libraries, its bindings and the data graph `$data`. */
 export type JsRequest = {
   /**
-   * Which SHACL-JS mechanism makes the call: `constraint` for a `sh:js` constraint (answer with
-   * the §6.3 result tree), `target` for a `sh:JSTarget` or `sh:JSTargetType` (answer with `nodes`),
-   * `rule` for a `sh:JSRule` (answer with `triples`).
+   * Which SHACL-JS mechanism makes the call: `constraint` for a `sh:js` constraint or a
+   * `sh:JSValidator` custom component's validator (answer with the §6.3 result tree), `target`
+   * for a `sh:JSTarget` or `sh:JSTargetType` (answer with `nodes`), `rule` for a `sh:JSRule`
+   * (answer with `triples`).
    */
   readonly purpose: 'constraint' | 'target' | 'rule';
   /** The value of `sh:jsFunctionName`, without a `$` sigil. */
@@ -60,10 +64,12 @@ export type JsRequest = {
   readonly libraries: readonly string[];
   /**
    * The SHACL-JS parameter mapping, keyed without the `$` sigil: `this` is the focus node and
-   * `value` the current value node for a constraint, the target type's parameter values by local
-   * name for a target (`{}` for a plain `sh:JSTarget`), `this` the focus node for a rule (`{}` for
-   * a global rule, which has no focus node). A host passes each term as its SHACL-JS term object
-   * (`$this`, `$value`, `$country`).
+   * `value` the current value node for a constraint (`sh:js`, or a `sh:JSValidator` call), the
+   * target type's parameter values by local name for a target (`{}` for a plain `sh:JSTarget`),
+   * `this` the focus node for a rule (`{}` for a global rule, which has no focus node). A
+   * `sh:JSValidator` call adds the component's parameter values by local name, and the §7.3 path
+   * mapping replaces `value` with `path`, the shape's `sh:path` term. A host passes each term as
+   * its SHACL-JS term object (`$this`, `$value`, `$maxLength`, `$country`).
    */
   readonly bindings: Readonly<Record<string, Term>>;
   /** The data graph a function reads through `$data`, as the note's §6.1 example does. */

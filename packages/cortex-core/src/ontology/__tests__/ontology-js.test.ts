@@ -8,7 +8,7 @@ import {
   readShapesGraph,
   validateShapes,
 } from '../index.js';
-import type { JsPort, JsRequest, JsResult, Quad, ShapesGraph, Term } from '../index.js';
+import type { JsPort, JsRequest, JsResult, Quad, QueryPort, ShapesGraph, Term } from '../index.js';
 
 const EX = 'https://example.test/';
 const SH = 'http://www.w3.org/ns/shacl#';
@@ -94,7 +94,17 @@ function scriptedPort(sources: Readonly<Record<string, string>>): {
       if (fn === undefined) {
         return { ok: false, code: 'function', detail: `no function ${name} was defined` };
       }
-      const args = Object.values(request.bindings).map((term) => facadeOf(term));
+      // SHACL-JS §5: a JavaScript parameter matches a variable name when its name is `$` plus that
+      // variable name; a parameter the mapping does not bind is passed as `undefined`.
+      const signature = /\(([^)]*)\)/.exec(fn.toString());
+      const parameters = (signature?.[1] ?? '')
+        .split(',')
+        .map((parameter) => parameter.trim())
+        .filter((parameter) => parameter.length > 0);
+      const args = parameters.map((parameter) => {
+        const term = request.bindings[parameter.replace(/^\$/, '')];
+        return term === undefined ? undefined : facadeOf(term);
+      });
       const raw = fn(...args);
       if (request.purpose === 'target' && Array.isArray(raw)) {
         const nodes: Term[] = [];
@@ -877,5 +887,285 @@ describe('JavaScript rules (SHACL-JS §9)', () => {
     expect(report.failures).toEqual([
       `sh:js on ${SHAPE} returned a triple list for a constraint call`,
     ]);
+  });
+});
+
+/**
+ * A component `ex:Comp` with one mandatory parameter `ex:maxLength` and a `sh:JSValidator` in the
+ * chosen slot. `propertyShape` turns `ex:S` into a property shape on `ex:label`; the validator
+ * names the function `hasMaxLength` and carries one library.
+ */
+function jsComponentShape(
+  options: {
+    readonly slot?: 'validator' | 'nodeValidator' | 'propertyValidator';
+    readonly propertyShape?: boolean;
+    readonly validatorMessage?: string;
+    readonly shapeMessage?: string;
+  } = {},
+): Quad[] {
+  const lines: Quad[] = [
+    q(
+      ex('S'),
+      iri(`${RDF}type`),
+      options.propertyShape === true ? sh('PropertyShape') : sh('NodeShape'),
+    ),
+    q(ex('S'), sh('targetNode'), ex('alice')),
+    q(ex('S'), ex('maxLength'), literal('5', `${XSD}integer`)),
+    q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+    q(ex('Comp'), sh('parameter'), ex('p1')),
+    q(ex('p1'), sh('path'), ex('maxLength')),
+    q(ex('Comp'), sh(options.slot ?? 'validator'), ex('v')),
+    q(ex('v'), iri(`${RDF}type`), sh('JSValidator')),
+    q(ex('v'), sh('jsFunctionName'), literal('hasMaxLength')),
+    q(ex('v'), sh('jsLibrary'), ex('validatorLibrary')),
+    q(ex('validatorLibrary'), sh('jsLibraryURL'), literal(LIBRARY_URL, `${XSD}anyURI`)),
+  ];
+  if (options.propertyShape === true) lines.push(q(ex('S'), sh('path'), ex('label')));
+  if (options.validatorMessage !== undefined) {
+    lines.push(q(ex('v'), sh('message'), literal(options.validatorMessage)));
+  }
+  if (options.shapeMessage !== undefined) {
+    lines.push(q(ex('S'), sh('message'), literal(options.shapeMessage)));
+  }
+  return lines;
+}
+
+describe('JavaScript constraint components (SHACL-JS §7)', () => {
+  const COMPONENT = `${EX}Comp`;
+
+  it('runs a sh:JSValidator over a node shape with the component parameter bound', () => {
+    const graph = shapeOf(
+      jsComponentShape({ validatorMessage: 'Value has more than {$maxLength} characters' }),
+    );
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes.map((shape) => shape.id)).toEqual([SHAPE]);
+    const { port, calls } = scriptedPort({
+      [LIBRARY_URL]:
+        'function hasMaxLength($value, $maxLength) { return $value.lex.length <= $maxLength.lex; }',
+    });
+    const report = validateShapes([], graph, { jsPort: port });
+    expect(report.conforms).toBe(false);
+    expect(report.failures).toBeUndefined();
+    expect(report.results).toEqual([
+      {
+        focusNode: ex('alice'),
+        sourceConstraintComponent: COMPONENT,
+        sourceShape: SHAPE,
+        severity: 'Violation',
+        value: ex('alice'),
+        message: 'Value has more than 5 characters',
+      },
+    ]);
+    expect(calls[0]).toEqual({
+      purpose: 'constraint',
+      functionName: 'hasMaxLength',
+      libraries: [LIBRARY_URL],
+      bindings: {
+        this: ex('alice'),
+        value: ex('alice'),
+        maxLength: literal('5', `${XSD}integer`),
+      },
+      data: [],
+    });
+  });
+
+  it('runs a sh:validator JavaScript validator over every value node of a property shape', () => {
+    const graph = shapeOf(jsComponentShape({ propertyShape: true }));
+    const { port, calls } = scriptedPort({
+      [LIBRARY_URL]:
+        'function hasMaxLength($value, $maxLength) { return $value.lex.length <= $maxLength.lex ? true : "too long: " + $value.lex; }',
+    });
+    const data: Quad[] = [
+      q(ex('alice'), ex('label'), literal('ok')),
+      q(ex('alice'), ex('label'), literal('too long a label')),
+    ];
+    const report = validateShapes(data, graph, { jsPort: port });
+    expect(report.failures).toBeUndefined();
+    expect(report.conforms).toBe(false);
+    expect(report.results).toEqual([
+      {
+        focusNode: ex('alice'),
+        resultPath: `${EX}label`,
+        sourceConstraintComponent: COMPONENT,
+        sourceShape: SHAPE,
+        severity: 'Violation',
+        value: literal('too long a label'),
+        message: 'too long: too long a label',
+      },
+    ]);
+    expect(calls.map((call) => call.bindings)).toEqual([
+      { this: ex('alice'), value: literal('ok'), maxLength: literal('5', `${XSD}integer`) },
+      {
+        this: ex('alice'),
+        value: literal('too long a label'),
+        maxLength: literal('5', `${XSD}integer`),
+      },
+    ]);
+  });
+
+  it('runs a sh:propertyValidator once per focus node with the path term bound', () => {
+    const graph = shapeOf(jsComponentShape({ slot: 'propertyValidator', propertyShape: true }));
+    const { port, calls } = scriptedPort({
+      [LIBRARY_URL]:
+        'function hasMaxLength($this, $path) { return $path.lex === "https://example.test/label" ? false : true; }',
+    });
+    const data: Quad[] = [
+      q(ex('alice'), ex('label'), literal('ok')),
+      q(ex('alice'), ex('label'), literal('a second value')),
+    ];
+    const report = validateShapes(data, graph, { jsPort: port });
+    expect(report.failures).toBeUndefined();
+    expect(report.conforms).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      purpose: 'constraint',
+      functionName: 'hasMaxLength',
+      libraries: [LIBRARY_URL],
+      bindings: {
+        this: ex('alice'),
+        maxLength: literal('5', `${XSD}integer`),
+        path: ex('label'),
+      },
+    });
+    expect(calls[0]?.data).toEqual(expect.arrayContaining(data));
+    expect(report.results).toEqual([
+      {
+        focusNode: ex('alice'),
+        resultPath: `${EX}label`,
+        sourceConstraintComponent: COMPONENT,
+        sourceShape: SHAPE,
+        severity: 'Violation',
+      },
+    ]);
+  });
+
+  it('reads objects and arrays from a sh:nodeValidator and lets an object path override a node shape', () => {
+    const graph = shapeOf(jsComponentShape({ slot: 'nodeValidator' }));
+    const { port } = scriptedPort({
+      [LIBRARY_URL]: `function hasMaxLength($this) {
+        return [
+          { message: "first", value: TermFactory.namedNode("${EX}other"), path: TermFactory.namedNode("${EX}p") },
+          "second",
+        ];
+      }`,
+    });
+    const report = validateShapes([], graph, { jsPort: port });
+    expect(report.failures).toBeUndefined();
+    expect(report.results).toEqual([
+      {
+        focusNode: ex('alice'),
+        sourceConstraintComponent: COMPONENT,
+        sourceShape: SHAPE,
+        severity: 'Violation',
+        value: ex('alice'),
+        message: 'second',
+      },
+      {
+        focusNode: ex('alice'),
+        resultPath: `${EX}p`,
+        sourceConstraintComponent: COMPONENT,
+        sourceShape: SHAPE,
+        severity: 'Violation',
+        value: ex('other'),
+        message: 'first',
+      },
+    ]);
+  });
+
+  it('falls back to the shape message and lets a returned message override the template', () => {
+    const fallback = shapeOf(jsComponentShape({ shapeMessage: 'shape says' }));
+    const { port: falsePort } = scriptedPort({
+      [LIBRARY_URL]: 'function hasMaxLength() { return false; }',
+    });
+    expect(validateShapes([], fallback, { jsPort: falsePort }).results[0]?.message).toBe(
+      'shape says',
+    );
+
+    const templated = shapeOf(
+      jsComponentShape({ validatorMessage: 'too long: {$value}', shapeMessage: 'shape says' }),
+    );
+    const { port: objectPort } = scriptedPort({
+      [LIBRARY_URL]: 'function hasMaxLength() { return { message: "object says" }; }',
+    });
+    const report = validateShapes([], templated, { jsPort: objectPort });
+    expect(report.results[0]?.message).toBe('object says');
+  });
+
+  it('names malformed JavaScript validator declarations', () => {
+    const { port } = scriptedPort({
+      [LIBRARY_URL]: 'function hasMaxLength() { return true; }',
+    });
+    const noName = shapeOf(
+      jsComponentShape().filter(
+        (quad) => !(quad.p.kind === 'iri' && quad.p.value === `${SH}jsFunctionName`),
+      ),
+    );
+    expect(validateShapes([], noName, { jsPort: port }).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE}: the JavaScript validator has no sh:jsFunctionName`,
+    ]);
+    const noLibrary = shapeOf(
+      jsComponentShape().filter(
+        (quad) => !(quad.p.kind === 'iri' && quad.p.value === `${SH}jsLibrary`),
+      ),
+    );
+    expect(validateShapes([], noLibrary, { jsPort: port }).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE}: the JavaScript validator has no sh:jsLibrary`,
+    ]);
+  });
+
+  it('names a missing port and a port refusal', () => {
+    const graph = shapeOf(jsComponentShape());
+    expect(validateShapes([], graph).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE} was not evaluated: no JavaScript port is bound`,
+    ]);
+    const { port } = scriptedPort({});
+    expect(validateShapes([], graph, { jsPort: port }).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE} was refused (library): no source for ${LIBRARY_URL}`,
+    ]);
+  });
+
+  it('refuses a node list or triple list returned to a JavaScript validator call', () => {
+    const graph = shapeOf(jsComponentShape());
+    const nodePort: JsPort = () => ({
+      ok: true,
+      value: { kind: 'nodes', nodes: [ex('alice')] },
+    });
+    expect(validateShapes([], graph, { jsPort: nodePort }).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE} returned a node list for a constraint call`,
+    ]);
+    const triplePort: JsPort = () => ({
+      ok: true,
+      value: { kind: 'triples', triples: [[ex('alice'), ex('area'), literal('56')]] },
+    });
+    expect(validateShapes([], graph, { jsPort: triplePort }).failures).toEqual([
+      `sh:custom constraint ${COMPONENT} on ${SHAPE} returned a triple list for a constraint call`,
+    ]);
+  });
+
+  it('serves SPARQL and JavaScript validators of one component side by side', () => {
+    const graph = shapeOf([
+      ...jsComponentShape({ validatorMessage: 'too long' }),
+      q(ex('P'), iri(`${RDF}type`), sh('PropertyShape')),
+      q(ex('P'), sh('targetNode'), ex('alice')),
+      q(ex('P'), sh('path'), ex('label')),
+      q(ex('P'), ex('maxLength'), literal('5', `${XSD}integer`)),
+      q(ex('Comp'), sh('propertyValidator'), ex('vSql')),
+      q(ex('vSql'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('vSql'), sh('select'), literal('SELECT $this WHERE { $this ?p ?o }')),
+    ]);
+    const { port: jsPort, calls } = scriptedPort({
+      [LIBRARY_URL]: 'function hasMaxLength() { return false; }',
+    });
+    const queries: string[] = [];
+    const queryPort: QueryPort = (request) => {
+      queries.push(request.query);
+      return { ok: true, kind: 'select', variables: [], rows: [] };
+    };
+    const report = validateShapes([], graph, { jsPort, queryPort });
+    expect(report.failures).toBeUndefined();
+    expect(report.conforms).toBe(false);
+    expect(calls.map((call) => call.functionName)).toEqual(['hasMaxLength']);
+    expect(queries).toEqual(['SELECT $this WHERE { $this ?p ?o }']);
+    expect(report.results.map((result) => result.sourceShape)).toEqual([SHAPE]);
   });
 });

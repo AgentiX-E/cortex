@@ -1116,7 +1116,9 @@ portal binds no `JsPort`, so such a shape reports the named failure `sh:js on <s
 evaluated: no JavaScript port is bound` — or a SHACL-JS custom target, `sh:target` with
 `sh:JSTarget` or a `sh:JSTargetType` instance, which reports `sh:target on <shape> was not
 evaluated: no JavaScript port is bound`, or a `sh:JSRule` rule, which reports `sh:rule on <shape>
-was not executed: no JavaScript port is bound` when `sh:entailment sh:Rules` runs it); the server passes
+was not executed: no JavaScript port is bound` when `sh:entailment sh:Rules` runs it, or a custom
+constraint component whose chosen validator is a `sh:JSValidator`, which reports `sh:custom
+constraint <component> on <shape> was not evaluated: no JavaScript port is bound`); the server passes
 `sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules`,
 `sh:entailment <http://www.w3.org/ns/entailment/RDFS>` and SHACL-AF SPARQL custom targets
 (`sh:target` with `sh:SPARQLTarget` or a parameterised `sh:SPARQLTargetType`) run end to end on the

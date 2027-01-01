@@ -156,8 +156,11 @@ const PLAN = {
       // = 1128.6 KiB, recorded as 1128 so the budget stays under its own arithmetic. What the budget
       // catches is an accidental dependency (an ONNX runtime or a native driver is two orders of
       // magnitude over it); a `node:` builtin reached from here fails the portable walk before size
-      // is consulted at all.
-      budget: 1128 * 1024,
+      // is consulted at all. Rounds 254-257 added the SHACL-JS executable families (`sh:js`,
+      // `sh:JSTarget`, `sh:JSRule` and `sh:JSValidator` in `shapes.ts`, with the port contract in
+      // `js-port.ts`): 63 files, 1,163,208 B (1136 KiB); 1136 x 1.08 = 1226.9 KiB, recorded as 1226
+      // so the budget stays under its own arithmetic.
+      budget: 1226 * 1024,
     },
   ],
   'packages/cortex-ai': [

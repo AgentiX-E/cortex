@@ -131,6 +131,15 @@ const REPO = resolve(HERE, '..');
  * fixpoint schedule. No JavaScript runtime enters the bundle -- the bytes are the reader branch and
  * the rule branch, and the closed port result gains the triple list. A consumer that never declares
  * `sh:JSRule` pays 241 B and no behaviour change.
+ *
+ * ## The seventh move: SHACL-JS constraint components, round 257
+ *
+ * `./ontology` 105,021 -> 105,377 B gzip (+356, +0.34%). `sh:JSValidator` (SHACL-JS §7) gives a
+ * custom constraint component's validator slot a JavaScript executable beside the SPARQL ones:
+ * the bytes are the validator reader branch, the constraint's `customPath` marker for §7.3's path
+ * mapping, and the one shared §6.3 result-mapping function both the `sh:js` constraint and the
+ * JavaScript validator now call. No JavaScript runtime enters the bundle, the `JsPort` contract is
+ * unchanged, and a consumer that declares no `sh:JSValidator` pays 356 B and no behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 
