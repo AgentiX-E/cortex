@@ -587,13 +587,28 @@ individual stated different from itself — is reported in `equalityClashes` rat
 (`eq-diff1`). `sameAs` or `differentFrom` entries that name no declared individual are named
 errors.
 
+Equality is also derived from three property rules: an object property with `functional: true`
+reads `prp-fp` (two values of one subject are the same individual), one with
+`inverseFunctional: true` reads `prp-ifp` (two subjects with one value are the same individual),
+and a class `hasKey` list of declared object property ids reads `prp-key` (two members of the
+class that share every key value are the same individual; a member without a value for a key
+property is skipped). Every derived equality merges the same `sameAs` groups and the groups, the
+fact store and the type closures are rebuilt until a round derives no new equality, so a merge
+that completes a chain, a key or another rule reaches its own conclusion. Each merged pair is
+reported in `inferredEqualities` as `{ rule, via, individuals }` — the rule, the property or
+class it fired on, and the pair sorted by code point — sorted by rule, source and pair; a derived
+equality that puts two stated-different individuals in one group is reported in `equalityClashes`.
+A non-boolean `functional` or `inverseFunctional` flag, either flag on a datatype property and a
+`hasKey` member that names no declared object property are named errors.
+
 `reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
-link, undeclared, equivalent-pair, contradiction and clash metrics, a `cyclic` or `closed` badge and
-a `contradicted` or `consistent` badge — an individual disjointness or an equality clash also marks
-the model contradicted) and `renderReasoningPage` prints the escaped classes, ancestors,
-equivalents, inherited properties, definitions, super-properties, contradiction lines, the
-individuals with their same-as and different-from links, asserted and inferred types and facts,
-the individual contradiction lines, the equality-clash lines and warnings, and draws the class
+link, undeclared, equivalent-pair, contradiction, clash and inferred-equality metrics, a `cyclic` or
+`closed` badge and a `contradicted` or `consistent` badge — an individual disjointness or an
+equality clash also marks the model contradicted) and `renderReasoningPage` prints the escaped
+classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
+lines, the individuals with their same-as and different-from links, asserted and inferred types and
+facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
+the class key and property characteristic markers and warnings, and draws the class
 hierarchy as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
 several direct parents is drawn once under the first and the extra links are counted, a class whose
@@ -626,7 +641,12 @@ assertions, assertions on dropped properties and class-to-class statements stay 
 and an `owl:AllDifferent` node whose `owl:members` or `owl:distinctMembers` list resolves to
 `rdf:nil` with at least two named individual members expands to pairwise `differentFrom` (the
 triples of a resolved list count as read; a class or literal end, a one-member list, a dangling
-list and a list on a node not typed `owl:AllDifferent` stay in `ignored`). An
+list and a list on a node not typed `owl:AllDifferent` stay in `ignored`). `rdf:type
+owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set the matching flag on a
+surviving object property and stay in `ignored` on a datatype property; an `owl:hasKey` list on a
+named class with surviving object property members becomes that class's `hasKey` (a class with
+more than one key axiom, an empty list or a member that is not a surviving object property stays
+in `ignored`). An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`

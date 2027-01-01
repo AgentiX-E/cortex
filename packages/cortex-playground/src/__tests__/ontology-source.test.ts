@@ -1001,3 +1001,111 @@ _:dang a owl:AllDifferent ; owl:members _:missing .
     ]);
   });
 });
+
+describe('readOntologySource property characteristics and class keys', () => {
+  it('reads functional and inverse functional properties and a class key, and reasons over them', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Person a owl:Class ; owl:hasKey ( ex:email ex:org ) .
+ex:email a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Mail .
+ex:org a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Org .
+ex:handle a owl:ObjectProperty , owl:InverseFunctionalProperty ; rdfs:domain ex:Person ; rdfs:range ex:Token .
+ex:owns a owl:ObjectProperty , owl:FunctionalProperty ; rdfs:domain ex:Person ; rdfs:range ex:Car .
+ex:age a owl:DatatypeProperty , owl:FunctionalProperty ; rdfs:domain ex:Person ; rdfs:range xsd:integer .
+ex:alice a ex:Person ; ex:email ex:m1 ; ex:org ex:o1 ; ex:handle ex:h1 .
+ex:bob a ex:Person ; ex:email ex:m1 ; ex:org ex:o1 ; ex:handle ex:h2 .
+`;
+    const reading = await readOntologySource('keys.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.ignored).toBe(1);
+    expect(reading.droppedProperties).toBe(0);
+    expect(reading.document.classes).toEqual([
+      {
+        id: 'http://example.org/Person',
+        hasKey: ['http://example.org/email', 'http://example.org/org'],
+      },
+    ]);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/age',
+        kind: 'datatype',
+        domain: 'http://example.org/Person',
+        range: 'http://www.w3.org/2001/XMLSchema#integer',
+      },
+      {
+        id: 'http://example.org/email',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Mail',
+      },
+      {
+        id: 'http://example.org/handle',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Token',
+        inverseFunctional: true,
+      },
+      {
+        id: 'http://example.org/org',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Org',
+      },
+      {
+        id: 'http://example.org/owns',
+        kind: 'object',
+        domain: 'http://example.org/Person',
+        range: 'http://example.org/Car',
+        functional: true,
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.inferredEqualities).toEqual([
+      {
+        rule: 'prp-key',
+        via: 'http://example.org/Person',
+        individuals: ['http://example.org/alice', 'http://example.org/bob'],
+      },
+    ]);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'http://example.org/alice')!;
+    expect(alice.sameAs).toEqual(['http://example.org/bob']);
+  });
+
+  it('leaves malformed characteristic and key axioms in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:A a owl:Class ; owl:hasKey ( ex:p ) ; owl:hasKey ( ex:q ) .
+ex:B a owl:Class ; owl:hasKey ( ex:d ) .
+ex:C a owl:Class ; owl:hasKey () .
+ex:D a owl:Class ; owl:hasKey _:missing .
+_:node owl:hasKey ( ex:p ) .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:q a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:d a owl:DatatypeProperty , owl:FunctionalProperty ; rdfs:domain ex:B ; rdfs:range xsd:string .
+ex:loose a owl:ObjectProperty , owl:FunctionalProperty ; rdfs:domain ex:A .
+`;
+    const reading = await readOntologySource('bad-keys.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.droppedProperties).toBe(1);
+    expect(reading.document.classes).toEqual([
+      { id: 'http://example.org/A' },
+      { id: 'http://example.org/B' },
+      { id: 'http://example.org/C' },
+      { id: 'http://example.org/D' },
+    ]);
+    expect(reading.document.properties.map((property) => property.id)).toEqual([
+      'http://example.org/d',
+      'http://example.org/p',
+      'http://example.org/q',
+    ]);
+    expect(reading.document.properties.every((property) => property.functional === undefined)).toBe(
+      true,
+    );
+  });
+});

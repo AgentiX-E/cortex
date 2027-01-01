@@ -27,6 +27,7 @@ import type {
   ReasoningFact,
   ReasoningIndividual,
   ReasoningIndividualContradiction,
+  ReasoningInferredEquality,
 } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
@@ -194,7 +195,9 @@ export const PORTAL_STYLE =
   '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
   '.pg-equality-clashes{list-style:none;padding:0}' +
   '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
-  '.pg-same-as,.pg-different-from{color:#57606a}' +
+  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional{color:#57606a}' +
+  '.pg-inferred-equalities{list-style:none;padding:0}' +
+  '.pg-inferred-equality{margin:.35rem 0}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
   '.pg-scheme,.pg-collection,.pg-concept,.pg-shape{margin:.25rem 0}' +
   '.pg-title,.pg-definition,.pg-scope-note,.pg-alt-label,.pg-hidden-label,.pg-notation,' +
@@ -758,6 +761,16 @@ function individualContradictionItem(entry: ReasoningIndividualContradiction): s
   return `<li class="pg-individual-contradiction">${subject} is both <code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code></li>`;
 }
 
+/** One derived equality line: the two individuals, the rule that merged them and its source. */
+function inferredEqualityItem(entry: ReasoningInferredEquality): string {
+  const [first, second] = entry.individuals;
+  return (
+    `<li class="pg-inferred-equality"><code>${escapeHtml(first)}</code> and ` +
+    `<code>${escapeHtml(second)}</code> are the same by <code>${escapeHtml(entry.rule)}</code> ` +
+    `on <code>${escapeHtml(entry.via)}</code></li>`
+  );
+}
+
 function contradictionItem(entry: ReasoningContradiction): string {
   const subject = `<code>${escapeHtml(entry.class)}</code>`;
   const [first, second] = entry.disjoint;
@@ -805,6 +818,12 @@ export function renderReasoningPage(
       : `<ul class="pg-equality-clashes">${reasoning.equalityClashes
           .map(equalityClashItem)
           .join('')}</ul>`;
+  const inferredEqualities =
+    reasoning.inferredEqualities.length === 0
+      ? ''
+      : `<ul class="pg-inferred-equalities">${reasoning.inferredEqualities
+          .map(inferredEqualityItem)
+          .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
       ? ''
@@ -831,7 +850,12 @@ export function renderReasoningPage(
         (entry.definitions ?? []).length === 0
           ? ''
           : ` <span class="pg-definition">${(entry.definitions ?? []).map((text) => escapeHtml(text)).join(', ')}</span>`;
-      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${equivalents}${inherited}${definitions}</li>`;
+      const hasKeyIds = entry.hasKey ?? [];
+      const hasKey =
+        hasKeyIds.length === 0
+          ? ''
+          : ` <span class="pg-has-key">key ${hasKeyIds.map((id) => escapeHtml(id)).join(', ')}</span>`;
+      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${equivalents}${inherited}${definitions}${hasKey}</li>`;
     })
     .join('');
   const classes =
@@ -855,17 +879,23 @@ export function renderReasoningPage(
               property.chain === undefined
                 ? ''
                 : ` <span class="pg-chain">∘ ${property.chain.map((id) => escapeHtml(id)).join(' ')}</span>`;
+            const functional =
+              property.functional === true ? ' <span class="pg-functional">functional</span>' : '';
+            const inverseFunctional =
+              property.inverseFunctional === true
+                ? ' <span class="pg-inverse-functional">inverse functional</span>'
+                : '';
             return (
               `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
               `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
               `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
-              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}</li>`
+              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}${functional}${inverseFunctional}</li>`
             );
           })
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${cyclic}${undeclared}${classes}${individuals}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

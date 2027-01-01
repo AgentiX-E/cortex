@@ -75,6 +75,15 @@
  * more than two members. The triples that made up a resolved equality list count as read rather
  * than ignored.
  *
+ * ## Property characteristics and class keys
+ *
+ * `rdf:type owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set the matching
+ * flag on a surviving object property; on a datatype property they are left in `ignored`, because
+ * the document reads no literal values. `owl:hasKey` on a named class with a list of surviving
+ * object properties is read as the class's key; a class with more than one key axiom, an empty
+ * list or a list naming a non-object property is left in `ignored`, and a resolved key list's
+ * triples count as read rather than ignored.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -117,6 +126,9 @@ const OWL_SAME_AS = `${OWL_NAMESPACE}sameAs`;
 const OWL_DIFFERENT_FROM = `${OWL_NAMESPACE}differentFrom`;
 const OWL_ALL_DIFFERENT = `${OWL_NAMESPACE}AllDifferent`;
 const OWL_DISTINCT_MEMBERS = `${OWL_NAMESPACE}distinctMembers`;
+const OWL_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}FunctionalProperty`;
+const OWL_INVERSE_FUNCTIONAL_PROPERTY = `${OWL_NAMESPACE}InverseFunctionalProperty`;
+const OWL_HAS_KEY = `${OWL_NAMESPACE}hasKey`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -132,6 +144,7 @@ type ImportedClass = {
   readonly subClassOf?: readonly string[];
   readonly equivalentClass?: readonly string[];
   readonly disjointWith?: readonly string[];
+  readonly hasKey?: readonly string[];
 };
 
 /** One property in the imported document, with the single domain and range the reasoner reads. */
@@ -142,6 +155,8 @@ type ImportedProperty = {
   readonly range: string;
   readonly subPropertyOf?: readonly string[];
   readonly chain?: readonly string[];
+  readonly functional?: boolean;
+  readonly inverseFunctional?: boolean;
 };
 
 /** One class expression in the imported document, with its structural id and operands. */
@@ -626,10 +641,78 @@ export async function readOntologySource(
     consumed.add(candidate.index);
     for (const node of candidate.nodes) chainListNodes.add(node);
   }
+  // Property characteristics: `owl:FunctionalProperty` and `owl:InverseFunctionalProperty` are
+  // read on a surviving object property; on a datatype property they stay in `ignored`.
+  const characteristics: {
+    readonly index: number;
+    readonly property: string;
+    readonly characteristic: 'functional' | 'inverseFunctional';
+  }[] = [];
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
+    if (!isNamed(triple.subject)) continue;
+    if (triple.object === OWL_FUNCTIONAL_PROPERTY) {
+      characteristics.push({ index, property: triple.subject, characteristic: 'functional' });
+    } else if (triple.object === OWL_INVERSE_FUNCTIONAL_PROPERTY) {
+      characteristics.push({
+        index,
+        property: triple.subject,
+        characteristic: 'inverseFunctional',
+      });
+    }
+  }
+  const functionalProperties = new Set<string>();
+  const inverseFunctionalProperties = new Set<string>();
+  for (const entry of characteristics) {
+    if (propertyKinds.get(entry.property) !== 'object') continue;
+    if (!survivingProperties.has(entry.property)) continue;
+    if (entry.characteristic === 'functional') functionalProperties.add(entry.property);
+    else inverseFunctionalProperties.add(entry.property);
+    consumed.add(entry.index);
+  }
+  // Class keys: `c owl:hasKey ( p1 ... pn )` on a named class with surviving object property
+  // members; a class with more than one key axiom or an unusable list leaves the triples ignored.
+  type KeyCandidate = {
+    readonly index: number;
+    readonly members: readonly string[];
+    readonly nodes: readonly string[];
+  };
+  const keyCandidates = new Map<string, KeyCandidate[]>();
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_HAS_KEY) continue;
+    if (!isNamed(triple.subject) || !classIds.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null || list.members.length === 0) continue;
+    const valid = list.members.every(
+      (member) =>
+        isNamed(member) &&
+        propertyKinds.get(member) === 'object' &&
+        survivingProperties.has(member),
+    );
+    if (!valid) continue;
+    const candidate: KeyCandidate = {
+      index,
+      members: [...list.members].sort(codePointCompare),
+      nodes: list.nodes,
+    };
+    const existing = keyCandidates.get(triple.subject);
+    if (existing === undefined) keyCandidates.set(triple.subject, [candidate]);
+    else existing.push(candidate);
+  }
+  const keys = new Map<string, readonly string[]>();
+  const keyListNodes = new Set<string>();
+  for (const [classId, candidates] of keyCandidates) {
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0] as KeyCandidate;
+    keys.set(classId, candidate.members);
+    consumed.add(candidate.index);
+    for (const node of candidate.nodes) keyListNodes.add(node);
+  }
   const classes: ImportedClass[] = [...classIds].sort(codePointCompare).map((id) => {
     const stated = parents.get(id);
     const equivalent = equivalents.get(id);
     const disjoint = disjoints.get(id);
+    const key = keys.get(id);
     return {
       id,
       ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
@@ -637,6 +720,7 @@ export async function readOntologySource(
         ? {}
         : { equivalentClass: [...equivalent].sort(codePointCompare) }),
       ...(disjoint === undefined ? {} : { disjointWith: [...disjoint].sort(codePointCompare) }),
+      ...(key === undefined ? {} : { hasKey: key }),
     };
   });
   const expressionById = new Map<string, BuiltExpression>();
@@ -671,6 +755,8 @@ export async function readOntologySource(
       range: declaredRanges.values().next().value as string,
       ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
       ...(chain === undefined ? {} : { chain }),
+      ...(functionalProperties.has(id) ? { functional: true } : {}),
+      ...(inverseFunctionalProperties.has(id) ? { inverseFunctional: true } : {}),
     });
   }
   // Individuals: named resources that are not classes, properties or class expressions. An
@@ -818,6 +904,12 @@ export async function readOntologySource(
     if (consumedExpressionTriples.has(expressionTripleKey(triple))) continue;
     if (
       chainListNodes.has(triple.subject) &&
+      (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
+    ) {
+      continue;
+    }
+    if (
+      keyListNodes.has(triple.subject) &&
       (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
     ) {
       continue;

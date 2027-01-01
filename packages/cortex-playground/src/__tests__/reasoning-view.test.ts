@@ -34,6 +34,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equivalents', value: '0' } },
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
+        { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -62,6 +63,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equivalents', value: '0' } },
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
         { kind: 'metric', props: { label: 'clashes', value: '0' } },
+        { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -361,6 +363,7 @@ describe('renderReasoningPage individuals', () => {
     expect(reasoningComponent(reasoning).children).toEqual(
       expect.arrayContaining([
         { kind: 'metric', props: { label: 'clashes', value: '2' } },
+        { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
       ]),
     );
@@ -375,5 +378,45 @@ describe('renderReasoningPage individuals', () => {
       '<li class="pg-equality-clash"><code>e</code> and <code>f</code> are stated both the same and different</li>',
     );
     expect(html).not.toContain('<b>');
+  });
+  it('prints functional flags, a class key and derived equalities with escaped text', () => {
+    const reasoning = reasonOntology({
+      id: 'characteristics',
+      classes: [{ id: 'Person', hasKey: ['email'] }, { id: 'Mail' }],
+      properties: [
+        { id: 'email', kind: 'object', domain: 'Person', range: 'Mail', inverseFunctional: true },
+        { id: 'owns', kind: 'object', domain: 'Person', range: 'Mail', functional: true },
+      ],
+      individuals: [
+        {
+          id: 'a<x>',
+          types: ['Person'],
+          facts: [
+            { property: 'owns', object: 'm1' },
+            { property: 'owns', object: 'm2' },
+          ],
+        },
+        { id: 'm1' },
+        { id: 'm2' },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-fp', via: 'owns', individuals: ['m1', 'm2'] },
+    ]);
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'equalities', value: '1' } },
+        { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
+      ]),
+    );
+    expect(html).toContain('<span class="pg-has-key">key email</span>');
+    expect(html).toContain('<span class="pg-functional">functional</span>');
+    expect(html).toContain('<span class="pg-inverse-functional">inverse functional</span>');
+    expect(html).toContain(
+      '<li class="pg-inferred-equality"><code>m1</code> and <code>m2</code> are the same by <code>prp-fp</code> on <code>owns</code></li>',
+    );
+    expect(html).toContain('<code>a&lt;x&gt;</code>');
+    expect(html).not.toContain('<x>');
   });
 });

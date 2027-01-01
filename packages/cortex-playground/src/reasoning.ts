@@ -93,13 +93,31 @@
  * replacement of a predicate through a property equality, is not read: property equality is not a
  * field this document carries.
  *
+ * ## Functional properties, inverse functional properties and keys
+ *
+ * Three more property rules derive equality instead of being stated as `sameAs` (OWL 2 Profiles
+ * §4.3 Table 5). `functional: true` on an object property reads `prp-fp`: two values of one
+ * subject are the same individual. `inverseFunctional: true` reads `prp-ifp`: two subjects with
+ * one value are the same individual. A class `hasKey` list of object property ids reads
+ * `prp-key`: two members of the class that share every key value are the same individual; a
+ * member that states no value for a key property cannot match on that key and is skipped. Every
+ * derived equality merges the two `sameAs` groups exactly as a stated `sameAs` does, and the
+ * group table, the fact store and the type closures are rebuilt until a round derives no new
+ * equality — so a functional property whose merged value completes a chain, a key, or another
+ * functional property reaches its own conclusion. Each merged pair is reported in
+ * `inferredEqualities` with the rule and the property or class it came from, sorted by rule, via
+ * then pair; a derived equality that puts two stated-different individuals in one group lands in
+ * `equalityClashes` like a stated one (eq-diff1).
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
- * names no declared object property, an individual id that is also a class or property id, a type
- * that names an expression, a fact whose property is not a declared object property, a fact whose
- * object is not a declared individual and a `sameAs` or `differentFrom` entry that names no
- * declared individual are each a named error. A type or an object that names a class the document
+ * names no declared object property, a `functional` or `inverseFunctional` flag that is not a
+ * boolean, either flag on a datatype property, a `hasKey` member that names no declared object
+ * property, an individual id that is also a class or property id, a type that names an
+ * expression, a fact whose property is not a declared object property, a fact whose object is not
+ * a declared individual and a `sameAs` or `differentFrom` entry that names no declared individual
+ * are each a named error. A type or an object that names a class the document
  * does not declare stays legal: the model is open there, and the name is reported in `undeclared`
  * instead of being refused.
  *
@@ -147,6 +165,8 @@ export type ReasoningClass = {
   readonly equivalents: readonly string[];
   /** Rendered class expressions this class is equivalent to, sorted by code point. */
   readonly definitions?: readonly string[];
+  /** Object property ids whose values identify a member (`owl:hasKey`), sorted by code point. */
+  readonly hasKey?: readonly string[];
 };
 
 /** One property as the reasoning reading carries it, with its transitive super-properties. */
@@ -162,6 +182,13 @@ export type ReasoningProperty = {
    * document states one; the list keeps its stated composition order.
    */
   readonly chain?: readonly string[];
+  /** True when the property is functional (`owl:FunctionalProperty`, prp-fp); absent otherwise. */
+  readonly functional?: boolean;
+  /**
+   * True when the property is inverse functional (`owl:InverseFunctionalProperty`, prp-ifp);
+   * absent otherwise.
+   */
+  readonly inverseFunctional?: boolean;
 };
 
 /** One object property assertion between two named individuals. */
@@ -192,6 +219,16 @@ export type ReasoningIndividualContradiction = {
   readonly individual: string;
   /** The two disjoint classes, sorted by code point; both equal for a self-disjoint class. */
   readonly disjoint: readonly [string, string];
+};
+
+/** One equality the property rules derived: two individuals merged by prp-fp, prp-ifp or prp-key. */
+export type ReasoningInferredEquality = {
+  /** The OWL 2 RL rule that fired: functional property, inverse functional property or a key. */
+  readonly rule: 'prp-fp' | 'prp-ifp' | 'prp-key';
+  /** The two individuals the rule merged, sorted by code point. */
+  readonly individuals: readonly [string, string];
+  /** The property (prp-fp, prp-ifp) or class (prp-key) the rule fired on. */
+  readonly via: string;
 };
 
 /** One pair of individuals the document states both the same and different. */
@@ -230,6 +267,8 @@ export type OntologyReasoning = {
   readonly individualContradictions: readonly ReasoningIndividualContradiction[];
   /** Pairs stated both the same and different, sorted by first then second individual. */
   readonly equalityClashes: readonly ReasoningEqualityClash[];
+  /** Equalities derived by prp-fp, prp-ifp and prp-key, sorted by rule, via then pair. */
+  readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -254,6 +293,7 @@ type CheckedClass = {
   readonly parents: readonly string[];
   readonly equivalents: readonly string[];
   readonly disjoint: readonly string[];
+  readonly hasKey: readonly string[];
 };
 
 function checkClass(raw: unknown, expressionIds: ReadonlySet<string>): CheckedClass {
@@ -264,11 +304,13 @@ function checkClass(raw: unknown, expressionIds: ReadonlySet<string>): CheckedCl
   if (disjoint.some((id) => expressionIds.has(id))) {
     throw new Error('reasonOntology needs disjointWith to name classes, not class expressions');
   }
+  const hasKey = [...checkIdList(raw['hasKey'], 'hasKey', 'property')].sort(codePointCompare);
   return {
     id: raw['id'],
     parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
     equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
     disjoint,
+    hasKey,
   };
 }
 
@@ -279,7 +321,20 @@ type CheckedProperty = {
   readonly range: string;
   readonly parents: readonly string[];
   readonly chain: readonly string[];
+  readonly functional: boolean;
+  readonly inverseFunctional: boolean;
 };
+
+/** Read an optional boolean property characteristic, named on refusal. */
+function checkFlag(value: unknown, field: string, propertyId: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `reasonOntology needs the ${field} flag of property "${propertyId}" to be true or false`,
+    );
+  }
+  return value;
+}
 
 function checkProperty(raw: unknown): CheckedProperty {
   if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
@@ -301,6 +356,14 @@ function checkProperty(raw: unknown): CheckedProperty {
   if (chain.length > 0 && kind !== 'object') {
     throw new Error('reasonOntology needs a property chain to belong to an object property');
   }
+  const functional = checkFlag(raw['functional'], 'functional', raw['id']);
+  const inverseFunctional = checkFlag(raw['inverseFunctional'], 'inverseFunctional', raw['id']);
+  if (functional && kind !== 'object') {
+    throw new Error('reasonOntology needs a functional property to be an object property');
+  }
+  if (inverseFunctional && kind !== 'object') {
+    throw new Error('reasonOntology needs an inverse functional property to be an object property');
+  }
   return {
     id: raw['id'],
     kind,
@@ -308,6 +371,8 @@ function checkProperty(raw: unknown): CheckedProperty {
     range,
     parents: checkIdList(raw['subPropertyOf'], 'subPropertyOf', 'property'),
     chain,
+    functional,
+    inverseFunctional,
   };
 }
 
@@ -559,6 +624,15 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       if (checkedById.get(member)?.kind !== 'object') {
         throw new Error(
           `reasonOntology needs the property chain of "${property.id}" to name declared object properties, not "${member}"`,
+        );
+      }
+    }
+  }
+  for (const entry of checkedClasses) {
+    for (const member of entry.hasKey) {
+      if (checkedById.get(member)?.kind !== 'object') {
+        throw new Error(
+          `reasonOntology needs the hasKey of class "${entry.id}" to name declared object properties, not "${member}"`,
         );
       }
     }
@@ -817,6 +891,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         ...(property.chain.length === 0
           ? {}
           : { chain: Object.freeze([...property.chain]) as readonly string[] }),
+        ...(property.functional ? { functional: true } : {}),
+        ...(property.inverseFunctional ? { inverseFunctional: true } : {}),
       }),
     );
 
@@ -874,6 +950,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       inherited: Object.freeze(inherited),
       equivalents: Object.freeze(equivalents),
       ...(definitions.length === 0 ? {} : { definitions: Object.freeze(definitions) }),
+      ...(entry.hasKey.length === 0
+        ? {}
+        : { hasKey: Object.freeze([...entry.hasKey]) as readonly string[] }),
     });
   });
 
@@ -957,10 +1036,13 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
 
-  // Individuals: the `sameAs` groups (equivalence, eq-sym and eq-trans) share types and facts
-  // (eq-rep-s and eq-rep-o); object property facts are closed under super-properties (prp-spo1)
-  // and property chains (prp-spo2) over the group roots, then types are closed under the class
-  // subsumption already computed plus the domain and range of every fact (prp-dom, prp-rng).
+  // Individuals: `sameAs` merges individuals into groups that share types and facts (eq-sym,
+  // eq-trans, eq-rep-s, eq-rep-o). Functional properties (prp-fp), inverse functional properties
+  // (prp-ifp) and class keys (prp-key) derive further equalities, so the group table, the fact
+  // store and the type closures are rebuilt until a round derives no new equality. Inside a
+  // round, facts close under super-properties (prp-spo1) and property chains (prp-spo2), and
+  // types close under the subsumption closure plus the domain and range of every fact (prp-dom,
+  // prp-rng).
   const orderedIndividuals = [...checkedIndividuals].sort((left, right) =>
     codePointCompare(left.id, right.id),
   );
@@ -978,25 +1060,17 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
     return root;
   };
-  const mergeIndividuals = (left: string, right: string): void => {
+  const mergeIndividuals = (left: string, right: string): boolean => {
     const a = individualRoot(left);
     const b = individualRoot(right);
-    if (a === b) return;
+    if (a === b) return false;
     if (codePointCompare(a, b) <= 0) individualParent.set(b, a);
     else individualParent.set(a, b);
+    return true;
   };
   for (const individual of orderedIndividuals) {
     for (const other of individual.sameAs) mergeIndividuals(individual.id, other);
   }
-  /** Every declared individual of one group root, sorted by code point. */
-  const groupMembers = new Map<string, string[]>();
-  for (const individual of orderedIndividuals) {
-    const root = individualRoot(individual.id);
-    const list = groupMembers.get(root);
-    if (list === undefined) groupMembers.set(root, [individual.id]);
-    else list.push(individual.id);
-  }
-  const groupRoots = [...groupMembers.keys()].sort(codePointCompare);
 
   /** Stated `differentFrom` pairs, both directions deduplicated, sorted by first then second. */
   const statedDifferences: [string, string][] = [];
@@ -1016,6 +1090,218 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   statedDifferences.sort(
     (left, right) => codePointCompare(left[0], right[0]) || codePointCompare(left[1], right[1]),
   );
+
+  const assertedFacts = new Set<string>();
+  for (const individual of checkedIndividuals) {
+    for (const fact of individual.facts) {
+      assertedFacts.add(factKey(individual.id, fact.property, fact.object));
+    }
+  }
+  /** Every named class implied by one class term: its group members and every named ancestor. */
+  const impliedClasses = (term: string): Set<string> => {
+    const found = new Set<string>();
+    for (const reachable of sup.get(nodeOf(term)) as Set<string>) {
+      if (expressionIds.has(reachable)) continue;
+      for (const member of membersOfGroup(reachable)) found.add(member);
+    }
+    return found;
+  };
+
+  const inferredEqualities: ReasoningInferredEquality[] = [];
+  /** Merge two individuals one rule equates; record the pair only when a group actually changed. */
+  const recordMerge = (
+    rule: ReasoningInferredEquality['rule'],
+    via: string,
+    left: string,
+    right: string,
+  ): boolean => {
+    if (!mergeIndividuals(left, right)) return false;
+    const [first, second] = [left, right].sort(codePointCompare);
+    inferredEqualities.push(
+      Object.freeze({
+        rule,
+        via,
+        individuals: Object.freeze([first, second]) as readonly [string, string],
+      }),
+    );
+    return true;
+  };
+
+  let groupMembers = new Map<string, string[]>();
+  let groupRoots: string[] = [];
+  let factStore = new Map<string, Map<string, Set<string>>>();
+  let typeClosures = new Map<string, Set<string>>();
+  let growing = true;
+  while (growing) {
+    growing = false;
+    groupMembers = new Map<string, string[]>();
+    for (const individual of orderedIndividuals) {
+      const root = individualRoot(individual.id);
+      const list = groupMembers.get(root);
+      if (list === undefined) groupMembers.set(root, [individual.id]);
+      else list.push(individual.id);
+    }
+    groupRoots = [...groupMembers.keys()].sort(codePointCompare);
+    factStore = new Map<string, Map<string, Set<string>>>();
+    const addFact = (property: string, subject: string, object: string): boolean => {
+      let edges = factStore.get(property);
+      if (edges === undefined) {
+        edges = new Map();
+        factStore.set(property, edges);
+      }
+      let objects = edges.get(subject);
+      if (objects === undefined) {
+        objects = new Set();
+        edges.set(subject, objects);
+      }
+      if (objects.has(object)) return false;
+      objects.add(object);
+      return true;
+    };
+    for (const individual of checkedIndividuals) {
+      for (const fact of individual.facts) {
+        addFact(fact.property, individualRoot(individual.id), individualRoot(fact.object));
+      }
+    }
+    /** Every object root reachable from `from` by following `chain` left to right. */
+    const walkChain = (chain: readonly string[], from: string): Set<string> => {
+      let frontier = new Set<string>([from]);
+      for (const step of chain) {
+        const edges = factStore.get(step);
+        const next = new Set<string>();
+        for (const node of frontier) {
+          for (const target of edges?.get(node) ?? []) next.add(target);
+        }
+        frontier = next;
+      }
+      return frontier;
+    };
+    let closureGrowth = true;
+    while (closureGrowth) {
+      closureGrowth = false;
+      for (const property of properties) {
+        const edges = factStore.get(property.id);
+        if (edges === undefined) continue;
+        for (const superId of property.superProperties) {
+          for (const [subject, objects] of edges) {
+            for (const object of objects) {
+              if (addFact(superId, subject, object)) closureGrowth = true;
+            }
+          }
+        }
+      }
+      for (const property of properties) {
+        if (property.chain === undefined) continue;
+        for (const root of groupRoots) {
+          for (const target of walkChain(property.chain, root)) {
+            if (addFact(property.id, root, target)) closureGrowth = true;
+          }
+        }
+      }
+    }
+    typeClosures = new Map<string, Set<string>>();
+    for (const root of groupRoots) typeClosures.set(root, new Set());
+    for (const individual of orderedIndividuals) {
+      const holder = typeClosures.get(individualRoot(individual.id)) as Set<string>;
+      for (const type of individual.types) {
+        for (const implied of impliedClasses(type)) holder.add(implied);
+      }
+    }
+    for (const property of properties) {
+      if (property.kind !== 'object') continue;
+      const edges = factStore.get(property.id);
+      if (edges === undefined) continue;
+      const domainClasses = impliedClasses(property.domain);
+      const rangeClasses = impliedClasses(property.range);
+      for (const [subject, objects] of edges) {
+        const subjectTypes = typeClosures.get(subject) as Set<string>;
+        for (const classId of domainClasses) subjectTypes.add(classId);
+        for (const object of objects) {
+          const objectTypes = typeClosures.get(object) as Set<string>;
+          for (const classId of rangeClasses) objectTypes.add(classId);
+        }
+      }
+    }
+    // prp-fp: a functional property gives one value per subject, so two values of one subject
+    // are the same individual; the smallest root is kept and every other merges into it.
+    for (const property of properties) {
+      if (property.kind !== 'object' || property.functional !== true) continue;
+      const edges = factStore.get(property.id);
+      if (edges === undefined) continue;
+      for (const subject of [...edges.keys()].sort(codePointCompare)) {
+        const objects = [...(edges.get(subject) as Set<string>)].sort(codePointCompare);
+        const first = objects[0] as string;
+        for (const other of objects.slice(1)) {
+          if (recordMerge('prp-fp', property.id, first, other)) growing = true;
+        }
+      }
+    }
+    // prp-ifp: an inverse functional property gives one subject per value.
+    for (const property of properties) {
+      if (property.kind !== 'object' || property.inverseFunctional !== true) continue;
+      const edges = factStore.get(property.id);
+      if (edges === undefined) continue;
+      const subjectsByObject = new Map<string, Set<string>>();
+      for (const [subject, objects] of edges) {
+        for (const object of objects) {
+          let subjects = subjectsByObject.get(object);
+          if (subjects === undefined) {
+            subjects = new Set();
+            subjectsByObject.set(object, subjects);
+          }
+          subjects.add(subject);
+        }
+      }
+      for (const object of [...subjectsByObject.keys()].sort(codePointCompare)) {
+        const subjects = [...(subjectsByObject.get(object) as Set<string>)].sort(codePointCompare);
+        const first = subjects[0] as string;
+        for (const other of subjects.slice(1)) {
+          if (recordMerge('prp-ifp', property.id, first, other)) growing = true;
+        }
+      }
+    }
+    // prp-key: two members of one class that share every key value are the same individual; a
+    // member that has no value for a key property cannot match on it and is skipped.
+    for (const entry of sortedClasses) {
+      if (entry.hasKey.length === 0) continue;
+      const members = groupRoots.filter((root) =>
+        (typeClosures.get(root) as Set<string>).has(entry.id),
+      );
+      if (members.length < 2) continue;
+      const firstByTuple = new Map<string, string>();
+      for (const root of members) {
+        const values: string[][] = [];
+        let usable = true;
+        for (const keyProperty of entry.hasKey) {
+          const objects = factStore.get(keyProperty)?.get(root);
+          if (objects === undefined) {
+            usable = false;
+            break;
+          }
+          values.push([...objects].sort(codePointCompare));
+        }
+        if (!usable) continue;
+        let tuples: string[][] = [[]];
+        for (const options of values) {
+          const next: string[][] = [];
+          for (const prefix of tuples) {
+            for (const option of options) next.push([...prefix, option]);
+          }
+          tuples = next;
+        }
+        for (const tuple of tuples) {
+          const key = tuple.join('\u0000');
+          const first = firstByTuple.get(key);
+          if (first === undefined) {
+            firstByTuple.set(key, root);
+            continue;
+          }
+          if (recordMerge('prp-key', entry.id, first, root)) growing = true;
+        }
+      }
+    }
+  }
+
   const equalityClashes: ReasoningEqualityClash[] = [];
   /** Pairs of different group roots, sorted by first then second. */
   const groupDifferences: [string, string][] = [];
@@ -1036,99 +1322,6 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     if (groupDifferenceKeys.has(key)) continue;
     groupDifferenceKeys.add(key);
     groupDifferences.push([low, high]);
-  }
-
-  /** property id -> subject root -> object roots, the working store of the fact fixpoint. */
-  const factStore = new Map<string, Map<string, Set<string>>>();
-  const addFact = (property: string, subject: string, object: string): boolean => {
-    let edges = factStore.get(property);
-    if (edges === undefined) {
-      edges = new Map();
-      factStore.set(property, edges);
-    }
-    let objects = edges.get(subject);
-    if (objects === undefined) {
-      objects = new Set();
-      edges.set(subject, objects);
-    }
-    if (objects.has(object)) return false;
-    objects.add(object);
-    return true;
-  };
-  const assertedFacts = new Set<string>();
-  for (const individual of checkedIndividuals) {
-    for (const fact of individual.facts) {
-      addFact(fact.property, individualRoot(individual.id), individualRoot(fact.object));
-      assertedFacts.add(factKey(individual.id, fact.property, fact.object));
-    }
-  }
-  /** Every object root reachable from `from` by following `chain` left to right. */
-  const walkChain = (chain: readonly string[], from: string): Set<string> => {
-    let frontier = new Set<string>([from]);
-    for (const step of chain) {
-      const edges = factStore.get(step);
-      const next = new Set<string>();
-      for (const node of frontier) {
-        for (const target of edges?.get(node) ?? []) next.add(target);
-      }
-      frontier = next;
-    }
-    return frontier;
-  };
-  let growth = true;
-  while (growth) {
-    growth = false;
-    for (const property of properties) {
-      const edges = factStore.get(property.id);
-      if (edges === undefined) continue;
-      for (const superId of property.superProperties) {
-        for (const [subject, objects] of edges) {
-          for (const object of objects) {
-            if (addFact(superId, subject, object)) growth = true;
-          }
-        }
-      }
-    }
-    for (const property of properties) {
-      if (property.chain === undefined) continue;
-      for (const root of groupRoots) {
-        for (const target of walkChain(property.chain, root)) {
-          if (addFact(property.id, root, target)) growth = true;
-        }
-      }
-    }
-  }
-  /** Every named class implied by one class term: its group members and every named ancestor. */
-  const impliedClasses = (term: string): Set<string> => {
-    const found = new Set<string>();
-    for (const reachable of sup.get(nodeOf(term)) as Set<string>) {
-      if (expressionIds.has(reachable)) continue;
-      for (const member of membersOfGroup(reachable)) found.add(member);
-    }
-    return found;
-  };
-  const typeClosures = new Map<string, Set<string>>();
-  for (const root of groupRoots) typeClosures.set(root, new Set());
-  for (const individual of orderedIndividuals) {
-    const holder = typeClosures.get(individualRoot(individual.id)) as Set<string>;
-    for (const type of individual.types) {
-      for (const implied of impliedClasses(type)) holder.add(implied);
-    }
-  }
-  for (const property of properties) {
-    if (property.kind !== 'object') continue;
-    const edges = factStore.get(property.id);
-    if (edges === undefined) continue;
-    const domainClasses = impliedClasses(property.domain);
-    const rangeClasses = impliedClasses(property.range);
-    for (const [subject, objects] of edges) {
-      const subjectTypes = typeClosures.get(subject) as Set<string>;
-      for (const classId of domainClasses) subjectTypes.add(classId);
-      for (const object of objects) {
-        const objectTypes = typeClosures.get(object) as Set<string>;
-        for (const classId of rangeClasses) objectTypes.add(classId);
-      }
-    }
   }
   /** Every fact of one group root: each fact, with the members of its object's group. */
   const factsOf = (root: string): ReasoningFact[] => {
@@ -1182,6 +1375,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       ...(differentFrom.length === 0 ? {} : { differentFrom: Object.freeze(differentFrom) }),
     });
   });
+
   const individualContradictions: ReasoningIndividualContradiction[] = [];
   for (const individual of individuals) {
     const types = new Set(individual.types);
@@ -1210,6 +1404,15 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     individuals: Object.freeze(individuals),
     individualContradictions: Object.freeze(individualContradictions),
     equalityClashes: Object.freeze(equalityClashes),
+    inferredEqualities: Object.freeze(
+      [...inferredEqualities].sort(
+        (left, right) =>
+          codePointCompare(left.rule, right.rule) ||
+          codePointCompare(left.via, right.via) ||
+          codePointCompare(left.individuals[0], right.individuals[0]) ||
+          codePointCompare(left.individuals[1], right.individuals[1]),
+      ),
+    ),
   });
 }
 

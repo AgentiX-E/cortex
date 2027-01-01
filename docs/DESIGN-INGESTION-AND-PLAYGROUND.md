@@ -4525,3 +4525,70 @@ orphan, and no paid run was dispatched; round cost ¥0.
   passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
   92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
   confirmed spend ¥1,100.323819.
+
+
+## 51. Status after round 246
+
+- **Document shape.** An object property may now carry `functional: true` and/or
+  `inverseFunctional: true`; a class may carry `hasKey`, a list of declared object property ids
+  (sorted by code point). `ReasoningProperty` gains `functional?` / `inverseFunctional?` (present
+  only when true) and `ReasoningClass` gains `hasKey?` (present only when non-empty). The reading
+  gains `inferredEqualities`, always present and empty when no rule merged anything, as
+  `{ rule: 'prp-fp' | 'prp-ifp' | 'prp-key', via, individuals: [first, second] }` sorted by rule,
+  via and pair. A non-boolean flag, either flag on a datatype property and a `hasKey` member that
+  names no declared object property are each a named error.
+- **Rules.** Three OWL 2 RL Table 5 rules derive equality and feed the same `sameAs` groups:
+  `prp-fp` merges the values of one subject of a functional property, `prp-ifp` merges the
+  subjects of one value of an inverse functional property, and `prp-key` merges two members of a
+  class that share a value for every key property (a member with no value for a key property is
+  skipped; a member with several key values matches on each tuple). Each merge that changes a
+  group is recorded in `inferredEqualities`; the group table, the fact store (super-properties and
+  chains) and the type closures are rebuilt after any round that merged two groups, so a merge
+  that completes a chain, a key or another rule reaches its own conclusion.
+  `equalityClashes` / `groupDifferences` are computed after the loop over the final groups, so a
+  stated `differentFrom` whose two ends a derived equality merged lands in `equalityClashes`
+  (`eq-diff1`).
+- **Import.** `rdf:type owl:FunctionalProperty` and `rdf:type owl:InverseFunctionalProperty` set
+  the matching flag on a surviving object property; on a datatype property or a dropped property
+  the triple stays in `ignored`. `owl:hasKey` on a named class with a non-empty list of surviving
+  object properties becomes the class's `hasKey` (members sorted); a class with more than one key
+  axiom, an empty or dangling list, a list on a non-class node, or a member that is not a
+  surviving object property stays in `ignored`, while the triples of a resolved key list count as
+  read.
+- **View.** The reasoning panel gains an `equalities` metric (after `clashes`); each class prints
+  `pg-has-key` (`key p1, p2`), each property `pg-functional` / `pg-inverse-functional`, and a new
+  `pg-inferred-equalities` list prints one `pg-inferred-equality` line per derived pair
+  (`a and b are the same by prp-fp on p`). Everything is escaped and a reading without keys,
+  flags or derived equalities prints none of these nodes.
+- **Tests.** `reasoning.test.ts` 40→50 (functional merge, inverse functional merge, key with a
+  shared tuple and a skipped member, iteration until a derived merge lets a second rule fire plus
+  the clash it causes, a repeated pair from two subjects on both rules, a repeated key tuple, sort
+  order of derived equalities, false flags and empty keys), `ontology-source.test.ts` 22→24
+  (Turtle functional / inverse functional / hasKey import and reasoning readback with the
+  datatype functional triple in `ignored`; malformed key and flag triples in `ignored`),
+  `reasoning-view.test.ts` 16→17 (key, flags and derived equality lines with escaped ids),
+  `qa-reasoning-routes.test.ts` 20→21 (uploaded Turtle with a functional property and a key). The
+  package is 1,047 tests in 86 files (+14); `reasoning.ts`, `ontology-source.ts` and
+  `reasoning-view.ts` are 100/100/100/100 on the package run (`portal.ts` unchanged at its
+  existing 99.00 / 98.58 / 98.40 / 99.02).
+- **Gates.** Export census: `ReasoningInferredEquality` is declared in `src/reasoning.ts` and
+  consumed by `portal.ts`, so it has a non-test caller; totals 3,922 exports / 2,351 with a caller
+  / 1,571 orphans in 36 groups (`playground-surface` stays at 215), baseline rebuilt with a
+  round-246 sentence in the rationale. Release-candidate evidence re-emitted after prettier and
+  build and matching: 8 packages, 31 gates, publishable; `cortex-playground` 240 files /
+  3,094,020 B / `d939726b14245005…`; `cortex-io` and `cortex-core` unchanged. Full `pnpm check`
+  exit 0 in 13m02s after one repair: prettier had been run over the census baseline, which broke
+  the generator's own `indent=1` serialisation and the first run failed
+  `test_the_serialiser_reproduces_the_committed_ledger_byte_for_byte`; re-running
+  `rebuild-export-census-baseline.py` restored the byte-for-byte form (prettier's `format` gate
+  only covers `**/*.ts`). Readings from the green run: `coverage:gate` 536 files × 4 dimensions,
+  31 exempt, 0 ratcheted (playground 77 files stat 99.80 / branch 99.46 / func 99.60 / line
+  99.86); tools pytest 4,948 passed / 54 skipped / 331 subtests; `guard:entry` all entries hold
+  (the playground portable entry is 67 files / 858,339 B, inside the 848 KiB budget); `guard:bundle`
+  every package `+0`; `guard:install` 8 packages, 1,725 files, 6,922 KiB (playground 240 / 701
+  KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples / 97/97 contract options / 24
+  specifiers; `corpus:census` read 324.81 / assemble 1883.3 / stored 2131.1 ms / ratio 0.17x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
+  ¥1,100.323819.

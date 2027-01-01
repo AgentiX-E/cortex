@@ -689,4 +689,38 @@ _:d a owl:AllDifferent ; owl:members ( ex:bob ex:carol ) .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports a functional property and a class key and prints the derived equality', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class ; owl:hasKey ( ex:email ) .
+ex:email a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Mail .
+ex:owns a owl:ObjectProperty , owl:FunctionalProperty ; rdfs:domain ex:Person ; rdfs:range ex:Car .
+ex:alice a ex:Person ; ex:owns ex:c1 , ex:c2 ; ex:email ex:m1 .
+ex:bob a ex:Person ; ex:email ex:m1 .
+ex:c1 a ex:Car .
+ex:c2 a ex:Car .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'keys.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<span class="pg-has-key">key http://example.org/email</span>');
+    expect(html).toContain('<span class="pg-functional">functional</span>');
+    expect(html).toContain(
+      '<li class="pg-inferred-equality"><code>http://example.org/c1</code> and ' +
+        '<code>http://example.org/c2</code> are the same by <code>prp-fp</code> on ' +
+        '<code>http://example.org/owns</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-inferred-equality"><code>http://example.org/alice</code> and ' +
+        '<code>http://example.org/bob</code> are the same by <code>prp-key</code> on ' +
+        '<code>http://example.org/Person</code></li>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

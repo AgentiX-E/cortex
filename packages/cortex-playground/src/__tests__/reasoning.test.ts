@@ -184,6 +184,7 @@ describe('reasonOntology', () => {
       individuals: [],
       individualContradictions: [],
       equalityClashes: [],
+      inferredEqualities: [],
     });
   });
 
@@ -1284,5 +1285,381 @@ describe('reasonOntology individual equality', () => {
     expect(errorOf(withIndividuals([{ id: 'a', differentFrom: ['ghost'] }]))).toBe(
       'reasonOntology needs the differentFrom of individual "a" to name a declared individual, not "ghost"',
     );
+  });
+});
+
+describe('reasonOntology functional properties, inverse functional properties and keys', () => {
+  it('merges the two values of a functional property into one sameAs group', () => {
+    const reasoning = reasonOntology({
+      id: 'functional',
+      classes: [{ id: 'Person' }, { id: 'Car' }],
+      properties: [
+        { id: 'owns', kind: 'object', domain: 'Person', range: 'Car', functional: true },
+      ],
+      individuals: [
+        {
+          id: 'alice',
+          types: ['Person'],
+          facts: [
+            { property: 'owns', object: 'c1' },
+            { property: 'owns', object: 'c2' },
+          ],
+        },
+        { id: 'c1' },
+        { id: 'c2' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-fp', via: 'owns', individuals: ['c1', 'c2'] },
+    ]);
+    expect(reasoning.properties[0]).toEqual({
+      id: 'owns',
+      kind: 'object',
+      domain: 'Person',
+      range: 'Car',
+      superProperties: [],
+      functional: true,
+    });
+    const c1 = reasoning.individuals.find((entry) => entry.id === 'c1')!;
+    const c2 = reasoning.individuals.find((entry) => entry.id === 'c2')!;
+    expect(c1.sameAs).toEqual(['c2']);
+    expect(c2.sameAs).toEqual(['c1']);
+    expect(c1.types).toEqual(['Car']);
+    expect(c1.inferredTypes).toEqual(['Car']);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'alice')!;
+    expect(alice.facts).toEqual([
+      { property: 'owns', object: 'c1' },
+      { property: 'owns', object: 'c2' },
+    ]);
+    expect(alice.inferredFacts).toEqual([]);
+  });
+
+  it('merges the two subjects of an inverse functional property', () => {
+    const reasoning = reasonOntology({
+      id: 'inverse-functional',
+      classes: [{ id: 'Person' }, { id: 'Mail' }],
+      properties: [
+        { id: 'email', kind: 'object', domain: 'Person', range: 'Mail', inverseFunctional: true },
+      ],
+      individuals: [
+        { id: 'alice', facts: [{ property: 'email', object: 'm' }] },
+        { id: 'bob', facts: [{ property: 'email', object: 'm' }] },
+        { id: 'm' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-ifp', via: 'email', individuals: ['alice', 'bob'] },
+    ]);
+    expect(reasoning.properties[0]!.inverseFunctional).toBe(true);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'alice')!;
+    const bob = reasoning.individuals.find((entry) => entry.id === 'bob')!;
+    expect(alice.sameAs).toEqual(['bob']);
+    expect(bob.sameAs).toEqual(['alice']);
+    expect(bob.facts).toEqual([{ property: 'email', object: 'm' }]);
+    expect(bob.inferredFacts).toEqual([]);
+    expect(reasoning.individuals.find((entry) => entry.id === 'm')!.types).toEqual(['Mail']);
+  });
+
+  it('merges two members of a class that share every key value and skips members missing a key', () => {
+    const reasoning = reasonOntology({
+      id: 'key',
+      classes: [
+        { id: 'Person', hasKey: ['email', 'org'] },
+        { id: 'Solo', hasKey: ['ticket'] },
+      ],
+      properties: [
+        { id: 'email', kind: 'object', domain: 'Person', range: 'Mail' },
+        { id: 'org', kind: 'object', domain: 'Person', range: 'Org' },
+        { id: 'ticket', kind: 'object', domain: 'Solo', range: 'Ticket' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          types: ['Person'],
+          facts: [
+            { property: 'email', object: 'e1' },
+            { property: 'org', object: 'o1' },
+          ],
+        },
+        {
+          id: 'b',
+          types: ['Person'],
+          facts: [
+            { property: 'email', object: 'e1' },
+            { property: 'org', object: 'o1' },
+          ],
+        },
+        {
+          id: 'c',
+          types: ['Person'],
+          facts: [
+            { property: 'email', object: 'e1' },
+            { property: 'org', object: 'o2' },
+          ],
+        },
+        { id: 'd', types: ['Person'], facts: [{ property: 'email', object: 'e1' }] },
+        { id: 'e1' },
+        { id: 'o1' },
+        { id: 'o2' },
+        { id: 'solo', types: ['Solo'] },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-key', via: 'Person', individuals: ['a', 'b'] },
+    ]);
+    expect(reasoning.classes.find((entry) => entry.id === 'Person')!.hasKey).toEqual([
+      'email',
+      'org',
+    ]);
+    const a = reasoning.individuals.find((entry) => entry.id === 'a')!;
+    const c = reasoning.individuals.find((entry) => entry.id === 'c')!;
+    const d = reasoning.individuals.find((entry) => entry.id === 'd')!;
+    expect(a.sameAs).toEqual(['b']);
+    expect(c.sameAs).toBeUndefined();
+    expect(d.sameAs).toBeUndefined();
+  });
+
+  it('iterates until a derived merge lets another rule fire and reports the clash it causes', () => {
+    const reasoning = reasonOntology({
+      id: 'iterate',
+      classes: [{ id: 'Person' }, { id: 'Account' }],
+      properties: [
+        {
+          id: 'owns',
+          kind: 'object',
+          domain: 'Person',
+          range: 'Account',
+          functional: true,
+          inverseFunctional: true,
+        },
+      ],
+      individuals: [
+        {
+          id: 'alice',
+          types: ['Person'],
+          facts: [
+            { property: 'owns', object: 'a1' },
+            { property: 'owns', object: 'a2' },
+          ],
+        },
+        { id: 'bob', types: ['Person'], facts: [{ property: 'owns', object: 'a2' }] },
+        { id: 'a1', differentFrom: ['a2'] },
+        { id: 'a2' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-fp', via: 'owns', individuals: ['a1', 'a2'] },
+      { rule: 'prp-ifp', via: 'owns', individuals: ['alice', 'bob'] },
+    ]);
+    expect(reasoning.equalityClashes).toEqual([{ individuals: ['a1', 'a2'] }]);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'alice')!;
+    const bob = reasoning.individuals.find((entry) => entry.id === 'bob')!;
+    expect(alice.sameAs).toEqual(['bob']);
+    expect(bob.sameAs).toEqual(['alice']);
+    expect(bob.facts).toEqual([
+      { property: 'owns', object: 'a1' },
+      { property: 'owns', object: 'a2' },
+    ]);
+    expect(bob.inferredFacts).toEqual([{ property: 'owns', object: 'a1' }]);
+  });
+
+  it('accepts false flags, an empty key and single values without merging anything', () => {
+    const reasoning = reasonOntology({
+      id: 'no-merge',
+      classes: [{ id: 'A', hasKey: [] }],
+      properties: [
+        {
+          id: 'p',
+          kind: 'object',
+          domain: 'A',
+          range: 'A',
+          functional: false,
+          inverseFunctional: false,
+        },
+        { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+      ],
+      individuals: [{ id: 'a', facts: [{ property: 'p', object: 'b' }] }, { id: 'b' }],
+    });
+    expect(reasoning.inferredEqualities).toEqual([]);
+    expect(reasoning.properties[0]!.functional).toBeUndefined();
+    expect(reasoning.properties[0]!.inverseFunctional).toBeUndefined();
+    expect(reasoning.classes[0]!.hasKey).toBeUndefined();
+    expect(reasoning.individuals[0]!.sameAs).toBeUndefined();
+  });
+
+  it('refuses malformed flags, flags on datatype properties and bad key members by name', () => {
+    const withProperty = (property: Record<string, unknown>) => () =>
+      reasonOntology({
+        id: 'x',
+        classes: [{ id: 'A' }],
+        properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', ...property }],
+      });
+    expect(withProperty({ functional: 'yes' })).toThrow(
+      'reasonOntology needs the functional flag of property "p" to be true or false',
+    );
+    expect(withProperty({ inverseFunctional: 1 })).toThrow(
+      'reasonOntology needs the inverseFunctional flag of property "p" to be true or false',
+    );
+    expect(withProperty({ kind: 'datatype', functional: true })).toThrow(
+      'reasonOntology needs a functional property to be an object property',
+    );
+    expect(withProperty({ kind: 'datatype', inverseFunctional: true })).toThrow(
+      'reasonOntology needs an inverse functional property to be an object property',
+    );
+    const withKey = (classes: unknown, properties: unknown) => () =>
+      reasonOntology({ id: 'x', classes, properties });
+    expect(withKey([{ id: 'A', hasKey: ['ghost'] }], [])).toThrow(
+      'reasonOntology needs the hasKey of class "A" to name declared object properties, not "ghost"',
+    );
+    expect(
+      withKey(
+        [{ id: 'A', hasKey: ['p'] }],
+        [{ id: 'p', kind: 'datatype', domain: 'A', range: 'xsd:string' }],
+      ),
+    ).toThrow(
+      'reasonOntology needs the hasKey of class "A" to name declared object properties, not "p"',
+    );
+    expect(withKey([{ id: 'A', hasKey: 'p' }], [])).toThrow(
+      'reasonOntology needs hasKey to be an array of non-blank property ids',
+    );
+  });
+
+  it('records one pair when two subjects state the same functional values', () => {
+    const reasoning = reasonOntology({
+      id: 'shared-functional',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'B', functional: true }],
+      individuals: [
+        {
+          id: 's1',
+          facts: [
+            { property: 'p', object: 'a' },
+            { property: 'p', object: 'b' },
+          ],
+        },
+        {
+          id: 's2',
+          facts: [
+            { property: 'p', object: 'a' },
+            { property: 'p', object: 'b' },
+          ],
+        },
+        { id: 'a' },
+        { id: 'b' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-fp', via: 'p', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('records one pair when two subjects state the same inverse functional values', () => {
+    const reasoning = reasonOntology({
+      id: 'shared-inverse-functional',
+      classes: [{ id: 'Person' }, { id: 'Mail' }],
+      properties: [
+        { id: 'email', kind: 'object', domain: 'Person', range: 'Mail', inverseFunctional: true },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          facts: [
+            { property: 'email', object: 'm1' },
+            { property: 'email', object: 'm2' },
+          ],
+        },
+        {
+          id: 'b',
+          facts: [
+            { property: 'email', object: 'm1' },
+            { property: 'email', object: 'm2' },
+          ],
+        },
+        { id: 'm1' },
+        { id: 'm2' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-ifp', via: 'email', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('records one pair when two keyed members share more than one key tuple', () => {
+    const reasoning = reasonOntology({
+      id: 'shared-key-tuple',
+      classes: [{ id: 'Person', hasKey: ['email'] }],
+      properties: [{ id: 'email', kind: 'object', domain: 'Person', range: 'Mail' }],
+      individuals: [
+        {
+          id: 'a',
+          types: ['Person'],
+          facts: [
+            { property: 'email', object: 'm1' },
+            { property: 'email', object: 'm2' },
+          ],
+        },
+        {
+          id: 'b',
+          types: ['Person'],
+          facts: [
+            { property: 'email', object: 'm1' },
+            { property: 'email', object: 'm2' },
+          ],
+        },
+        { id: 'm1' },
+        { id: 'm2' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-key', via: 'Person', individuals: ['a', 'b'] },
+    ]);
+  });
+
+  it('sorts derived equalities by rule, source and both individuals', () => {
+    const reasoning = reasonOntology({
+      id: 'sorted-equalities',
+      classes: [{ id: 'A' }, { id: 'B' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'B', functional: true },
+        { id: 'q', kind: 'object', domain: 'A', range: 'B', functional: true },
+      ],
+      individuals: [
+        {
+          id: 's',
+          facts: [
+            { property: 'p', object: 'a' },
+            { property: 'p', object: 'b' },
+            { property: 'p', object: 'c' },
+          ],
+        },
+        {
+          id: 't',
+          facts: [
+            { property: 'p', object: 'd' },
+            { property: 'p', object: 'e' },
+          ],
+        },
+        {
+          id: 'u',
+          facts: [
+            { property: 'q', object: 'x' },
+            { property: 'q', object: 'y' },
+          ],
+        },
+        { id: 'a' },
+        { id: 'b' },
+        { id: 'c' },
+        { id: 'd' },
+        { id: 'e' },
+        { id: 'x' },
+        { id: 'y' },
+      ],
+    });
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'prp-fp', via: 'p', individuals: ['a', 'b'] },
+      { rule: 'prp-fp', via: 'p', individuals: ['a', 'c'] },
+      { rule: 'prp-fp', via: 'p', individuals: ['d', 'e'] },
+      { rule: 'prp-fp', via: 'q', individuals: ['x', 'y'] },
+    ]);
   });
 });
