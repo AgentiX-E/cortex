@@ -5444,8 +5444,9 @@ orphan, and no paid run was dispatched; round cost ¥0.
   `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0 open; `guard:browser` 24 checks;
   `manual:check` 12 pages / 114 examples / 97/97 options / 24 specifiers; `corpus:census` read
   290.42 / assemble 1,871.53 / stored 2,100.95 ms / ratio 0.16x; `docs:crosscheck` 84 of 85
-  with 1 skipped over 416 documents; `format` passes; `pnpm check` exits 0 on the first pass
-  (13m25s); pytest 4,948 passed / 54 skipped / 331 subtests (496.32s).
+  with 1 skipped over 416 documents; `format` passes after `prettier --write` on the two
+  changed files; `pnpm check` then exits 0 in 13m25s; pytest 4,948 passed / 54 skipped / 331
+  subtests (496.32s).
   `shapes.ts` +135/−25, `node-expr.ts` +76/−2, `ontology-function-expressions.test.ts` new (20
   cases, 756 lines); `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap
   95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656);
