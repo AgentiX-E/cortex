@@ -1544,3 +1544,223 @@ describe('custom SPARQL targets (SHACL-AF §3)', () => {
     }
   });
 });
+
+describe('annotation properties (SHACL-AF §4)', () => {
+  /** The constraint `ex:c1` carrying one annotation node `ex:ann` on `ex:time`. */
+  function annotation(extra: readonly Quad[]): Quad[] {
+    return [
+      q(ex('c1'), sh('resultAnnotation'), ex('ann')),
+      q(ex('ann'), sh('annotationProperty'), ex('time')),
+      ...extra,
+    ];
+  }
+
+  it('copies a bound variable, defaults an unbound one and sorts the result', () => {
+    const graph = shape(
+      nodeShapeWithSparql('SELECT ?this ?time WHERE { ?this ?p ?o }', [
+        ...annotation([
+          q(ex('ann'), sh('annotationVarName'), literal('time')),
+          q(ex('c1'), sh('resultAnnotation'), ex('ann2')),
+          q(ex('ann2'), sh('annotationProperty'), ex('audit')),
+          q(ex('ann2'), sh('annotationValue'), literal('other')),
+          q(ex('ann2'), sh('annotationValue'), literal('fallback')),
+        ]),
+      ]),
+    );
+    const { port } = recording(() =>
+      selectOf([{ this: ex('alice'), time: literal('2026-01-01') }]),
+    );
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(graph.ignored).toEqual([]);
+    expect(report.conforms).toBe(false);
+    expect(report.results[0]?.annotations).toEqual([
+      { property: `${EX}audit`, value: literal('fallback') },
+      { property: `${EX}audit`, value: literal('other') },
+      { property: `${EX}time`, value: literal('2026-01-01') },
+    ]);
+  });
+
+  it('defaults the variable to the annotation property local name after # or /', () => {
+    const graph = shape(
+      nodeShapeWithSparql('SELECT ?this WHERE { ?this ?p ?o }', [
+        q(ex('c1'), sh('resultAnnotation'), ex('ann')),
+        q(ex('ann'), sh('annotationProperty'), iri('http://example.test/ns#audio')),
+        q(ex('c1'), sh('resultAnnotation'), ex('ann2')),
+        q(ex('ann2'), sh('annotationProperty'), iri('http://example.test/ns/source')),
+      ]),
+    );
+    const { port } = recording(() =>
+      selectOf([{ this: ex('alice'), audio: literal('wav'), source: ex('mic') }]),
+    );
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(report.results[0]?.annotations).toEqual([
+      { property: 'http://example.test/ns#audio', value: literal('wav') },
+      { property: 'http://example.test/ns/source', value: ex('mic') },
+    ]);
+  });
+
+  it('omits the field when nothing is declared and deduplicates repeated declarations', () => {
+    const plain = shape(nodeShapeWithSparql('SELECT ?this WHERE {}'));
+    const report = validateShapes([], plain, {
+      queryPort: () => selectOf([{ this: ex('alice') }]),
+    });
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.annotations).toBeUndefined();
+
+    const twice = shape(
+      nodeShapeWithSparql('SELECT ?this ?time WHERE {}', [
+        ...annotation([q(ex('ann'), sh('annotationVarName'), literal('time'))]),
+        q(ex('c1'), sh('resultAnnotation'), ex('ann2')),
+        q(ex('ann2'), sh('annotationProperty'), ex('time')),
+        q(ex('ann2'), sh('annotationVarName'), literal('time')),
+      ]),
+    );
+    const deduped = validateShapes([], twice, {
+      queryPort: () => selectOf([{ this: ex('alice'), time: ex('t1') }]),
+    });
+    expect(deduped.results[0]?.annotations).toEqual([{ property: `${EX}time`, value: ex('t1') }]);
+  });
+
+  it('reports every malformed annotation as a named failure', () => {
+    const cases: {
+      readonly name: string;
+      readonly extra: readonly Quad[];
+      readonly fragment: string;
+    }[] = [
+      {
+        name: 'a literal annotation',
+        extra: [q(ex('c1'), sh('resultAnnotation'), literal('x'))],
+        fragment: 'a SPARQL-based constraint has a sh:resultAnnotation that is not a node',
+      },
+      {
+        name: 'a missing annotation property',
+        extra: [q(ex('c1'), sh('resultAnnotation'), ex('ann'))],
+        fragment: 'needs exactly one IRI sh:annotationProperty',
+      },
+      {
+        name: 'a literal annotation property',
+        extra: [
+          q(ex('c1'), sh('resultAnnotation'), ex('ann')),
+          q(ex('ann'), sh('annotationProperty'), literal('time')),
+        ],
+        fragment: 'needs exactly one IRI sh:annotationProperty',
+      },
+      {
+        name: 'two annotation properties',
+        extra: [...annotation([]), q(ex('ann'), sh('annotationProperty'), ex('other'))],
+        fragment: 'needs exactly one IRI sh:annotationProperty',
+      },
+      {
+        name: 'two variable names',
+        extra: [
+          ...annotation([]),
+          q(ex('ann'), sh('annotationVarName'), literal('time')),
+          q(ex('ann'), sh('annotationVarName'), literal('other')),
+        ],
+        fragment: 'has more than one sh:annotationVarName',
+      },
+      {
+        name: 'a non-string variable name',
+        extra: [
+          ...annotation([]),
+          q(ex('ann'), sh('annotationVarName'), literal('7', `${XSD}integer`)),
+        ],
+        fragment: 'is not an xsd:string literal',
+      },
+      {
+        name: 'an invalid variable name',
+        extra: [...annotation([]), q(ex('ann'), sh('annotationVarName'), literal('1bad'))],
+        fragment: 'is not a valid variable name',
+      },
+      {
+        name: 'a property with no local name',
+        extra: [
+          q(ex('c1'), sh('resultAnnotation'), ex('ann')),
+          q(ex('ann'), sh('annotationProperty'), iri('https://example.test/')),
+        ],
+        fragment: 'has no variable name',
+      },
+    ];
+    for (const one of cases) {
+      const graph = shape(nodeShapeWithSparql('SELECT ?this WHERE {}', one.extra));
+      const report = validateShapes([], graph, {
+        queryPort: () => selectOf([{ this: ex('alice') }]),
+      });
+      expect(report.conforms, one.name).toBe(false);
+      expect(report.results, one.name).toEqual([]);
+      expect(report.failures?.length, one.name).toBe(1);
+      expect(report.failures?.[0], one.name).toContain(one.fragment);
+    }
+  });
+
+  it('annotates custom component SELECT rows with the pre-bound parameters', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('nodeValidator'), ex('vSel')),
+      q(ex('vSel'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('vSel'), sh('select'), literal('SELECT $this ?value WHERE { $this ?p ?value }')),
+      q(ex('vSel'), sh('resultAnnotation'), ex('ann')),
+      q(ex('ann'), sh('annotationProperty'), ex('checked')),
+      q(ex('ann'), sh('annotationVarName'), literal('value')),
+      q(ex('vSel'), sh('resultAnnotation'), ex('ann2')),
+      q(ex('ann2'), sh('annotationProperty'), ex('tag')),
+    ]);
+    const { port } = recording(() => selectOf([{ this: ex('alice'), value: literal('bad') }]));
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(graph.ignored).toEqual([]);
+    expect(report.results[0]?.annotations).toEqual([
+      { property: `${EX}checked`, value: literal('bad') },
+      { property: `${EX}tag`, value: literal('x') },
+    ]);
+  });
+
+  it('annotates the single outcome of a custom ASK validator from its pre-bound variables', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('vAsk')),
+      q(ex('vAsk'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('vAsk'), sh('ask'), literal('ASK { FILTER (false) }')),
+      q(ex('vAsk'), sh('resultAnnotation'), ex('ann')),
+      q(ex('ann'), sh('annotationProperty'), ex('value')),
+      q(ex('vAsk'), sh('resultAnnotation'), ex('ann2')),
+      q(ex('ann2'), sh('annotationProperty'), ex('note')),
+      q(ex('ann2'), sh('annotationValue'), literal('asked')),
+    ]);
+    const report = validateShapes([], graph, {
+      queryPort: () => ({ ok: true, kind: 'ask', boolean: false }),
+    });
+    expect(report.results[0]?.annotations).toEqual([
+      { property: `${EX}note`, value: literal('asked') },
+      { property: `${EX}value`, value: ex('alice') },
+    ]);
+  });
+
+  it('reads annotations off a shape that is its own sh:sparql constraint without calling them unread', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), sh('sparql'), ex('S')),
+      q(ex('S'), sh('select'), literal('SELECT ?this WHERE { ?this ?p ?o }')),
+      q(ex('S'), sh('resultAnnotation'), ex('ann')),
+      q(ex('ann'), sh('annotationProperty'), ex('time')),
+      q(ex('ann'), sh('annotationValue'), literal('never')),
+    ]);
+    const report = validateShapes([], graph, {
+      queryPort: () => selectOf([{ this: ex('alice') }]),
+    });
+    expect(graph.ignored).toEqual([]);
+    expect(report.results[0]?.annotations).toEqual([
+      { property: `${EX}time`, value: literal('never') },
+    ]);
+  });
+});

@@ -1118,11 +1118,13 @@ regime, a refused, missing-port or malformed `sh:sparql` or `sh:target` query, a
 page and the JSON
 route, where every
 result carries the kernel's focus node, optional path and value, constraint component, severity,
-source shape and optional message printed by `termText` (IRI verbatim, `_:label` for a blank node,
-quoted literals with `@lang` or `^^datatype` and no suffix for `xsd:string`, triple terms in
-`<< s p o >>`), and `focusCensus` is sorted by shape id. `validationComponent` draws the closed
-summary (formats, shapes, results, focus nodes, unread predicates, the verdict badge and the unread
-predicate badge, a `failed checks` metric and badge, or the refusal badges) and
+source shape, optional message and the `sh:resultAnnotation` annotation rows (`sh:annotationProperty`
+/ `sh:annotationVarName` / `sh:annotationValue`, SHACL-AF §4) printed by `termText` (IRI verbatim,
+`_:label` for a blank node, quoted literals with `@lang` or `^^datatype` and no suffix for
+`xsd:string`, triple terms in `<< s p o >>`), and `focusCensus` is sorted by shape id.
+`validationComponent` draws the closed summary (formats, shapes, results, focus nodes, unread
+predicates, a `result annotations` count when any result carries one, the verdict badge and the
+unread predicate badge, a `failed checks` metric and badge, or the refusal badges) and
 `renderValidationPage` prints the drawing, the `Failed checks` list, every result item, the focus
 census and the unread `sh:` predicates this build did not interpret; a batch file with failed
 checks is badged `file N: M failed check(s)` with its failure rows. The portal

@@ -2,10 +2,11 @@
  * The SHACL report graph: the report the validator returns written back as RDF.
  *
  * The tests check the two properties a consumer depends on: every field of a report survives the
- * trip (conformance, results, focus nodes, paths, values, severities, source shapes, messages and
- * declared conformance disallows), and a composite path serialises to the form `readPath` reads
- * back to the same rendering. Every refusal path is named: a path string the renderer could not
- * have produced and a shape id that is not a term key are errors, not guesses.
+ * trip (conformance, results, focus nodes, paths, values, severities, source shapes, messages,
+ * annotation properties and declared conformance disallows), and a composite path serialises to
+ * the form `readPath` reads back to the same rendering. Every refusal path is named: a path string
+ * the renderer could not have produced and a shape id that is not a term key are errors, not
+ * guesses.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -20,6 +21,7 @@ import {
   renderPath,
   reportQuads,
   serializeNTriples,
+  termKey,
   validateShapes,
   type Quad,
   type Term,
@@ -196,5 +198,53 @@ describe('reportQuads', () => {
     expect(() =>
       reportQuads(reportOf([resultOf({ sourceShape: 'http://example.test/not-a-key' })])),
     ).toThrow('reportQuads needs a shape term key, got "http://example.test/not-a-key"');
+  });
+
+  it('writes annotation properties onto the result node they annotate', () => {
+    const quads = reportQuads(
+      reportOf([
+        resultOf({
+          annotations: [
+            { property: `${EX}time`, value: literal('2026-01-01') },
+            { property: `${EX}note`, value: iri(`${EX}n1`) },
+          ],
+        }),
+      ]),
+    );
+    const result = quads.find(
+      (quad) =>
+        quad.p.kind === 'iri' &&
+        quad.p.value === `${RDF}type` &&
+        quad.o.kind === 'iri' &&
+        quad.o.value === `${SH}ValidationResult`,
+    );
+    expect(result).toBeDefined();
+    if (result === undefined) return;
+    expect(objectsOf(quads, `${EX}time`)).toEqual([literal('2026-01-01')]);
+    expect(objectsOf(quads, `${EX}note`)).toEqual([iri(`${EX}n1`)]);
+    const carried = quads.filter(
+      (quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}time` && quad.s.kind === 'blank',
+    );
+    expect(carried.map((quad) => termKey(quad.s))).toEqual([termKey(result.s)]);
+  });
+
+  it('keeps two results apart when annotations are the only difference', () => {
+    const quads = reportQuads(
+      reportOf([
+        resultOf({ annotations: [{ property: `${EX}time`, value: literal('1') }] }),
+        resultOf({ annotations: [{ property: `${EX}time`, value: literal('2') }] }),
+      ]),
+    );
+    const annotated = quads.filter((quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}time`);
+    expect(annotated).toHaveLength(2);
+    expect(new Set(annotated.map((quad) => termKey(quad.s))).size).toBe(2);
+    expect(objectsOf(quads, `${EX}time`).map(termKey).sort()).toEqual(
+      [literal('1'), literal('2')].map(termKey).sort(),
+    );
+  });
+
+  it('writes no annotation triple when a result carries none', () => {
+    const quads = reportQuads(reportOf([resultOf()]));
+    expect(objectsOf(quads, `${EX}time`)).toEqual([]);
   });
 });

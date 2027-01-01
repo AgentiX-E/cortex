@@ -287,10 +287,28 @@ type ConstraintCore =
 
 type CustomBinding = { readonly name: string; readonly value: Term };
 
+/**
+ * One `sh:resultAnnotation`: a validation result copies the solution's binding for `variable` into
+ * the annotation `property`, or the declared `sh:annotationValue` defaults when that variable is
+ * unbound (SHACL-AF §4, restated as "Annotation Properties" in the SHACL 1.2 SPARQL draft).
+ */
+type ResultAnnotation = {
+  readonly property: string;
+  readonly variable: string;
+  readonly values: readonly Term[];
+};
+
+/** One annotation a validation result carries: the annotation property and the term it holds. */
+type ResultAnnotationValue = {
+  readonly property: string;
+  readonly value: Term;
+};
+
 type CustomValidator = {
   readonly form: 'ask' | 'select';
   readonly query: string;
   readonly message?: string;
+  readonly annotations?: readonly ResultAnnotation[];
   readonly problem?: string;
 };
 
@@ -312,11 +330,13 @@ type CustomComponent = {
 /**
  * One SPARQL-based constraint (`sh:sparql`), with prefix declarations already folded into
  * `select` as `PREFIX` lines. `problem` records a read-time refusal: the constraint stays in the
- * shape so validation can signal a failure instead of silently dropping the check.
+ * shape so validation can signal a failure instead of silently dropping the check. `annotations`
+ * carries the declared `sh:resultAnnotation` rows the results copy onto themselves.
  */
 export type SparqlConstraint = {
   readonly select: string;
   readonly message?: string;
+  readonly annotations?: readonly ResultAnnotation[];
   readonly problem?: string;
 };
 
@@ -457,6 +477,13 @@ export type ValidationResult = {
    * reports that differ only in wording still project to the same rows.
    */
   readonly message?: string;
+  /**
+   * Annotation properties the result carries from `sh:resultAnnotation` (SHACL-AF §4).
+   *
+   * Written into the report graph by `reportQuads` and shown on the portal's result rows; the
+   * suite's comparison projection ignores them, because the W3C suites carry no result annotation.
+   */
+  readonly annotations?: readonly ResultAnnotationValue[];
 };
 
 export type ValidationReport = {
@@ -686,6 +713,80 @@ function firstSortedTerm(terms: readonly Term[]): Term | undefined {
   return [...terms].sort((left, right) => codePointCompare(termKey(left), termKey(right)))[0];
 }
 
+/** A SPARQL variable name: what `sh:annotationVarName` and an annotation property's local name hold. */
+const ANNOTATION_VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What one node's `sh:resultAnnotation` reading found, and the first reason it is malformed. */
+type ResultAnnotationRead = {
+  readonly annotations: readonly ResultAnnotation[];
+  readonly problem?: string;
+};
+
+/**
+ * Read the `sh:resultAnnotation` declarations of one SPARQL constraint or validator node.
+ *
+ * The rules are the SHACL-AF §4 syntax rules restated by the SHACL 1.2 SPARQL draft: each annotation
+ * has exactly one IRI `sh:annotationProperty`, at most one `sh:annotationVarName` as an `xsd:string`
+ * literal, and the variable defaults to the annotation property's local name when no name is given.
+ * `sh:annotationValue` holds the constant defaults. Every violation is a named problem, so a
+ * malformed annotation fails the check rather than silently dropping the annotation.
+ */
+function readResultAnnotations(index: QuadIndex, node: Term, label: string): ResultAnnotationRead {
+  const declared = [...index.objectsOf(node, iri(`${SHACL}resultAnnotation`))].sort((left, right) =>
+    codePointCompare(termKey(left), termKey(right)),
+  );
+  const annotations: ResultAnnotation[] = [];
+  let problem: string | undefined;
+  for (const value of declared) {
+    if (value.kind === 'literal' || value.kind === 'triple') {
+      problem ??= `${label} has a sh:resultAnnotation that is not a node`;
+      continue;
+    }
+    const properties = index.objectsOf(value, iri(`${SHACL}annotationProperty`));
+    const property = properties[0];
+    if (properties.length !== 1 || property === undefined || property.kind !== 'iri') {
+      problem ??= `a result annotation of ${label} needs exactly one IRI sh:annotationProperty`;
+      continue;
+    }
+    const names = index.objectsOf(value, iri(`${SHACL}annotationVarName`));
+    const nameTerm = names[0];
+    let variable: string;
+    if (names.length > 1) {
+      problem ??= `a result annotation of ${label} has more than one sh:annotationVarName`;
+      continue;
+    }
+    if (nameTerm !== undefined) {
+      if (nameTerm.kind !== 'literal' || nameTerm.datatype !== `${XSD}string`) {
+        problem ??= `sh:annotationVarName on ${label} is not an xsd:string literal`;
+        continue;
+      }
+      if (!ANNOTATION_VARIABLE.test(nameTerm.value)) {
+        problem ??= `sh:annotationVarName ${nameTerm.value} on ${label} is not a valid variable name`;
+        continue;
+      }
+      variable = nameTerm.value;
+    } else {
+      const cut = Math.max(property.value.lastIndexOf('#'), property.value.lastIndexOf('/'));
+      const local = property.value.slice(cut + 1);
+      if (!ANNOTATION_VARIABLE.test(local)) {
+        problem ??= `the annotation property ${property.value} on ${label} has no variable name`;
+        continue;
+      }
+      variable = local;
+    }
+    const values = [...index.objectsOf(value, iri(`${SHACL}annotationValue`))].sort((left, right) =>
+      codePointCompare(termKey(left), termKey(right)),
+    );
+    annotations.push({ property: property.value, variable, values });
+  }
+  annotations.sort(
+    (left, right) =>
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.variable, right.variable),
+  );
+  return problem === undefined ? { annotations } : { annotations, problem };
+}
+
 /**
  * Read one SHACL-SPARQL validator node (`sh:SPARQLAskValidator` or `sh:SPARQLSelectValidator`).
  *
@@ -726,7 +827,8 @@ function readCustomValidator(
     prefixes.lines.length === 0
       ? queryTerm.value
       : `${prefixes.lines.join('\n')}\n${queryTerm.value}`;
-  const violation = sparqlProblem(query);
+  const read = readResultAnnotations(index, term, 'a validator');
+  const violation = sparqlProblem(query) ?? read.problem;
   const messageTerm = index.objectsOf(term, iri(`${SHACL}message`))[0];
   const message =
     messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
@@ -734,6 +836,7 @@ function readCustomValidator(
     form,
     query,
     ...(message === undefined ? {} : { message }),
+    ...(read.annotations.length === 0 ? {} : { annotations: read.annotations }),
     ...(violation === undefined ? {} : { problem: violation }),
   };
 }
@@ -1368,7 +1471,9 @@ function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | 
   const message =
     messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
   const selects = index.objectsOf(node, iri(`${SHACL}select`));
-  const withMessage = message === undefined ? {} : { message };
+  const read = readResultAnnotations(index, node, 'a SPARQL-based constraint');
+  const carried = read.annotations.length === 0 ? {} : { annotations: read.annotations };
+  const withMessage = { ...(message === undefined ? {} : { message }), ...carried };
   if (selects.length === 0) {
     return { select: '', ...withMessage, problem: 'the SPARQL-based constraint has no sh:select' };
   }
@@ -1383,7 +1488,7 @@ function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | 
   if (!prefixes.ok) return { select: '', ...withMessage, problem: prefixes.problem };
   const query =
     prefixes.lines.length === 0 ? select.value : `${prefixes.lines.join('\n')}\n${select.value}`;
-  const violation = sparqlProblem(query);
+  const violation = sparqlProblem(query) ?? read.problem;
   if (violation !== undefined) return { select: query, ...withMessage, problem: violation };
   return { select: query, ...withMessage };
 }
@@ -2017,6 +2122,7 @@ function fill(
     if (termKey(sparqlNode) === termKey(node)) {
       consumed.add('select');
       consumed.add('prefixes');
+      consumed.add('resultAnnotation');
     }
   }
   for (const expression of read('expression')) {
@@ -3064,6 +3170,35 @@ function isFocusOf(context: Context, shape: Shape, focus: Term): boolean {
   return false;
 }
 
+/**
+ * The annotations one result carries for one solution row.
+ *
+ * Each declaration copies the row's binding for its variable into the annotation property, or every
+ * `sh:annotationValue` default when that variable is unbound. The result is deduplicated and
+ * ordered by property then term so two reports agree regardless of declaration order.
+ */
+function annotationsOf(
+  annotations: readonly ResultAnnotation[] | undefined,
+  row: Record<string, Term>,
+): readonly ResultAnnotationValue[] | undefined {
+  if (annotations === undefined || annotations.length === 0) return undefined;
+  const seen = new Map<string, ResultAnnotationValue>();
+  for (const annotation of annotations) {
+    const bound = row[annotation.variable];
+    const values = bound === undefined ? annotation.values : [bound];
+    for (const value of values) {
+      seen.set(`${annotation.property}\u0000${termKey(value)}`, {
+        property: annotation.property,
+        value,
+      });
+    }
+  }
+  if (seen.size === 0) return undefined;
+  return [...seen.entries()]
+    .sort((left, right) => codePointCompare(left[0], right[0]))
+    .map(([, annotation]) => annotation);
+}
+
 function evaluateSparql(
   context: Context,
   shape: Shape,
@@ -3133,6 +3268,7 @@ function evaluateSparql(
         : sparql.message !== undefined
           ? formatMessage(sparql.message, row)
           : (constraint.message ?? shapeMessage);
+    const annotations = annotationsOf(sparql.annotations, row);
     results.push({
       focusNode,
       ...(rowPath === undefined ? {} : { resultPath: rowPath }),
@@ -3141,6 +3277,7 @@ function evaluateSparql(
       severity: constraint.severity ?? severity,
       ...(value === undefined ? {} : { value }),
       ...(message === undefined ? {} : { message }),
+      ...(annotations === undefined ? {} : { annotations }),
     });
   }
   return results;
@@ -3216,6 +3353,7 @@ function evaluateCustom(
       if (outcome.boolean) continue;
       const row: Record<string, Term> = { ...shared, value };
       const message = rowMessage(validator.message, row);
+      const annotations = annotationsOf(validator.annotations, row);
       results.push({
         focusNode: focus,
         ...(resultPath === undefined ? {} : { resultPath }),
@@ -3224,6 +3362,7 @@ function evaluateCustom(
         severity,
         value,
         ...(message === undefined ? {} : { message }),
+        ...(annotations === undefined ? {} : { annotations }),
       });
     }
     return results;
@@ -3273,6 +3412,7 @@ function evaluateCustom(
       messageTerm !== undefined && messageTerm.kind === 'literal'
         ? messageTerm.value
         : rowMessage(validator.message, combined);
+    const annotations = annotationsOf(validator.annotations, combined);
     results.push({
       focusNode,
       ...(rowPath === undefined ? {} : { resultPath: rowPath }),
@@ -3281,6 +3421,7 @@ function evaluateCustom(
       severity,
       ...(value === undefined ? {} : { value }),
       ...(message === undefined ? {} : { message }),
+      ...(annotations === undefined ? {} : { annotations }),
     });
   }
   return results;

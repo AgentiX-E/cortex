@@ -101,6 +101,34 @@ describe('validationComponent', () => {
     ]);
   });
 
+  it('counts the annotation rows a result carries', () => {
+    const tree = validationComponent(
+      accepted({
+        conforms: false,
+        results: [
+          {
+            ...VIOLATION,
+            annotations: [
+              { property: 'http://example.org/time', value: '"t"' },
+              { property: 'http://example.org/note', value: '"n"' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(tree.children?.map((child) => child.props)).toEqual([
+      { label: 'shapes format', value: 'turtle' },
+      { label: 'data format', value: 'turtle' },
+      { label: 'shapes', value: '3' },
+      { label: 'results', value: '1' },
+      { label: 'focus nodes', value: '0' },
+      { label: 'unread predicates', value: '0' },
+      { label: 'result annotations', value: '2' },
+      { text: '1 result(s)', tone: 'gap' },
+      { text: 'every shape predicate read', tone: 'product' },
+    ]);
+  });
+
   it('counts failed checks and flags that some checks could not run', () => {
     const tree = validationComponent(
       accepted({
@@ -226,6 +254,33 @@ describe('renderValidationPage', () => {
         '1 shape predicate(s) declared by the shapes graph were not read.</figcaption></figure>',
     );
     expect(html).not.toContain('The data graph conforms');
+  });
+
+  it('prints the annotation properties on a result row with escaping', () => {
+    const html = renderValidationPage(
+      accepted({
+        conforms: false,
+        results: [
+          {
+            ...VIOLATION,
+            annotations: [
+              {
+                property: 'http://example.org/time',
+                value: '"2026-01-01"^^http://www.w3.org/2001/XMLSchema#date',
+              },
+              { property: 'http://example.org/note', value: '<b>bold</b>' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain(
+      '<div class="pg-result-message">a person needs a name</div>' +
+        '<div class="pg-result-annotation">annotation <code>http://example.org/time</code> ' +
+        '<code>&quot;2026-01-01&quot;^^http://www.w3.org/2001/XMLSchema#date</code></div>' +
+        '<div class="pg-result-annotation">annotation <code>http://example.org/note</code> ' +
+        '<code>&lt;b&gt;bold&lt;/b&gt;</code></div></li>',
+    );
   });
 
   it('prints the failed checks with escaping before the results and leaves the section out when none failed', () => {

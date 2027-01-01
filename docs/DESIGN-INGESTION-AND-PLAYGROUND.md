@@ -4999,3 +4999,59 @@ orphan, and no paid run was dispatched; round cost ¥0.
   whole tree is 13,215 tests in 720 files. SOTA position unchanged (`S1` 94.55% vs Maximem Synap
   95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656);
   round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 58. Status after round 253
+
+- **Document shape.** `SparqlConstraint` and `CustomValidator` carry `annotations?`: the
+  `sh:resultAnnotation` rows read off the node that owns the `sh:select` triple (SHACL-AF §4,
+  restated by the SHACL 1.2 SPARQL draft as optional support). Each row keeps the annotation
+  property IRI, the SPARQL variable name and the sorted `sh:annotationValue` defaults;
+  `ValidationResult` carries the materialised pairs as `annotations?`. The two helper types stay
+  module-private, so the public surface gains no exported name.
+- **Syntax rules.** Each annotation node has exactly one IRI `sh:annotationProperty`, at most one
+  `sh:annotationVarName` as an `xsd:string` literal, and any number of `sh:annotationValue`
+  terms. The variable name defaults to the local name of the annotation property after the last
+  `#` or `/`. A literal or triple-term `sh:resultAnnotation`, a missing / repeated / non-IRI
+  property, a second variable name, a non-string or non-variable name and a property with no usable
+  local name each become a named read-time problem on the constraint or validator, which
+  `validateShapes` reports in `failures` with `conforms` false.
+- **Application.** For every solution row the result copies the binding of the declared variable,
+  or every `sh:annotationValue` default when that variable is unbound (`sh:annotationValue` is a
+  default, not an alternative to the variable). A custom ASK validator has one outcome rather than
+  a result set, and reads its annotations from the pre-bound bindings its query ran with. Rows are
+  deduplicated and ordered by property then term. The suite comparison projection ignores them,
+  because no W3C suite carries an annotation.
+- **Report graph and portal.** `reportQuads` writes every annotation as a triple on the result's
+  blank node and folds the pairs into that node's content-addressed label (two results that differ
+  only in annotations stay two nodes; a report without annotations gets the same labels as
+  before). The portal prints the rows on the result item, text through `termText`, and the summary
+  gains a `result annotations` metric when any result carries one.
+- **Census.** A shape that is its own `sh:sparql` constraint records `sh:resultAnnotation` as
+  interpreted, so the unread census keeps naming `sh:js` alone.
+- **Tests.** `ontology-sparql.test.ts` 50 → 57 (bound variable plus sorted defaults; `#` and `/`
+  local-name defaults; absent and repeated declarations; eight malformed annotations; a custom
+  SELECT validator reading a pre-bound parameter; a custom ASK validator; a self-referencing
+  constraint); `ontology-report-rdf.test.ts` 7 → 10 (annotation triples, two results apart by
+  annotation alone, no triple when none); `shacl-sparql.test.ts` 21 → 23 (Oxigraph end to end and
+  the exported report graph); `validation-view.test.ts` 17 → 19 (summary metric and escaped row).
+  Core is 2,980 tests in 124 files, playground 1,108 tests in 86 files. `shapes.ts` coverage
+  98.86 statements / 96.61 branches / 98.61 functions / 99.83 lines; `report-rdf.ts` 100 across
+  the board; the five SHACL suite readings hold (core 98/98, core12 173/173, sparql 23/23 full 22,
+  nodeexpr 284/284, rules 49/49, blocked 0).
+- **Gates.** Export census unchanged at 3,926 exports / 2,356 with a caller / 1,570 orphans, no new
+  orphan; release candidate re-emitted and matching (8 packages, 31 gates, publishable):
+  `cortex-core` 396 files / 5,279,287 B / `b88cf7440c2f2590842d…`, `cortex-playground` 240 files /
+  3,321,546 B / `4d874a373bb33e7f83b0…`, `cortex-io` 360 files / 4,076,654 B unchanged. Portable
+  root entry 933,480 → 934,469 B inside the 919 KiB budget (941,056 B), so no budget change; core
+  `./ontology` browser bundle 103,220 → 103,869 B gzip (+649) and the recorded baseline moved with
+  `--write`. Full `pnpm check` exit 0 in 17m58s: `coverage:gate` 536 files × 4 dimensions, 31
+  exempt, 0 ratcheted (core 121 files 99.59 / 98.53 / 99.77 / 99.87; playground 77 files 99.82 /
+  99.52 / 99.61 / 99.87); tools pytest 4,948 passed / 54 skipped / 331 subtests in 658.61s;
+  `guard:entry` all entries hold; `guard:bundle` every subpath `+0`; `guard:install` 8 packages,
+  1,725 files, 6,971 KiB; `guard:assemble` 46 fields, 40 forwarded, 6 explained, 0 open;
+  `guard:browser` 24 checks identical; `manual:check` 12 pages / 114 examples / 97/97 options /
+  24 specifiers; `corpus:census` read 474.99 / assemble 2776.88 / stored 3087.57 ms / ratio 0.17x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes; whole tree 13,229
+  tests in 720 files. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs
+  MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0,
+  cumulative confirmed spend ¥1,100.323819.

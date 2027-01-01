@@ -2296,6 +2296,13 @@ function validationResultItem(result: ValidationResultView): string {
     (result.message === undefined
       ? ''
       : `<div class="pg-result-message">${escapeHtml(result.message)}</div>`) +
+    (result.annotations ?? [])
+      .map(
+        (annotation) =>
+          `<div class="pg-result-annotation">annotation <code>${escapeHtml(annotation.property)}</code> ` +
+          `<code>${escapeHtml(annotation.value)}</code></div>`,
+      )
+      .join('') +
     '</li>'
   );
 }
@@ -2310,8 +2317,8 @@ function focusCensusItem(row: ShapeFocusView): string {
 /**
  * Render one SHACL validation reading to HTML: the summary panel, the validation report diagram
  * when the validation ran, every result with its focus node, path, value, constraint component,
- * severity, source shape and message, the focus census per shape, and the shape predicates this
- * build did not read. Every field value is escaped as text; a refused validation prints its
+ * severity, source shape, message and annotation properties, the focus census per shape, and the
+ * shape predicates this build did not read. Every field value is escaped as text; a refused validation prints its
  * refusals instead of a report.
  */
 export function renderValidationPage(reading: ValidationReading): string {

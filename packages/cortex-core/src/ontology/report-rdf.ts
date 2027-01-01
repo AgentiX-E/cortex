@@ -22,9 +22,10 @@
  * ## What is written and what is not
  *
  * `sh:conforms`, `sh:conformanceDisallows` and one `sh:result` per result with its focus node,
- * optional path and value, severity, constraint component, source shape and optional message. The
- * focus census is not part of the SHACL report vocabulary and is not written: it is a portal
- * reading, not a constraint result.
+ * optional path and value, severity, constraint component, source shape, optional message and the
+ * annotation properties `sh:resultAnnotation` copied onto it (SHACL-AF §4 names exactly this
+ * injection as part of the result node). The focus census is not part of the SHACL report
+ * vocabulary and is not written: it is a portal reading, not a constraint result.
  */
 
 import type { PropertyPath } from './paths.js';
@@ -226,6 +227,9 @@ export function reportQuads(report: ValidationReport): readonly Quad[] {
       result.resultPath ?? '',
       result.value === undefined ? '' : termKey(result.value),
       result.message ?? '',
+      ...(result.annotations ?? []).map(
+        (annotation) => `${annotation.property}=${termKey(annotation.value)}`,
+      ),
     ),
   );
   const reportNode = blankFrom(
@@ -262,6 +266,9 @@ export function reportQuads(report: ValidationReport): readonly Quad[] {
     quads.push(quad(node, `${SH}sourceShape`, sourceShapeTerm(result.sourceShape)));
     if (result.message !== undefined) {
       quads.push(quad(node, `${SH}resultMessage`, literal(result.message)));
+    }
+    for (const annotation of result.annotations ?? []) {
+      quads.push(quad(node, annotation.property, annotation.value));
     }
   });
   return canonicalQuads(quads);

@@ -15,7 +15,7 @@ import { openQueueFile, startPlaygroundServer } from '../node/index.js';
 import type { RunningPlayground } from '../node/index.js';
 import { injectBindings, sparqlQueryPort } from '../node/sparql-engine.js';
 import type { CapabilityTile } from '../index.js';
-import { readValidation } from '../validation.js';
+import { readValidation, readValidationReport } from '../validation.js';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -438,6 +438,71 @@ describe('SHACL-AF custom targets over the playground query port', () => {
       'http://example.org/alice',
       'http://example.org/bob',
     ]);
+  });
+});
+
+describe('SHACL-AF annotation properties over the playground query port', () => {
+  const shapes = [
+    '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+    '@prefix ex: <http://example.org/> .',
+    'ex:PersonShape a sh:NodeShape ;',
+    '  sh:targetClass ex:Person ;',
+    '  sh:sparql [',
+    '    sh:resultAnnotation [ sh:annotationProperty ex:age ; sh:annotationVarName "age" ] ;',
+    '    sh:resultAnnotation [ sh:annotationProperty ex:source ; sh:annotationValue "unit test" ] ;',
+    '    sh:select """',
+    '      SELECT ?this ?age WHERE {',
+    '        ?this <http://example.org/age> ?age .',
+    '        FILTER (?age < 18)',
+    '      }',
+    '    """ ;',
+    '  ] .',
+    '',
+  ].join('\n');
+  const data = '@prefix ex: <http://example.org/> .\nex:alice a ex:Person ; ex:age 15 .\n';
+
+  it('carries a bound variable and a default onto the result row', async () => {
+    const reading = await readValidation(
+      { fileName: 'shapes.ttl', bytes: enc(shapes) },
+      { fileName: 'data.ttl', bytes: enc(data) },
+      undefined,
+      sparqlQueryPort,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.conforms).toBe(false);
+    expect(reading.failures).toBeUndefined();
+    expect(reading.results).toEqual([
+      {
+        focus: 'http://example.org/alice',
+        value: 'http://example.org/alice',
+        component: 'sh:SPARQLConstraintComponent',
+        severity: 'Violation',
+        sourceShape: 'I<http://example.org/PersonShape>',
+        annotations: [
+          {
+            property: 'http://example.org/age',
+            value: '"15"^^http://www.w3.org/2001/XMLSchema#integer',
+          },
+          { property: 'http://example.org/source', value: '"unit test"' },
+        ],
+      },
+    ]);
+  });
+
+  it('writes the annotation triples into the exported report graph', async () => {
+    const exported = await readValidationReport(
+      { fileName: 'shapes.ttl', bytes: enc(shapes) },
+      { fileName: 'data.ttl', bytes: enc(data) },
+      'turtle',
+      undefined,
+      sparqlQueryPort,
+    );
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.text).toContain('http://example.org/age');
+    expect(exported.text).toContain('unit test');
+    expect(exported.text).toContain('sh:ValidationResult');
   });
 });
 

@@ -127,6 +127,8 @@ export type ValidationResultView = {
   readonly severity: string;
   readonly sourceShape: string;
   readonly message?: string;
+  /** `sh:resultAnnotation` rows on this result: the annotation property and its term as text. */
+  readonly annotations?: readonly { readonly property: string; readonly value: string }[];
 };
 
 /** How many focus nodes one shape was entered for. */
@@ -190,6 +192,14 @@ function resultViewOf(result: ValidationResult): ValidationResultView {
     severity: result.severity,
     sourceShape: result.sourceShape,
     ...(result.message === undefined ? {} : { message: result.message }),
+    ...(result.annotations === undefined
+      ? {}
+      : {
+          annotations: result.annotations.map((annotation) => ({
+            property: annotation.property,
+            value: termText(annotation.value),
+          })),
+        }),
   };
 }
 

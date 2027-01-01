@@ -20,8 +20,8 @@ function badge(text: string, tone: 'product' | 'gap'): TreeNode {
 
 /**
  * The validation summary tree: an accepted reading shows the two syntaxes, the shape, result,
- * focus-node and unread-predicate counts, and a verdict badge; a refused reading shows one badge
- * per refusal.
+ * focus-node and unread-predicate counts, the annotation rows when any result carries one, and a
+ * verdict badge; a refused reading shows one badge per refusal.
  */
 export function validationComponent(reading: ValidationReading): TreeNode {
   const children: TreeNode[] = [];
@@ -33,6 +33,11 @@ export function validationComponent(reading: ValidationReading): TreeNode {
     children.push(metric('results', String(reading.results.length)));
     children.push(metric('focus nodes', String(focusNodes)));
     children.push(metric('unread predicates', String(reading.ignored.length)));
+    const annotations = reading.results.reduce(
+      (sum, result) => sum + (result.annotations?.length ?? 0),
+      0,
+    );
+    if (annotations > 0) children.push(metric('result annotations', String(annotations)));
     const failures = reading.failures ?? [];
     if (failures.length > 0) children.push(metric('failed checks', String(failures.length)));
     children.push(

@@ -62,6 +62,7 @@ network. With no arguments the tool verifies the committed files against the man
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
+| result annotations | `sh:resultAnnotation` with `sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue` on `sh:sparql` constraints and custom validators (§18) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -703,3 +704,42 @@ become the focus nodes.
   96.51 branches / 98.57 functions / 99.83 lines on the core package run. The five suite readings
   are unchanged: core 98/98, core12 173/173, sparql 23/23 (full 22), nodeexpr 284/284, rules 49/49,
   each with 0 blocked.
+
+## 18. SHACL-AF annotation properties (round 253)
+
+`sh:resultAnnotation` is read from the subject of a `sh:select` triple — a `sh:sparql` constraint
+node or a `sh:SPARQLSelectValidator` / `sh:SPARQLAskValidator` validator node — and copied onto each
+validation result the query produces. The rules are the ones W3C SHACL-AF §4 states and the SHACL
+1.2 SPARQL draft restates under "Annotation Properties", where support is optional and a processor
+that supports it must follow those rules.
+
+- **Declaration.** Each annotation node has exactly one IRI `sh:annotationProperty`, at most one
+  `sh:annotationVarName` (an `xsd:string` literal), and any number of `sh:annotationValue` terms
+  kept as the constant defaults. The variable name defaults to the local name of the annotation
+  property (after the last `#` or `/`) when `sh:annotationVarName` is absent. A literal or
+  triple-term `sh:resultAnnotation`, a missing or repeated `sh:annotationProperty`, a non-IRI
+  property, a second `sh:annotationVarName`, a non-string or non-variable name and an annotation
+  property with no usable local name are read-time problems that become validation failures naming
+  the constraint or validator.
+- **Application.** For each solution row the result copies the binding of the annotation's
+  variable into the annotation property; when that variable is unbound, every `sh:annotationValue`
+  default is used instead (`sh:annotationValue` is a default, not an alternative to the variable).
+  A custom ASK validator has one outcome rather than a result set, and the annotations are read
+  from the pre-bound bindings that query ran with. Rows are deduplicated and ordered by property
+  then term, so two reports agree regardless of declaration order.
+- **Where they surface.** `ValidationResult.annotations` carries the rows; `reportQuads` writes
+  each one as a triple on the result's blank node and folds them into that node's content-addressed
+  label, so two results that differ only in annotations stay two nodes. The portal shows them on
+  the result row and counts them in the validation summary. The suite's comparison projection
+  ignores them, because no W3C suite carries an annotation.
+- **Census.** A shape that is its own `sh:sparql` constraint (`sh:sparql <this shape>`) records
+  `sh:resultAnnotation` as interpreted, so the unread census keeps reporting only `sh:js`.
+- **Tests.** `ontology-sparql.test.ts` grows 50 → 57 (a bound variable with a sorted default pair,
+  the `#` and `/` local-name defaults, absent and duplicated declarations, eight malformed
+  annotations, a custom SELECT validator reading a pre-bound parameter, a custom ASK validator,
+  and a self-referencing constraint); `ontology-report-rdf.test.ts` grows 7 → 10 (annotation
+  triples on the result node, two results apart by annotation alone, and no triple when none is
+  carried); `shacl-sparql.test.ts` grows 21 → 23 (Oxigraph end to end and the exported report
+  graph); `validation-view.test.ts` grows 17 → 19 (the summary metric and the escaped result row);
+  `ontology-shapes-reader.test.ts`'s lock tables are unchanged. Core is 2,980 tests in 124 files,
+  playground 1,108 tests in 86 files.
