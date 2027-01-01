@@ -618,4 +618,38 @@ ex:RoboticAnimal a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersect
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports property chains and individuals and prints the individuals with their chain', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parentOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:grandparentOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ;
+  owl:propertyChainAxiom ( ex:parentOf ex:parentOf ) .
+ex:alice a ex:Person ; ex:parentOf ex:bob .
+ex:bob a ex:Person ; ex:parentOf ex:carol .
+ex:carol a ex:Person .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'family.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">individuals</span><strong class="pg-metric-value">3</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-chain">∘ http://example.org/parentOf http://example.org/parentOf</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>http://example.org/alice</code> ' +
+        '<span class="pg-types">http://example.org/Person</span> ' +
+        '<span class="pg-facts">http://example.org/parentOf → http://example.org/bob</span> ' +
+        '<span class="pg-inferred-facts">⊨ http://example.org/grandparentOf → http://example.org/carol</span></li>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

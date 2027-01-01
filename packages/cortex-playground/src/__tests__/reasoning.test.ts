@@ -181,6 +181,8 @@ describe('reasonOntology', () => {
       contradictions: [],
       links: 0,
       expressionCount: 0,
+      individuals: [],
+      individualContradictions: [],
     });
   });
 
@@ -770,5 +772,342 @@ describe('reasonOntology expression wiring', () => {
     expect(reasoning.properties).toEqual([
       { id: 'p', kind: 'datatype', domain: 'e-inter', range: 'xsd:string', superProperties: [] },
     ]);
+  });
+});
+
+describe('reasonOntology individuals and property chains', () => {
+  const PEOPLE = {
+    id: 'people',
+    classes: [{ id: 'Person' }, { id: 'Employee', subClassOf: ['Person'] }, { id: 'Company' }],
+  };
+
+  it('composes a property chain over asserted facts and marks the derived fact inferred', () => {
+    const reasoning = reasonOntology({
+      ...PEOPLE,
+      properties: [
+        { id: 'parentOf', kind: 'object', domain: 'Person', range: 'Person' },
+        {
+          id: 'grandparentOf',
+          kind: 'object',
+          domain: 'Person',
+          range: 'Person',
+          chain: ['parentOf', 'parentOf'],
+        },
+      ],
+      individuals: [
+        { id: 'alice', types: ['Person'], facts: [{ property: 'parentOf', object: 'bob' }] },
+        { id: 'bob', types: ['Person'], facts: [{ property: 'parentOf', object: 'carol' }] },
+        { id: 'carol', types: ['Person'] },
+      ],
+    });
+    expect(reasoning.individuals.map((entry) => entry.id)).toEqual(['alice', 'bob', 'carol']);
+    const alice = reasoning.individuals[0]!;
+    expect(alice).toEqual({
+      id: 'alice',
+      types: ['Person'],
+      inferredTypes: [],
+      facts: [
+        { property: 'grandparentOf', object: 'carol' },
+        { property: 'parentOf', object: 'bob' },
+      ],
+      inferredFacts: [{ property: 'grandparentOf', object: 'carol' }],
+    });
+    expect(reasoning.individuals[1]!.facts).toEqual([{ property: 'parentOf', object: 'carol' }]);
+    expect(reasoning.individuals[2]!.facts).toEqual([]);
+    expect(reasoning.properties.map((property) => property.chain)).toEqual([
+      ['parentOf', 'parentOf'],
+      undefined,
+    ]);
+  });
+
+  it('closes facts under super-properties and types under domain, range and class closure', () => {
+    const reasoning = reasonOntology({
+      ...PEOPLE,
+      properties: [
+        {
+          id: 'worksAt',
+          kind: 'object',
+          domain: 'Employee',
+          range: 'Company',
+          subPropertyOf: ['employedBy'],
+        },
+        { id: 'employedBy', kind: 'object', domain: 'Person', range: 'Company' },
+      ],
+      individuals: [
+        { id: 'alice', facts: [{ property: 'worksAt', object: 'acme' }] },
+        { id: 'acme' },
+      ],
+    });
+    const alice = reasoning.individuals.find((entry) => entry.id === 'alice')!;
+    expect(alice.types).toEqual(['Employee', 'Person']);
+    expect(alice.inferredTypes).toEqual(['Employee', 'Person']);
+    expect(alice.facts).toEqual([
+      { property: 'employedBy', object: 'acme' },
+      { property: 'worksAt', object: 'acme' },
+    ]);
+    expect(alice.inferredFacts).toEqual([{ property: 'employedBy', object: 'acme' }]);
+    const acme = reasoning.individuals.find((entry) => entry.id === 'acme')!;
+    expect(acme.types).toEqual(['Company']);
+    expect(acme.inferredTypes).toEqual(['Company']);
+    expect(acme.inferredFacts).toEqual([]);
+  });
+
+  it('closes a chain whose step is only present through a super-property and closes types through an expression domain', () => {
+    const reasoning = reasonOntology({
+      id: 'chain',
+      classes: [{ id: 'A' }, { id: 'B' }, { id: 'Creature' }, { id: 'Family' }],
+      expressions: [
+        {
+          id: 'e-both',
+          kind: 'intersection',
+          of: ['A', 'B'],
+          subClassOf: ['Creature'],
+        },
+      ],
+      properties: [
+        {
+          id: 'hasMother',
+          kind: 'object',
+          domain: 'Creature',
+          range: 'Creature',
+          subPropertyOf: ['hasParent'],
+        },
+        { id: 'hasParent', kind: 'object', domain: 'Creature', range: 'Creature' },
+        {
+          id: 'grandparent',
+          kind: 'object',
+          domain: 'Creature',
+          range: 'Creature',
+          chain: ['hasParent', 'hasParent'],
+        },
+        { id: 'wards', kind: 'object', domain: 'e-both', range: 'Family' },
+      ],
+      individuals: [
+        { id: 'ann', facts: [{ property: 'hasMother', object: 'bea' }] },
+        { id: 'bea', facts: [{ property: 'hasMother', object: 'cat' }] },
+        { id: 'cat' },
+        { id: 'dee', facts: [{ property: 'wards', object: 'ward1' }] },
+        { id: 'ward1' },
+      ],
+    });
+    const ann = reasoning.individuals[0]!;
+    expect(ann.facts).toEqual([
+      { property: 'grandparent', object: 'cat' },
+      { property: 'hasMother', object: 'bea' },
+      { property: 'hasParent', object: 'bea' },
+    ]);
+    expect(ann.inferredFacts).toEqual([
+      { property: 'grandparent', object: 'cat' },
+      { property: 'hasParent', object: 'bea' },
+    ]);
+    expect(ann.types).toEqual(['Creature']);
+    const dee = reasoning.individuals[3]!;
+    expect(dee.types).toEqual(['A', 'B', 'Creature']);
+    expect(reasoning.individuals[4]!.types).toEqual(['Family']);
+  });
+
+  it('keeps a chain in its stated order so a reversed chain does not fire', () => {
+    const reasoning = reasonOntology({
+      id: 'order',
+      classes: [{ id: 'Thing' }],
+      properties: [
+        { id: 'a', kind: 'object', domain: 'Thing', range: 'Thing' },
+        { id: 'b', kind: 'object', domain: 'Thing', range: 'Thing' },
+        { id: 'forward', kind: 'object', domain: 'Thing', range: 'Thing', chain: ['a', 'b'] },
+        { id: 'backward', kind: 'object', domain: 'Thing', range: 'Thing', chain: ['b', 'a'] },
+      ],
+      individuals: [
+        { id: 'x', facts: [{ property: 'a', object: 'y' }] },
+        { id: 'y', facts: [{ property: 'b', object: 'z' }] },
+        { id: 'z', facts: [{ property: 'a', object: 'x' }] },
+      ],
+    });
+    expect(reasoning.individuals[0]!.facts).toEqual([
+      { property: 'a', object: 'y' },
+      { property: 'forward', object: 'z' },
+    ]);
+    expect(reasoning.individuals[1]!.facts).toEqual([
+      { property: 'b', object: 'z' },
+      { property: 'backward', object: 'x' },
+    ]);
+  });
+
+  it('terminates on a self-referencing chain and derives the transitive closure it states', () => {
+    const reasoning = reasonOntology({
+      id: 'self-chain',
+      classes: [{ id: 'Thing' }],
+      properties: [{ id: 'r', kind: 'object', domain: 'Thing', range: 'Thing', chain: ['r', 'r'] }],
+      individuals: [
+        { id: 'a', facts: [{ property: 'r', object: 'b' }] },
+        { id: 'b', facts: [{ property: 'r', object: 'c' }] },
+        { id: 'c' },
+      ],
+    });
+    expect(reasoning.individuals[0]!.facts).toEqual([
+      { property: 'r', object: 'b' },
+      { property: 'r', object: 'c' },
+    ]);
+    expect(reasoning.individuals[1]!.facts).toEqual([{ property: 'r', object: 'c' }]);
+  });
+
+  it('reports an individual that carries both ends of a disjoint pair', () => {
+    const reasoning = reasonOntology({
+      id: 'clash',
+      classes: [{ id: 'A', disjointWith: ['B'] }, { id: 'B' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'B' }],
+      individuals: [
+        { id: 'x', types: ['A'], facts: [{ property: 'p', object: 'y' }] },
+        { id: 'y', types: ['A'] },
+        { id: 'clean', types: ['A'] },
+      ],
+    });
+    expect(reasoning.individualContradictions).toEqual([{ individual: 'y', disjoint: ['A', 'B'] }]);
+    expect(reasoning.contradictions).toEqual([]);
+  });
+
+  it('names an undeclared individual type without refusing the document', () => {
+    const reasoning = reasonOntology({
+      id: 'open',
+      classes: [{ id: 'A' }],
+      properties: [],
+      individuals: [
+        { id: 'x', types: ['Ghost'] },
+        { id: 'y', types: ['A', 'A'] },
+      ],
+    });
+    expect(reasoning.undeclared).toEqual(['Ghost']);
+    expect(reasoning.individuals[0]!).toEqual({
+      id: 'x',
+      types: ['Ghost'],
+      inferredTypes: [],
+      facts: [],
+      inferredFacts: [],
+    });
+    expect(reasoning.individuals[1]!.types).toEqual(['A']);
+    expect(reasoning.individuals[1]!.inferredTypes).toEqual([]);
+  });
+
+  it('accepts an empty chain as no chain and drops duplicate facts', () => {
+    const reasoning = reasonOntology({
+      id: 'dupes',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', chain: [] }],
+      individuals: [
+        {
+          id: 'x',
+          facts: [
+            { property: 'p', object: 'y' },
+            { property: 'p', object: 'y' },
+          ],
+        },
+        { id: 'y' },
+      ],
+    });
+    expect(reasoning.properties[0]!).toEqual({
+      id: 'p',
+      kind: 'object',
+      domain: 'A',
+      range: 'A',
+      superProperties: [],
+    });
+    expect(reasoning.individuals[0]!.facts).toEqual([{ property: 'p', object: 'y' }]);
+    expect(reasoning.individuals[0]!.inferredFacts).toEqual([]);
+  });
+
+  it('refuses a malformed chain, individual, type and fact by name', () => {
+    const base = { id: 'x', classes: [{ id: 'A' }] };
+    const withProperties = (properties: unknown) => () => reasonOntology({ ...base, properties });
+    expect(
+      errorOf(withProperties([{ id: 'p', kind: 'object', domain: 'A', range: 'A', chain: 'q' }])),
+    ).toBe('reasonOntology needs chain to be an array of non-blank property ids');
+    expect(
+      errorOf(withProperties([{ id: 'p', kind: 'object', domain: 'A', range: 'A', chain: ['q'] }])),
+    ).toBe('reasonOntology needs a property chain to name at least two properties');
+    expect(
+      errorOf(
+        withProperties([
+          { id: 'p', kind: 'datatype', domain: 'A', range: 'xsd:string', chain: ['q', 'r'] },
+        ]),
+      ),
+    ).toBe('reasonOntology needs a property chain to belong to an object property');
+    expect(
+      errorOf(
+        withProperties([
+          { id: 'p', kind: 'object', domain: 'A', range: 'A', chain: ['q', 'ghost'] },
+          { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+        ]),
+      ),
+    ).toBe(
+      'reasonOntology needs the property chain of "p" to name declared object properties, not "ghost"',
+    );
+    expect(
+      errorOf(
+        withProperties([
+          { id: 'p', kind: 'object', domain: 'A', range: 'A', chain: ['q', 'label'] },
+          { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+          { id: 'label', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+        ]),
+      ),
+    ).toBe(
+      'reasonOntology needs the property chain of "p" to name declared object properties, not "label"',
+    );
+
+    const withIndividuals = (individuals: unknown) => () =>
+      reasonOntology({
+        ...base,
+        properties: [
+          { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+          { id: 'name', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+        ],
+        expressions: [{ id: 'e', kind: 'union', of: ['A'] }],
+        individuals,
+      });
+    expect(errorOf(withIndividuals('alice'))).toBe('reasonOntology needs individuals as an array');
+    expect(errorOf(withIndividuals([null]))).toBe(
+      'reasonOntology needs every individual to carry a non-blank id',
+    );
+    expect(errorOf(withIndividuals([{ id: ' ' }]))).toBe(
+      'reasonOntology needs every individual to carry a non-blank id',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a' }, { id: 'a' }]))).toBe(
+      'reasonOntology received duplicate individual id "a"',
+    );
+    expect(errorOf(withIndividuals([{ id: 'A' }]))).toBe(
+      'reasonOntology received an individual id "A" that is also a class id',
+    );
+    expect(errorOf(withIndividuals([{ id: 'p' }]))).toBe(
+      'reasonOntology received an individual id "p" that is also a property id',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', types: 'A' }]))).toBe(
+      'reasonOntology needs the types of individual "a" to be class ids',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', types: ['A', ' '] }]))).toBe(
+      'reasonOntology needs the types of individual "a" to be class ids',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', types: ['e'] }]))).toBe(
+      'reasonOntology needs the types of individual "a" to name classes, not class expressions',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', facts: {} }]))).toBe(
+      'reasonOntology needs the facts of individual "a" to be an array',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', facts: [null] }]))).toBe(
+      'reasonOntology needs every fact of individual "a" to carry a non-blank property and object',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', facts: [{ property: 'p', object: ' ' }] }]))).toBe(
+      'reasonOntology needs every fact of individual "a" to carry a non-blank property and object',
+    );
+    expect(
+      errorOf(withIndividuals([{ id: 'a', facts: [{ property: 'ghost', object: 'b' }] }])),
+    ).toBe(
+      'reasonOntology needs the facts of individual "a" to name declared object properties, not "ghost"',
+    );
+    expect(
+      errorOf(withIndividuals([{ id: 'a', facts: [{ property: 'name', object: 'b' }] }])),
+    ).toBe(
+      'reasonOntology needs the facts of individual "a" to name declared object properties, not "name"',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', facts: [{ property: 'p', object: 'b' }] }]))).toBe(
+      'reasonOntology needs the facts of individual "a" to name a declared individual, not "b"',
+    );
   });
 });

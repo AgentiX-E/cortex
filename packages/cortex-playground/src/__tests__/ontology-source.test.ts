@@ -185,10 +185,14 @@ ex:bare a owl:DatatypeProperty .
     const reading = await readOntologySource('counted.ttl', encoder.encode(text));
     expect(reading.ok).toBe(true);
     if (!reading.ok) return;
-    expect(reading.ignored).toBe(2);
+    expect(reading.ignored).toBe(1);
     expect(reading.droppedProperties).toBe(2);
     expect(reading.document.properties).toEqual([]);
     expect(reading.document.classes).toEqual([{ id: 'http://example.org/Dog' }]);
+    expect(reading.individuals).toBe(1);
+    expect(reading.document.individuals).toEqual([
+      { id: 'http://example.org/rex', types: ['http://example.org/Dog'] },
+    ]);
   });
 
   it('counts the axiom forms the mapping refuses to guess at', async () => {
@@ -683,5 +687,232 @@ ex:NotUnion a owl:Class ; owl:equivalentClass [ owl:complementOf [ owl:unionOf (
     expect(
       reasoning.classes.find((entry) => entry.id === 'http://example.org/NotUnion')?.definitions,
     ).toEqual(['¬(http://example.org/A ⊔ http://example.org/B)']);
+  });
+});
+
+describe('readOntologySource property chains and individuals', () => {
+  it('maps a property chain list and individual assertions onto the reasoning document', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Family a owl:Ontology .
+ex:Person a owl:Class .
+ex:Parent a owl:Class ; rdfs:subClassOf ex:Person .
+ex:parentOf a owl:ObjectProperty ; rdfs:domain ex:Parent ; rdfs:range ex:Person ; rdfs:subPropertyOf ex:relativeOf .
+ex:relativeOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:grandparentOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person ; owl:propertyChainAxiom ( ex:parentOf ex:parentOf ) .
+ex:name a owl:DatatypeProperty ; rdfs:domain ex:Person ; rdfs:range xsd:string .
+ex:alice a owl:NamedIndividual , ex:Parent ; ex:parentOf ex:bob ; ex:name "Alice" .
+ex:bob a ex:Parent ; ex:parentOf ex:carol .
+ex:carol a ex:Person .
+`;
+    const reading = await readOntologySource('family.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.individuals).toBe(3);
+    expect(reading.expressions).toBe(0);
+    expect(reading.droppedProperties).toBe(0);
+    expect(reading.ignored).toBe(1);
+    expect(reading.document).toEqual({
+      id: 'http://example.org/Family',
+      classes: [
+        { id: 'http://example.org/Parent', subClassOf: ['http://example.org/Person'] },
+        { id: 'http://example.org/Person' },
+      ],
+      properties: [
+        {
+          id: 'http://example.org/grandparentOf',
+          kind: 'object',
+          domain: 'http://example.org/Person',
+          range: 'http://example.org/Person',
+          chain: ['http://example.org/parentOf', 'http://example.org/parentOf'],
+        },
+        {
+          id: 'http://example.org/name',
+          kind: 'datatype',
+          domain: 'http://example.org/Person',
+          range: 'http://www.w3.org/2001/XMLSchema#string',
+        },
+        {
+          id: 'http://example.org/parentOf',
+          kind: 'object',
+          domain: 'http://example.org/Parent',
+          range: 'http://example.org/Person',
+          subPropertyOf: ['http://example.org/relativeOf'],
+        },
+        {
+          id: 'http://example.org/relativeOf',
+          kind: 'object',
+          domain: 'http://example.org/Person',
+          range: 'http://example.org/Person',
+        },
+      ],
+      individuals: [
+        {
+          id: 'http://example.org/alice',
+          types: ['http://example.org/Parent'],
+          facts: [{ property: 'http://example.org/parentOf', object: 'http://example.org/bob' }],
+        },
+        {
+          id: 'http://example.org/bob',
+          types: ['http://example.org/Parent'],
+          facts: [{ property: 'http://example.org/parentOf', object: 'http://example.org/carol' }],
+        },
+        { id: 'http://example.org/carol', types: ['http://example.org/Person'] },
+      ],
+    });
+    const reasoning = reasonOntology(reading.document);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'http://example.org/alice');
+    expect(alice?.types).toEqual(['http://example.org/Parent', 'http://example.org/Person']);
+    expect(alice?.facts).toEqual([
+      {
+        property: 'http://example.org/grandparentOf',
+        object: 'http://example.org/carol',
+      },
+      {
+        property: 'http://example.org/parentOf',
+        object: 'http://example.org/bob',
+      },
+      {
+        property: 'http://example.org/relativeOf',
+        object: 'http://example.org/bob',
+      },
+    ]);
+    expect(alice?.inferredFacts).toEqual([
+      {
+        property: 'http://example.org/grandparentOf',
+        object: 'http://example.org/carol',
+      },
+      {
+        property: 'http://example.org/relativeOf',
+        object: 'http://example.org/bob',
+      },
+    ]);
+  });
+
+  it('leaves dropped-property assertions, ambiguous chains and literal values in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:T a owl:Class .
+ex:loose a owl:ObjectProperty ; rdfs:domain ex:T .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:T ; rdfs:range ex:T .
+ex:q a owl:ObjectProperty ; rdfs:domain ex:T ; rdfs:range ex:T .
+ex:r a owl:ObjectProperty ; rdfs:domain ex:T ; rdfs:range ex:T ;
+  owl:propertyChainAxiom ( ex:p ex:q ) , ( ex:q ex:p ) .
+ex:x a ex:T ; ex:p ex:y ; ex:loose ex:z ; ex:label "text" .
+ex:y a owl:NamedIndividual .
+`;
+    const reading = await readOntologySource('mixed.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.droppedProperties).toBe(1);
+    expect(reading.individuals).toBe(2);
+    expect(reading.ignored).toBe(12);
+    expect(reading.document.properties).toEqual([
+      {
+        id: 'http://example.org/p',
+        kind: 'object',
+        domain: 'http://example.org/T',
+        range: 'http://example.org/T',
+      },
+      {
+        id: 'http://example.org/q',
+        kind: 'object',
+        domain: 'http://example.org/T',
+        range: 'http://example.org/T',
+      },
+      {
+        id: 'http://example.org/r',
+        kind: 'object',
+        domain: 'http://example.org/T',
+        range: 'http://example.org/T',
+      },
+    ]);
+    expect(reading.document.individuals).toEqual([
+      {
+        id: 'http://example.org/x',
+        types: ['http://example.org/T'],
+        facts: [{ property: 'http://example.org/p', object: 'http://example.org/y' }],
+      },
+      { id: 'http://example.org/y' },
+    ]);
+  });
+
+  it('leaves malformed, ambiguous and dropped-property chains unread and skips class-to-class statements', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:q a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:dropped a owl:ObjectProperty ; rdfs:domain ex:A .
+ex:data a owl:DatatypeProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:droppedChain a owl:ObjectProperty ; rdfs:domain ex:A ; owl:propertyChainAxiom ( ex:p ex:q ) .
+ex:dataChain a owl:DatatypeProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p ex:q ) .
+ex:single a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p ) .
+ex:dangling a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom _:broken .
+_:broken rdf:first ex:p .
+ex:badMember a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p ex:data ) .
+ex:badBlank a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p [ ] ) .
+ex:badUnknown a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p ex:ghost ) .
+ex:badDropped a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A ; owl:propertyChainAxiom ( ex:p ex:dropped ) .
+[ ] owl:propertyChainAxiom ( ex:p ex:q ) .
+ex:A ex:p ex:B .
+ex:x ex:p ex:y , ex:z .
+ex:y a ex:A .
+ex:z a owl:NamedIndividual .
+`;
+    const reading = await readOntologySource('chains.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(81);
+    expect(reading.ignored).toBe(41);
+    expect(reading.document.properties.every((property) => property.chain === undefined)).toBe(
+      true,
+    );
+    expect(reading.document.individuals).toEqual([
+      {
+        id: 'http://example.org/x',
+        facts: [
+          { property: 'http://example.org/p', object: 'http://example.org/y' },
+          { property: 'http://example.org/p', object: 'http://example.org/z' },
+        ],
+      },
+      { id: 'http://example.org/y', types: ['http://example.org/A'] },
+      { id: 'http://example.org/z' },
+    ]);
+  });
+
+  it('ignores operators on named subjects, a second operator, a non-expression complement and an undeclared type', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:NamedOp a owl:Class ; owl:intersectionOf ( ex:A ex:B ) .
+ex:TwoOps a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( ex:A ex:B ) ; owl:complementOf ex:A ] .
+ex:ResC a owl:Class ; owl:equivalentClass [ owl:complementOf [ a owl:Restriction ; owl:onProperty ex:p ] ] .
+ex:x a ex:UnknownClass .
+`;
+    const reading = await readOntologySource('shapes.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(25);
+    expect(reading.ignored).toBe(10);
+    expect(reading.expressions).toBe(1);
+    expect(reading.individuals).toBe(0);
+    expect(reading.document.expressions).toEqual([
+      {
+        id: 'expr:intersection(http://example.org/A, http://example.org/B)',
+        kind: 'intersection',
+        of: ['http://example.org/A', 'http://example.org/B'],
+        equivalentClass: ['http://example.org/TwoOps'],
+      },
+    ]);
   });
 });

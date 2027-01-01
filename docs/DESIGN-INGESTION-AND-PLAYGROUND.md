@@ -4388,3 +4388,78 @@ dispatched; round cost ¥0.
   with the arithmetic in the guard's comment; the second run is the one that passed. SOTA position unchanged (`S1` 94.55% vs
   Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
   `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 49. Status after round 244
+
+Round 244 extends the ontology reasoning reading with named individuals and property chains: the
+declared ABox subset an OWL 2 RL reader can replay — type closure, domain and range typing,
+super-properties and `prp-spo2` chain composition. No dependency was added, no export became an
+orphan, and no paid run was dispatched; round cost ¥0.
+
+- **Document shape.** `reasonOntology` accepts an optional `individuals` array; each entry is
+  `{ id, types?, facts? }` where `types` is a list of class ids and `facts` is a list of
+  `{ property, object }` over declared object properties and declared individuals. An object
+  property may carry `chain`: an ordered list of at least two declared object properties. Named
+  errors: a chain shorter than two members, a chain on a datatype property, a chain member that
+  names no declared object property, an individual id that is also a class id or a property id, a
+  duplicate individual id, a type naming an expression, a fact on a non-object property and a fact
+  naming an undeclared individual. A type naming an undeclared class stays legal and joins
+  `undeclared`; the result always carries `individuals` and `individualContradictions` (empty lists
+  when the document states no individuals), so existing readings keep their fields plus two empty
+  ones.
+- **Rules.** Facts are closed under `superProperties` (`prp-spo1`) and under every stated chain
+  (`prp-spo2`: `x -p₁-> … -pₙ-> z` derives `(x, p, z)`), iterated to a fixpoint so a derived fact or
+  a derived super-property can feed another chain; `walkChain` walks one chain left to right over
+  the fact store. A chain keeps its stated order (the one field in the reading that is not sorted,
+  because composition is ordered). Types start from the asserted types closed under the class
+  subsumption already computed (equivalence groups, named ancestors, class-expression rules), then
+  every fact types its subject with the closure of the property's domain and its object with the
+  closure of the range (`prp-dom`, `prp-rng`). Each individual prints `types` (asserted plus
+  inferred, sorted), `inferredTypes` (the derived members), `facts` (sorted by property then object)
+  and `inferredFacts`; an individual holding both ends of a disjoint pair is listed in
+  `individualContradictions` with that pair, separate from the class-level `contradictions`.
+- **View.** The reasoning panel gains an `individuals` metric and the `contradicted` badge now
+  also fires on an individual clash; the imported-ontology panel gains `individuals`. The property
+  list prints a `chain` span (`∘ p₁ p₂ …`); each individual prints its asserted `pg-types`, its
+  `pg-inferred-types` (`⊨ …`), its `pg-facts` and its `pg-inferred-facts`; an individual clash is a
+  `pg-individual-contradiction` line (`is both A and B`, or `is disjoint with itself`). Every model
+  name is escaped; a reading without individuals prints none of these nodes.
+- **Import.** `readOntologySource` maps `owl:propertyChainAxiom` lists on a declared object
+  property to that property's `chain` (stated order; unresolved lists, a list under two members, a
+  datatype member, a member that is not a surviving object property, a chain on a dropped property
+  and a property carrying more than one chain axiom stay in `ignored`). Individuals come from
+  `rdf:type owl:NamedIndividual`, `rdf:type <declared class>` and any triple whose predicate is a
+  surviving object property with both ends named and neither a class, a property nor an expression;
+  literal-valued assertions, assertions on dropped properties and class-to-class statements stay in
+  `ignored`. `ignored` is now the complement of a consumed-triple set, so the later chain and
+  individual passes take part in the same exact count; an existing Turtle fixture with
+  `ex:rex a ex:Dog` moved one triple from `ignored` to a typed individual, which is the intended
+  reading. The summary gains an `individuals` count.
+- **Tests.** `reasoning.test.ts` 25→34 (chain composition, super-property and domain/range typing,
+  chain over a derived super-property with an expression domain, stated chain order, a
+  self-referencing chain closure, individual contradictions, an undeclared type, an empty chain and
+  duplicate facts, and named refusals for every malformed chain, individual, type and fact),
+  `ontology-source.test.ts` 16→20 (Turtle family import with chain and individuals, dropped-property
+  assertions and ambiguous chains and literals in `ignored`, rejected chain shapes and
+  class-to-class statements, operators on named subjects and non-expression complements),
+  `reasoning-view.test.ts` 11→15 (asserted and inferred types and facts, individual contradiction
+  lines and badge, self-disjoint line with no empty list, imported individual count),
+  `qa-reasoning-routes.test.ts` 18→19 (uploaded Turtle with a chain rendered on the page). The
+  package is 1,023 tests in 86 files (+18); `reasoning.ts` is 100/100/100/100 and
+  `ontology-source.ts` 100/100/100/100 on the package run.
+- **Gates.** Export census: the three new reasoning types (`ReasoningFact`, `ReasoningIndividual`,
+  `ReasoningIndividualContradiction`) are read by `portal.ts`, so all three have a non-test caller
+  and the orphan count is unchanged; totals 3,920 exports / 2,349 with a caller / 1,571 orphans in
+  36 groups (`playground-surface` stays at 215), baseline rebuilt with a round-244 sentence in the
+  rationale. Release-candidate evidence re-emitted and matching: 8 packages, 31 gates, publishable;
+  `cortex-playground` 240 files / 3,006,371 B / `ff3d04a8f4ac0fbb…`; `cortex-io` and `cortex-core`
+  unchanged. Full `pnpm check` exit 0 in 13m00s; `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0
+  ratcheted (playground 77 files stat 99.79 / branch 99.45 / func 99.60 / line 99.86); tools pytest
+  4,948 passed / 54 skipped / 331 subtests; `guard:entry` all entries hold (the playground portable
+  entry is 67 files / 829,258 B, inside the 848 KiB budget); `guard:bundle` every package `+0`;
+  `guard:install` 8 packages, 1,725 files, 6,906 KiB (playground 240 / 685 KiB, io 360 / 956 KiB);
+  `manual:check` 12 pages / 114 examples / 97/97 contract options / 24 specifiers; `corpus:census`
+  read 296.69 / assemble 1898.15 / stored 2108.42 ms / ratio 0.16x; `docs:crosscheck` 84 of 85 with 1
+  skipped over 416 documents; `format` passes. SOTA position
+  unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
+  4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.

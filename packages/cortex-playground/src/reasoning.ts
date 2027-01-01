@@ -46,6 +46,45 @@
  * A class whose `equivalentClass` list names an expression carries the rendered expression in
  * `definitions` (`A ⊓ B`, `A ⊔ B`, `¬A`), so a reader sees why the inferred ancestors are there.
  *
+ * ## Individuals and property chains
+ *
+ * A sixth group of rules runs over the named individuals the document declares (optionally), and
+ * only over object property assertions between them — a literal-valued assertion is not read.
+ * The profiles stay the sound subset a reader can replay by hand:
+ *
+ * - `prp-dom` and `prp-rng`: an assertion `(x, p, y)` types `x` with every class implied by `p`'s
+ *   domain and `y` with every class implied by `p`'s range. An implied class is the term's
+ *   subsumption closure: its equivalence group, every named ancestor, and — when the term is a
+ *   class expression — every named class above the expression, the same closure the class reading
+ *   prints.
+ * - `prp-spo1`: an assertion of a sub-property entails the assertion of every super-property, so
+ *   the fact store is closed under `superProperties`.
+ * - `prp-spo2`: a property `p` with a `chain` `[p₁, …, pₙ]` (the ordered list the document
+ *   states) derives `(x, p, z)` whenever `x -p₁-> … -pₙ-> z` is already in the store. The list is
+ *   the one field kept in stated order, because a chain is a composition and not a set; the
+ *   fixpoint runs until neither a super-property nor a chain adds a fact, so a chain built on a
+ *   derived fact or a derived property reaches its own conclusion.
+ * - Type closure: an individual's types are closed under the class subsumption computed above
+ *   (equivalence groups, ancestors and class-expression rules), so a type derived through an
+ *   intersection or a union is reported like any other.
+ * - Contradiction: an individual whose type closure holds both ends of a `disjointWith` pair is
+ *   reported in `individualContradictions` with the pair — the individual-level sibling of the
+ *   unsatisfiable-class list, kept separate because "this class cannot have members" and "this
+ *   member cannot belong to the class it belongs to" are different sentences.
+ *
+ * `types` and `facts` are the closures; `inferredTypes` and `inferredFacts` are the members of each
+ * that the document did not state, so a page can mark what the rules added rather than showing an
+ * unlabelled blend of both.
+ *
+ * ## What the document refuses by name
+ *
+ * A property chain shorter than two members, a chain on a datatype property, a chain member that
+ * names no declared object property, an individual id that is also a class or property id, a type
+ * that names an expression, a fact whose property is not a declared object property and a fact
+ * whose object is not a declared individual are each a named error. A type or an object that
+ * names a class the document does not declare stays legal: the model is open there, and the name
+ * is reported in `undeclared` instead of being refused.
+ *
  * ## How the warnings are drawn
  *
  * A subclass cycle (`A subClassOf B`, `B subClassOf A`) is a modelling defect, not a reason to
@@ -68,9 +107,11 @@
  * same document always produces the same reading regardless of the order the classes, parents or
  * axioms were written in. Equivalence groups take the smallest code point as their root, which
  * makes every group-derived answer independent of which class was named first. `definition` text
- * sorts operands by code point for the same reason. `links` is the number of closure edges (the
- * sum of every class's ancestor count), including the edges contributed by a cycle and the
- * ancestors derived through class expressions.
+ * sorts operands by code point for the same reason. Individuals are sorted by id, their types and
+ * inferred types by code point, and their facts by property then object; the one field that keeps
+ * its stated order is a property's `chain`, because composition is ordered. `links` is the number
+ * of closure edges (the sum of every class's ancestor count), including the edges contributed by
+ * a cycle and the ancestors derived through class expressions.
  */
 
 import { codePointCompare } from '@agentix-e/cortex-core/ontology';
@@ -96,6 +137,37 @@ export type ReasoningProperty = {
   readonly range: string;
   /** Transitive `subPropertyOf` ancestors, excluding the property itself, sorted by code point. */
   readonly superProperties: readonly string[];
+  /**
+   * The ordered property chain this property is composed from (`owl:propertyChainAxiom`), when the
+   * document states one; the list keeps its stated composition order.
+   */
+  readonly chain?: readonly string[];
+};
+
+/** One object property assertion between two named individuals. */
+export type ReasoningFact = {
+  readonly property: string;
+  readonly object: string;
+};
+
+/** One individual: the closure of its types and object property facts, asserted and inferred. */
+export type ReasoningIndividual = {
+  readonly id: string;
+  /** Every type the individual holds, asserted or inferred, sorted by code point. */
+  readonly types: readonly string[];
+  /** The members of `types` the rules derived rather than the document stating them. */
+  readonly inferredTypes: readonly string[];
+  /** Every object property fact of the individual, sorted by property then object. */
+  readonly facts: readonly ReasoningFact[];
+  /** The members of `facts` the rules derived rather than the document stating them. */
+  readonly inferredFacts: readonly ReasoningFact[];
+};
+
+/** One individual that carries both ends of a `disjointWith` pair. */
+export type ReasoningIndividualContradiction = {
+  readonly individual: string;
+  /** The two disjoint classes, sorted by code point; both equal for a self-disjoint class. */
+  readonly disjoint: readonly [string, string];
 };
 
 /** One unsatisfiable class: both ends of a `disjointWith` pair lie inside its closure. */
@@ -122,6 +194,10 @@ export type OntologyReasoning = {
   readonly links: number;
   /** How many named class expressions the document carries. */
   readonly expressionCount: number;
+  /** Every declared individual, sorted by code point. */
+  readonly individuals: readonly ReasoningIndividual[];
+  /** Individuals that carry both ends of a disjoint pair, sorted by individual then pair. */
+  readonly individualContradictions: readonly ReasoningIndividualContradiction[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -170,6 +246,7 @@ type CheckedProperty = {
   readonly domain: string;
   readonly range: string;
   readonly parents: readonly string[];
+  readonly chain: readonly string[];
 };
 
 function checkProperty(raw: unknown): CheckedProperty {
@@ -185,13 +262,71 @@ function checkProperty(raw: unknown): CheckedProperty {
   if (!isNonBlankString(domain) || !isNonBlankString(range)) {
     throw new Error('reasonOntology needs every property to carry a non-blank domain and range');
   }
+  const chain = checkIdList(raw['chain'], 'chain', 'property');
+  if (chain.length === 1) {
+    throw new Error('reasonOntology needs a property chain to name at least two properties');
+  }
+  if (chain.length > 0 && kind !== 'object') {
+    throw new Error('reasonOntology needs a property chain to belong to an object property');
+  }
   return {
     id: raw['id'],
     kind,
     domain,
     range,
     parents: checkIdList(raw['subPropertyOf'], 'subPropertyOf', 'property'),
+    chain,
   };
+}
+
+type CheckedFact = {
+  readonly property: string;
+  readonly object: string;
+};
+
+type CheckedIndividual = {
+  readonly id: string;
+  readonly types: readonly string[];
+  readonly facts: readonly CheckedFact[];
+};
+
+/** The stated types of one individual: a list of non-blank class ids, never an expression id. */
+function checkIndividualTypes(
+  value: unknown,
+  individualId: string,
+  expressionIds: ReadonlySet<string>,
+): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((item) => !isNonBlankString(item))) {
+    throw new Error(
+      `reasonOntology needs the types of individual "${individualId}" to be class ids`,
+    );
+  }
+  const types = value as readonly string[];
+  if (types.some((type) => expressionIds.has(type))) {
+    throw new Error(
+      `reasonOntology needs the types of individual "${individualId}" to name classes, not class expressions`,
+    );
+  }
+  return types;
+}
+
+/** The stated facts of one individual: a list of `{property, object}` pairs of non-blank ids. */
+function checkIndividualFacts(value: unknown, individualId: string): readonly CheckedFact[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `reasonOntology needs the facts of individual "${individualId}" to be an array`,
+    );
+  }
+  return value.map((raw) => {
+    if (!isRecord(raw) || !isNonBlankString(raw['property']) || !isNonBlankString(raw['object'])) {
+      throw new Error(
+        `reasonOntology needs every fact of individual "${individualId}" to carry a non-blank property and object`,
+      );
+    }
+    return { property: raw['property'], object: raw['object'] };
+  });
 }
 
 type ExpressionKind = 'intersection' | 'union' | 'complement';
@@ -370,6 +505,63 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
     checkedById.set(property.id, property);
   }
+  for (const property of checkedById.values()) {
+    for (const member of property.chain) {
+      if (checkedById.get(member)?.kind !== 'object') {
+        throw new Error(
+          `reasonOntology needs the property chain of "${property.id}" to name declared object properties, not "${member}"`,
+        );
+      }
+    }
+  }
+
+  const rawIndividuals = document['individuals'];
+  const checkedIndividuals: CheckedIndividual[] = [];
+  const individualIds = new Set<string>();
+  if (rawIndividuals !== undefined) {
+    if (!Array.isArray(rawIndividuals)) {
+      throw new Error('reasonOntology needs individuals as an array');
+    }
+    for (const raw of rawIndividuals) {
+      if (!isRecord(raw) || !isNonBlankString(raw['id'])) {
+        throw new Error('reasonOntology needs every individual to carry a non-blank id');
+      }
+      const individualId = raw['id'];
+      if (individualIds.has(individualId)) {
+        throw new Error(`reasonOntology received duplicate individual id "${individualId}"`);
+      }
+      if (declared.has(individualId)) {
+        throw new Error(
+          `reasonOntology received an individual id "${individualId}" that is also a class id`,
+        );
+      }
+      if (checkedById.has(individualId)) {
+        throw new Error(
+          `reasonOntology received an individual id "${individualId}" that is also a property id`,
+        );
+      }
+      individualIds.add(individualId);
+      checkedIndividuals.push({
+        id: individualId,
+        types: checkIndividualTypes(raw['types'], individualId, expressionIds),
+        facts: checkIndividualFacts(raw['facts'], individualId),
+      });
+    }
+  }
+  for (const individual of checkedIndividuals) {
+    for (const fact of individual.facts) {
+      if (checkedById.get(fact.property)?.kind !== 'object') {
+        throw new Error(
+          `reasonOntology needs the facts of individual "${individual.id}" to name declared object properties, not "${fact.property}"`,
+        );
+      }
+      if (!individualIds.has(fact.object)) {
+        throw new Error(
+          `reasonOntology needs the facts of individual "${individual.id}" to name a declared individual, not "${fact.object}"`,
+        );
+      }
+    }
+  }
 
   // Every named id the document mentions takes part in the equivalence partition and the term
   // universe; expression ids live only in the expression node set.
@@ -398,6 +590,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     if (property.kind === 'object' && !expressionIds.has(property.range)) {
       namedIds.add(property.range);
     }
+  }
+  for (const individual of checkedIndividuals) {
+    for (const type of individual.types) namedIds.add(type);
   }
 
   // Equivalence groups: named class answers are computed on groups, never on a raw id.
@@ -556,6 +751,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         domain: property.domain,
         range: property.range,
         superProperties: Object.freeze([...superPropertiesOf(property.id)].sort(codePointCompare)),
+        ...(property.chain.length === 0
+          ? {}
+          : { chain: Object.freeze([...property.chain]) as readonly string[] }),
       }),
     );
 
@@ -651,6 +849,11 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       referenced.add(property.range);
     }
   }
+  for (const individual of checkedIndividuals) {
+    for (const type of individual.types) {
+      if (!declared.has(type)) referenced.add(type);
+    }
+  }
 
   const disjointPairs: [string, string][] = [];
   const seenPairs = new Set<string>();
@@ -691,6 +894,147 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
 
+  // Individuals: object property facts closed under super-properties (prp-spo1) and property
+  // chains (prp-spo2), then types closed under the class subsumption already computed plus the
+  // domain and range of every fact (prp-dom, prp-rng).
+  const orderedIndividuals = [...checkedIndividuals].sort((left, right) =>
+    codePointCompare(left.id, right.id),
+  );
+  /** property id -> subject id -> object ids, the working store of the fact fixpoint. */
+  const factStore = new Map<string, Map<string, Set<string>>>();
+  const addFact = (property: string, subject: string, object: string): boolean => {
+    let edges = factStore.get(property);
+    if (edges === undefined) {
+      edges = new Map();
+      factStore.set(property, edges);
+    }
+    let objects = edges.get(subject);
+    if (objects === undefined) {
+      objects = new Set();
+      edges.set(subject, objects);
+    }
+    if (objects.has(object)) return false;
+    objects.add(object);
+    return true;
+  };
+  const assertedFacts = new Set<string>();
+  for (const individual of checkedIndividuals) {
+    for (const fact of individual.facts) {
+      addFact(fact.property, individual.id, fact.object);
+      assertedFacts.add(factKey(individual.id, fact.property, fact.object));
+    }
+  }
+  /** Every object reachable from `from` by following `chain` left to right. */
+  const walkChain = (chain: readonly string[], from: string): Set<string> => {
+    let frontier = new Set<string>([from]);
+    for (const step of chain) {
+      const edges = factStore.get(step);
+      const next = new Set<string>();
+      for (const node of frontier) {
+        for (const target of edges?.get(node) ?? []) next.add(target);
+      }
+      frontier = next;
+    }
+    return frontier;
+  };
+  let growth = true;
+  while (growth) {
+    growth = false;
+    for (const property of properties) {
+      const edges = factStore.get(property.id);
+      if (edges === undefined) continue;
+      for (const superId of property.superProperties) {
+        for (const [subject, objects] of edges) {
+          for (const object of objects) {
+            if (addFact(superId, subject, object)) growth = true;
+          }
+        }
+      }
+    }
+    for (const property of properties) {
+      if (property.chain === undefined) continue;
+      for (const individual of orderedIndividuals) {
+        for (const target of walkChain(property.chain, individual.id)) {
+          if (addFact(property.id, individual.id, target)) growth = true;
+        }
+      }
+    }
+  }
+  /** Every named class implied by one class term: its group members and every named ancestor. */
+  const impliedClasses = (term: string): Set<string> => {
+    const found = new Set<string>();
+    for (const reachable of sup.get(nodeOf(term)) as Set<string>) {
+      if (expressionIds.has(reachable)) continue;
+      for (const member of membersOfGroup(reachable)) found.add(member);
+    }
+    return found;
+  };
+  const typeClosures = new Map<string, Set<string>>();
+  for (const individual of orderedIndividuals) typeClosures.set(individual.id, new Set());
+  for (const individual of orderedIndividuals) {
+    const holder = typeClosures.get(individual.id) as Set<string>;
+    for (const type of individual.types) {
+      for (const implied of impliedClasses(type)) holder.add(implied);
+    }
+  }
+  for (const property of properties) {
+    if (property.kind !== 'object') continue;
+    const edges = factStore.get(property.id);
+    if (edges === undefined) continue;
+    const domainClasses = impliedClasses(property.domain);
+    const rangeClasses = impliedClasses(property.range);
+    for (const [subject, objects] of edges) {
+      const subjectTypes = typeClosures.get(subject) as Set<string>;
+      for (const classId of domainClasses) subjectTypes.add(classId);
+      for (const object of objects) {
+        const objectTypes = typeClosures.get(object) as Set<string>;
+        for (const classId of rangeClasses) objectTypes.add(classId);
+      }
+    }
+  }
+  /** Every fact of one individual, sorted by property then object. */
+  const factsOf = (subject: string): ReasoningFact[] => {
+    const found: ReasoningFact[] = [];
+    for (const property of properties) {
+      const objects = factStore.get(property.id)?.get(subject);
+      if (objects === undefined) continue;
+      for (const object of [...objects].sort(codePointCompare)) {
+        found.push({ property: property.id, object });
+      }
+    }
+    return found;
+  };
+  const individuals: ReasoningIndividual[] = orderedIndividuals.map((individual) => {
+    const types = [...(typeClosures.get(individual.id) as Set<string>)].sort(codePointCompare);
+    const assertedTypes = new Set(individual.types);
+    const facts = factsOf(individual.id);
+    return Object.freeze({
+      id: individual.id,
+      types: Object.freeze(types),
+      inferredTypes: Object.freeze(types.filter((type) => !assertedTypes.has(type))),
+      facts: Object.freeze(facts),
+      inferredFacts: Object.freeze(
+        facts.filter(
+          (fact) => !assertedFacts.has(factKey(individual.id, fact.property, fact.object)),
+        ),
+      ),
+    });
+  });
+  const individualContradictions: ReasoningIndividualContradiction[] = [];
+  for (const individual of individuals) {
+    const types = new Set(individual.types);
+    for (const [first, second] of disjointPairs) {
+      if (types.has(first) && types.has(second)) {
+        individualContradictions.push(
+          Object.freeze({
+            individual: individual.id,
+            disjoint: Object.freeze([first, second]) as readonly [string, string],
+          }),
+        );
+      }
+    }
+  }
+
   const links = classes.reduce((total, entry) => total + entry.ancestors.length, 0);
   return Object.freeze({
     id,
@@ -701,5 +1045,11 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     contradictions: Object.freeze(contradictions),
     links,
     expressionCount: checkedExpressions.length,
+    individuals: Object.freeze(individuals),
+    individualContradictions: Object.freeze(individualContradictions),
   });
+}
+
+function factKey(subject: string, property: string, object: string): string {
+  return `${subject}\u0000${property}\u0000${object}`;
 }

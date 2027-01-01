@@ -27,6 +27,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'ontology', value: 'animals' } },
         { kind: 'metric', props: { label: 'classes', value: '3' } },
         { kind: 'metric', props: { label: 'expressions', value: '0' } },
+        { kind: 'metric', props: { label: 'individuals', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '2' } },
         { kind: 'metric', props: { label: 'links', value: '3' } },
         { kind: 'metric', props: { label: 'undeclared', value: '2' } },
@@ -53,6 +54,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'ontology', value: 'loop' } },
         { kind: 'metric', props: { label: 'classes', value: '2' } },
         { kind: 'metric', props: { label: 'expressions', value: '0' } },
+        { kind: 'metric', props: { label: 'individuals', value: '0' } },
         { kind: 'metric', props: { label: 'properties', value: '0' } },
         { kind: 'metric', props: { label: 'links', value: '2' } },
         { kind: 'metric', props: { label: 'undeclared', value: '0' } },
@@ -147,6 +149,7 @@ describe('renderReasoningPage', () => {
       ignored: 2,
       droppedProperties: 1,
       expressions: 0,
+      individuals: 0,
     });
     const sourceAt = html.indexOf('<section class="pg-source">');
     const panelAt = html.indexOf('class="pg-panel"');
@@ -203,6 +206,7 @@ describe('renderReasoningPage', () => {
         ignored: 0,
         droppedProperties: 0,
         expressions: 0,
+        individuals: 0,
       }),
     ).toThrow(/portal refused the ontology source view/);
   });
@@ -243,6 +247,95 @@ describe('renderReasoningPage', () => {
     const unsafe = reasonOntology({ id: 'bad<x>', classes: [], properties: [] });
     expect(() => renderReasoningPage(unsafe)).toThrow(
       /portal refused the reasoning view: root\.children\[0\]\.props\.value/,
+    );
+  });
+});
+
+describe('renderReasoningPage individuals', () => {
+  it('prints asserted and inferred types and facts for each individual', () => {
+    const reasoning = reasonOntology({
+      id: 'abox',
+      classes: [{ id: 'A', subClassOf: ['C'] }, { id: 'C' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A', chain: ['p', 'p'] },
+      ],
+      individuals: [
+        { id: 'x', types: ['A'], facts: [{ property: 'p', object: 'y' }] },
+        { id: 'y', facts: [{ property: 'p', object: 'z' }] },
+        { id: 'z' },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-metric-label">individuals</span><strong class="pg-metric-value">3</strong>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>x</code> <span class="pg-types">A</span> ' +
+        '<span class="pg-inferred-types">⊨ C</span> <span class="pg-facts">p → y</span> ' +
+        '<span class="pg-inferred-facts">⊨ q → z</span></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>y</code> <span class="pg-inferred-types">⊨ A, C</span> ' +
+        '<span class="pg-facts">p → z</span></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>z</code> <span class="pg-inferred-types">⊨ A, C</span></li>',
+    );
+  });
+
+  it('prints individual contradictions, the chain and a contradicted badge with escaped ids', () => {
+    const reasoning = reasonOntology({
+      id: 'clash',
+      classes: [{ id: 'A', disjointWith: ['B'] }, { id: 'B' }, { id: 'S', disjointWith: ['S'] }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A', chain: ['p', 'p'] }],
+      individuals: [
+        { id: 'a<b>', types: ['A', 'B'] },
+        { id: 's', types: ['S', 'A'] },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<li class="pg-individual-contradiction"><code>a&lt;b&gt;</code> is both <code>A</code> and <code>B</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual-contradiction"><code>s</code> is disjoint with itself</li>',
+    );
+    expect(html).toContain('<span class="pg-chain">∘ p p</span>');
+    expect(html).not.toContain('<b>');
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([{ kind: 'badge', props: { text: 'contradicted', tone: 'gap' } }]),
+    );
+  });
+
+  it('prints an individual that is disjoint with itself once and keeps the page free of an empty list', () => {
+    const selfClash = renderReasoningPage(
+      reasonOntology({
+        id: 'self',
+        classes: [{ id: 'S', disjointWith: ['S'] }],
+        properties: [],
+        individuals: [{ id: 'only', types: ['S'] }],
+      }),
+    );
+    expect(selfClash).toContain(
+      '<li class="pg-individual-contradiction"><code>only</code> is disjoint with itself</li>',
+    );
+    const noIndividuals = renderReasoningPage(model());
+    expect(noIndividuals).not.toContain('pg-individuals');
+    expect(noIndividuals).not.toContain('pg-individual-contradiction');
+  });
+
+  it('reports the imported individual count in the source panel', () => {
+    const html = renderReasoningPage(model(), {
+      formatId: 'turtle',
+      triples: 20,
+      ignored: 0,
+      droppedProperties: 0,
+      expressions: 0,
+      individuals: 3,
+    });
+    expect(html).toContain(
+      '<span class="pg-metric-label">individuals</span><strong class="pg-metric-value">3</strong>',
     );
   });
 });

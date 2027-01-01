@@ -97,6 +97,8 @@ const OWL_MEMBERS = `${OWL_NAMESPACE}members`;
 const OWL_INTERSECTION_OF = `${OWL_NAMESPACE}intersectionOf`;
 const OWL_UNION_OF = `${OWL_NAMESPACE}unionOf`;
 const OWL_COMPLEMENT_OF = `${OWL_NAMESPACE}complementOf`;
+const OWL_PROPERTY_CHAIN_AXIOM = `${OWL_NAMESPACE}propertyChainAxiom`;
+const OWL_NAMED_INDIVIDUAL = `${OWL_NAMESPACE}NamedIndividual`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -121,6 +123,7 @@ type ImportedProperty = {
   readonly domain: string;
   readonly range: string;
   readonly subPropertyOf?: readonly string[];
+  readonly chain?: readonly string[];
 };
 
 /** One class expression in the imported document, with its structural id and operands. */
@@ -132,12 +135,20 @@ type ImportedExpression = {
   readonly equivalentClass?: readonly string[];
 };
 
+/** One individual in the imported document: its named types and its object property facts. */
+type ImportedIndividual = {
+  readonly id: string;
+  readonly types?: readonly string[];
+  readonly facts?: readonly { readonly property: string; readonly object: string }[];
+};
+
 /** The document the reasoner reasons over, as the import produces it. */
 type ImportedOntology = {
   readonly id: string;
   readonly classes: readonly ImportedClass[];
   readonly expressions?: readonly ImportedExpression[];
   readonly properties: readonly ImportedProperty[];
+  readonly individuals?: readonly ImportedIndividual[];
 };
 
 /** What the page prints about an import: the format it decoded as and what the mapping saw. */
@@ -147,6 +158,7 @@ export type OntologySourceSummary = {
   readonly ignored: number;
   readonly droppedProperties: number;
   readonly expressions: number;
+  readonly individuals: number;
 };
 
 /** One imported upload: the document and its summary, or the refusals that stopped the mapping. */
@@ -431,8 +443,8 @@ export async function readOntologySource(
       consumedExpressionTriples.add(expressionTripleKey(triple));
     }
   }
-  let ignored = 0;
-  for (const triple of triples) {
+  const consumed = new Set<number>();
+  for (const [index, triple] of triples.entries()) {
     let supported = false;
     if (triple.predicate === RDF_TYPE && triple.objectKind === 'iri') {
       if (
@@ -521,13 +533,7 @@ export async function readOntologySource(
       addTo(triple.predicate === RDFS_DOMAIN ? domains : ranges, triple.subject, triple.object);
       supported = true;
     }
-    if (
-      !supported &&
-      !isDisjointListTriple(triple, listNodes) &&
-      !consumedExpressionTriples.has(expressionTripleKey(triple))
-    ) {
-      ignored += 1;
-    }
+    if (supported) consumed.add(index);
   }
   if (classIds.size === 0) {
     return {
@@ -542,6 +548,64 @@ export async function readOntologySource(
       ],
     };
   }
+  // Properties the document shape can carry: a single declared domain and a single declared
+  // range. Chains and assertions are read only for these; everything else stays counted ignored.
+  const survivingProperties = new Set<string>();
+  let droppedProperties = 0;
+  for (const id of [...propertyKinds.keys()].sort(codePointCompare)) {
+    const declaredDomains = domains.get(id);
+    const declaredRanges = ranges.get(id);
+    if (
+      declaredDomains === undefined ||
+      declaredDomains.size !== 1 ||
+      declaredRanges === undefined ||
+      declaredRanges.size !== 1
+    ) {
+      droppedProperties += 1;
+      continue;
+    }
+    survivingProperties.add(id);
+  }
+  // Property chains: `p owl:propertyChainAxiom ( p1 p2 ... )` is read for a surviving object
+  // property whose list resolves to rdf:nil with at least two named surviving object properties.
+  // A property carrying more than one chain axiom is left unread rather than picking one of them.
+  type ChainCandidate = {
+    readonly index: number;
+    readonly members: readonly string[];
+    readonly nodes: readonly string[];
+  };
+  const chainCandidates = new Map<string, ChainCandidate[]>();
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_PROPERTY_CHAIN_AXIOM) continue;
+    if (!isNamed(triple.subject) || propertyKinds.get(triple.subject) !== 'object') continue;
+    if (!survivingProperties.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null || list.members.length < 2) continue;
+    const valid = list.members.every(
+      (member) =>
+        isNamed(member) &&
+        propertyKinds.get(member) === 'object' &&
+        survivingProperties.has(member),
+    );
+    if (!valid) continue;
+    const candidate: ChainCandidate = {
+      index,
+      members: [...list.members],
+      nodes: list.nodes,
+    };
+    const existing = chainCandidates.get(triple.subject);
+    if (existing === undefined) chainCandidates.set(triple.subject, [candidate]);
+    else existing.push(candidate);
+  }
+  const chains = new Map<string, readonly string[]>();
+  const chainListNodes = new Set<string>();
+  for (const [propertyId, candidates] of chainCandidates) {
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0] as ChainCandidate;
+    chains.set(propertyId, candidate.members);
+    consumed.add(candidate.index);
+    for (const node of candidate.nodes) chainListNodes.add(node);
+  }
   const classes: ImportedClass[] = [...classIds].sort(codePointCompare).map((id) => {
     const stated = parents.get(id);
     const equivalent = equivalents.get(id);
@@ -555,30 +619,6 @@ export async function readOntologySource(
       ...(disjoint === undefined ? {} : { disjointWith: [...disjoint].sort(codePointCompare) }),
     };
   });
-  const properties: ImportedProperty[] = [];
-  let droppedProperties = 0;
-  for (const id of [...propertyKinds.keys()].sort(codePointCompare)) {
-    const kind = propertyKinds.get(id) as 'object' | 'datatype';
-    const declaredDomains = domains.get(id);
-    const declaredRanges = ranges.get(id);
-    if (
-      declaredDomains === undefined ||
-      declaredDomains.size !== 1 ||
-      declaredRanges === undefined ||
-      declaredRanges.size !== 1
-    ) {
-      droppedProperties += 1;
-      continue;
-    }
-    const supers = superProperties.get(id);
-    properties.push({
-      id,
-      kind,
-      domain: declaredDomains.values().next().value as string,
-      range: declaredRanges.values().next().value as string,
-      ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
-    });
-  }
   const expressionById = new Map<string, BuiltExpression>();
   for (const built of builtByNode.values()) expressionById.set(built.id, built);
   const expressions: ImportedExpression[] = [...expressionById.values()]
@@ -596,6 +636,103 @@ export async function readOntologySource(
           : { equivalentClass: [...equivalent].sort(codePointCompare) }),
       };
     });
+  const properties: ImportedProperty[] = [];
+  for (const id of [...propertyKinds.keys()].sort(codePointCompare)) {
+    if (!survivingProperties.has(id)) continue;
+    const kind = propertyKinds.get(id) as 'object' | 'datatype';
+    const declaredDomains = domains.get(id) as Set<string>;
+    const declaredRanges = ranges.get(id) as Set<string>;
+    const supers = superProperties.get(id);
+    const chain = chains.get(id);
+    properties.push({
+      id,
+      kind,
+      domain: declaredDomains.values().next().value as string,
+      range: declaredRanges.values().next().value as string,
+      ...(supers === undefined ? {} : { subPropertyOf: [...supers].sort(codePointCompare) }),
+      ...(chain === undefined ? {} : { chain }),
+    });
+  }
+  // Individuals: named resources that are not classes, properties or class expressions. An
+  // `rdf:type owl:NamedIndividual` declares one, `rdf:type <declared class>` asserts a type, and a
+  // triple whose predicate is a surviving object property with both ends named asserts a fact and
+  // declares both ends. Literal-valued assertions, assertions on dropped properties and every other
+  // triple stay out of the document and stay counted in `ignored`.
+  type IndividualDraft = {
+    readonly types: Set<string>;
+    readonly facts: Map<string, Set<string>>;
+  };
+  const individualsById = new Map<string, IndividualDraft>();
+  const individualOf = (id: string): IndividualDraft => {
+    let entry = individualsById.get(id);
+    if (entry === undefined) {
+      entry = { types: new Set(), facts: new Map() };
+      individualsById.set(id, entry);
+    }
+    return entry;
+  };
+  const isEntity = (term: string): boolean =>
+    !isNamed(term) || classIds.has(term) || propertyKinds.has(term) || expressionById.has(term);
+  for (const [index, triple] of triples.entries()) {
+    if (consumed.has(index)) continue;
+    if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
+    if (!isNamed(triple.subject) || isEntity(triple.subject)) continue;
+    if (triple.object === OWL_NAMED_INDIVIDUAL) {
+      individualOf(triple.subject);
+      consumed.add(index);
+    } else if (classIds.has(triple.object)) {
+      individualOf(triple.subject).types.add(triple.object);
+      consumed.add(index);
+    }
+  }
+  for (const [index, triple] of triples.entries()) {
+    if (consumed.has(index)) continue;
+    if (triple.objectKind !== 'iri') continue;
+    if (!isNamed(triple.subject) || !isNamed(triple.object)) continue;
+    if (propertyKinds.get(triple.predicate) !== 'object') continue;
+    if (!survivingProperties.has(triple.predicate)) continue;
+    if (isEntity(triple.subject) || isEntity(triple.object)) continue;
+    const subject = individualOf(triple.subject);
+    individualOf(triple.object);
+    let objects = subject.facts.get(triple.predicate);
+    if (objects === undefined) {
+      objects = new Set();
+      subject.facts.set(triple.predicate, objects);
+    }
+    objects.add(triple.object);
+    consumed.add(index);
+  }
+  const individuals: ImportedIndividual[] = [...individualsById.keys()]
+    .sort(codePointCompare)
+    .map((id) => {
+      const entry = individualsById.get(id) as IndividualDraft;
+      const facts: { readonly property: string; readonly object: string }[] = [];
+      for (const property of [...entry.facts.keys()].sort(codePointCompare)) {
+        for (const object of [...(entry.facts.get(property) as Set<string>)].sort(
+          codePointCompare,
+        )) {
+          facts.push({ property, object });
+        }
+      }
+      return {
+        id,
+        ...(entry.types.size === 0 ? {} : { types: [...entry.types].sort(codePointCompare) }),
+        ...(facts.length === 0 ? {} : { facts }),
+      };
+    });
+  let ignored = 0;
+  for (const [index, triple] of triples.entries()) {
+    if (consumed.has(index)) continue;
+    if (isDisjointListTriple(triple, listNodes)) continue;
+    if (consumedExpressionTriples.has(expressionTripleKey(triple))) continue;
+    if (
+      chainListNodes.has(triple.subject) &&
+      (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
+    ) {
+      continue;
+    }
+    ignored += 1;
+  }
   return {
     ok: true,
     formatId: chunks.formatId,
@@ -603,11 +740,13 @@ export async function readOntologySource(
     ignored,
     droppedProperties,
     expressions: expressions.length,
+    individuals: individuals.length,
     document: {
       id: ontologyIdOf(ontologyIri, fileName),
       classes,
       ...(expressions.length === 0 ? {} : { expressions }),
       properties,
+      ...(individuals.length === 0 ? {} : { individuals }),
     },
   };
 }

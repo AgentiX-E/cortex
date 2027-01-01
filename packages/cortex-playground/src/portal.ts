@@ -20,7 +20,13 @@ import { qaComponent } from './qa-view.js';
 import type { Passage, QaAnswer, QaVersionFilter } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import { reasoningDiagramOf } from './reasoning-svg.js';
-import type { OntologyReasoning, ReasoningContradiction } from './reasoning.js';
+import type {
+  OntologyReasoning,
+  ReasoningContradiction,
+  ReasoningFact,
+  ReasoningIndividual,
+  ReasoningIndividualContradiction,
+} from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
 import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
@@ -666,6 +672,7 @@ function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
         props: { label: 'dropped properties', value: String(source.droppedProperties) },
       },
       { kind: 'metric', props: { label: 'expressions', value: String(source.expressions) } },
+      { kind: 'metric', props: { label: 'individuals', value: String(source.individuals) } },
     ],
   };
 }
@@ -681,6 +688,52 @@ function ontologySourceComponent(source: OntologySourceSummary): TreeNode {
  * the class's closure reaches a class that is disjoint with itself, which is printed as its own
  * sentence rather than "both A and A".
  */
+function factText(facts: readonly ReasoningFact[]): string {
+  return facts
+    .map((fact) => `${escapeHtml(fact.property)} → ${escapeHtml(fact.object)}`)
+    .join(', ');
+}
+
+/**
+ * One individual line: its asserted types, its inferred types, its asserted facts and its inferred
+ * facts, each group printed only when non-empty and every name escaped as text.
+ */
+function individualItem(entry: ReasoningIndividual): string {
+  const inferredTypes = new Set(entry.inferredTypes);
+  const assertedTypes = entry.types.filter((type) => !inferredTypes.has(type));
+  const inferredKeys = new Set(
+    entry.inferredFacts.map((fact) => `${fact.property}\u0000${fact.object}`),
+  );
+  const assertedFacts = entry.facts.filter(
+    (fact) => !inferredKeys.has(`${fact.property}\u0000${fact.object}`),
+  );
+  const types =
+    assertedTypes.length === 0
+      ? ''
+      : ` <span class="pg-types">${assertedTypes.map((type) => escapeHtml(type)).join(', ')}</span>`;
+  const inferred =
+    entry.inferredTypes.length === 0
+      ? ''
+      : ` <span class="pg-inferred-types">⊨ ${entry.inferredTypes.map((type) => escapeHtml(type)).join(', ')}</span>`;
+  const facts =
+    assertedFacts.length === 0 ? '' : ` <span class="pg-facts">${factText(assertedFacts)}</span>`;
+  const derived =
+    entry.inferredFacts.length === 0
+      ? ''
+      : ` <span class="pg-inferred-facts">⊨ ${factText(entry.inferredFacts)}</span>`;
+  return `<li class="pg-individual"><code>${escapeHtml(entry.id)}</code>${types}${inferred}${facts}${derived}</li>`;
+}
+
+/** One individual contradiction line: the individual holds both ends of a disjoint pair. */
+function individualContradictionItem(entry: ReasoningIndividualContradiction): string {
+  const subject = `<code>${escapeHtml(entry.individual)}</code>`;
+  const [first, second] = entry.disjoint;
+  if (first === second) {
+    return `<li class="pg-individual-contradiction">${subject} is disjoint with itself</li>`;
+  }
+  return `<li class="pg-individual-contradiction">${subject} is both <code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code></li>`;
+}
+
 function contradictionItem(entry: ReasoningContradiction): string {
   const subject = `<code>${escapeHtml(entry.class)}</code>`;
   const [first, second] = entry.disjoint;
@@ -716,6 +769,12 @@ export function renderReasoningPage(
     reasoning.contradictions.length === 0
       ? ''
       : `<ul class="pg-contradictions">${reasoning.contradictions.map(contradictionItem).join('')}</ul>`;
+  const individualContradictions =
+    reasoning.individualContradictions.length === 0
+      ? ''
+      : `<ul class="pg-individual-contradictions">${reasoning.individualContradictions
+          .map(individualContradictionItem)
+          .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
       ? ''
@@ -749,6 +808,10 @@ export function renderReasoningPage(
     reasoning.classes.length === 0
       ? '<p class="pg-empty">No classes declared.</p>'
       : `<ul class="pg-classes">${items}</ul>`;
+  const individuals =
+    reasoning.individuals.length === 0
+      ? ''
+      : `<ul class="pg-individuals">${reasoning.individuals.map(individualItem).join('')}</ul>`;
   const properties =
     reasoning.properties.length === 0
       ? ''
@@ -758,17 +821,21 @@ export function renderReasoningPage(
               property.superProperties.length === 0
                 ? ''
                 : ` <span class="pg-super-properties">⊑ ${property.superProperties.map((id) => escapeHtml(id)).join(', ')}</span>`;
+            const chain =
+              property.chain === undefined
+                ? ''
+                : ` <span class="pg-chain">∘ ${property.chain.map((id) => escapeHtml(id)).join(' ')}</span>`;
             return (
               `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
               `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
               `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
-              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}</li>`
+              `<span class="pg-range">${escapeHtml(property.range)}</span>${supers}${chain}</li>`
             );
           })
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${cyclic}${undeclared}${classes}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${cyclic}${undeclared}${classes}${individuals}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

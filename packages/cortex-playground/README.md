@@ -558,11 +558,31 @@ to, recursively and with sorted operands (`(A ⊓ B)`, `(A ⊔ B)`, `¬A`). Expr
 (`expr:intersection(A, B)`, sorted operands), so two uploads that state the same expression with
 different blank-node labels produce the same document; an expression id may not equal a class id,
 `disjointWith` may not name an expression, and a union or intersection operand naming no declared
-class is reported in `undeclared`. `reasoningComponent` is the closed summary (ontology id, class,
-expression, property, link, undeclared, equivalent-pair and contradiction metrics, a `cyclic` or
-`closed` badge and a `contradicted` or `consistent` badge) and
+class is reported in `undeclared`.
+
+An optional `individuals` array — each `{ id, types?, facts? }` with `facts` a list of
+`{ property, object }` over declared object properties and declared individuals — and an optional
+`chain` on an object property (an ordered list of at least two declared object properties) extend
+the reading to named individuals and property chains with a declared OWL 2 RL subset: an assertion
+`(x, p, y)` types `x` with every class implied by `p`'s domain and `y` with every class implied by
+`p`'s range (`prp-dom`, `prp-rng`, where `implied` is the term's subsumption closure including
+class expressions), entails every super-property of `p` (`prp-spo1`), and a chain `[p₁ … pₙ]`
+derives `(x, p, z)` from `x -p₁-> … -pₙ-> z` (`prp-spo2`); both close to a fixpoint. Each
+individual carries the closure of its types (`types`) and its facts (`facts`, sorted by property
+then object) plus the members the rules added (`inferredTypes`, `inferredFacts`), so a reader can
+tell asserted from derived. A `chain` keeps its stated order because composition is ordered, and an
+individual holding both ends of a `disjointWith` pair is reported in `individualContradictions`.
+Chains shorter than two members, chains on datatype properties, chain members that are not declared
+object properties, individual ids that collide with a class or property id, types naming an
+expression, facts on a non-object property and facts naming an undeclared individual are named
+errors; a type naming an undeclared class is reported in `undeclared`.
+
+`reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
+link, undeclared, equivalent-pair and contradiction metrics, a `cyclic` or `closed` badge and a
+`contradicted` or `consistent` badge — an individual clash also marks the model contradicted) and
 `renderReasoningPage` prints the escaped classes, ancestors, equivalents, inherited properties,
-definitions, super-properties, contradiction lines and warnings, and draws the class hierarchy
+definitions, super-properties, contradiction lines, the individuals with their asserted and
+inferred types and facts, the individual contradiction lines and warnings, and draws the class hierarchy
 as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
 several direct parents is drawn once under the first and the extra links are counted, a class whose
@@ -582,7 +602,16 @@ parent (and declares its subject), a named `owl:equivalentClass` and a named `ow
 state a symmetric equivalence or disjointness (both directions are written into the document),
 `rdf:type owl:ObjectProperty` / `rdf:type owl:DatatypeProperty` declares a property, a named
 `rdfs:subPropertyOf` states a property parent and a named `rdfs:domain` / `rdfs:range` states a
-property's ends. An `owl:Ontology` subject names the document, otherwise the file stem does. So
+property's ends. An `owl:propertyChainAxiom` list on a declared object property whose members are
+all declared object properties with a single domain and range becomes that property's `chain` in
+the stated list order (a property carrying more than one chain axiom, a dangling list, a list under
+two members, a chain on a datatype property, a member that is not a surviving object property or a
+chain on a dropped property stay in `ignored`); `rdf:type owl:NamedIndividual`, a named
+`rdf:type <declared class>` and a triple whose predicate is a surviving object property with both
+ends named (and neither a class, a property nor an expression) declare individuals and facts, an
+individual id that is also a class, property or expression is not read, and literal-valued
+assertions, assertions on dropped properties and class-to-class statements stay in `ignored`. An
+`owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`
 RDF list — how RDF/XML and Turtle state `DisjointClasses(:A :B :C)` — is expanded into pairwise
@@ -601,10 +630,10 @@ expression's `subClassOf`; the triples that built a resolved expression (its typ
 its list links) count as read. A looping or dangling list, an operand that is a blank node which is
 not an expression (such as a restriction), and a complement of a literal stay out of the document and
 their triples stay in `ignored`. The answer page prints an `Imported ontology` panel (format,
-triples, ignored, dropped properties, expressions) before the reasoning summary: `ignored` counts
-every triple outside that subset (labels, individuals, blank-node restrictions, unresolved
-expressions, `owl:AllDisjointProperties` lists) and `droppedProperties` counts properties that do
-not end with exactly one domain and one range. A JSON document and an ontology
+triples, ignored, dropped properties, expressions, individuals) before the reasoning summary:
+`ignored` counts every triple outside that subset (labels, literal-valued assertions, blank-node
+restrictions, unresolved expressions and chains, `owl:AllDisjointProperties` lists) and
+`droppedProperties` counts properties that do not end with exactly one domain and one range. A JSON document and an ontology
 file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
 decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple
 shaped chunk is `no-triples` and a graph that declares no class is `no-classes`:
@@ -620,9 +649,18 @@ import {
 const reasoning = reasonOntology({
   id: 'shop',
   classes: [{ id: 'Entity' }, { id: 'Customer', subClassOf: ['Entity'] }],
-  properties: [{ id: 'owner', kind: 'object', domain: 'Customer', range: 'Entity' }],
+  properties: [
+    { id: 'owner', kind: 'object', domain: 'Entity', range: 'Customer' },
+    { id: 'parentCompany', kind: 'object', domain: 'Customer', range: 'Customer', chain: ['owner', 'owner'] },
+  ],
+  individuals: [
+    { id: 'shop1', types: ['Entity'], facts: [{ property: 'owner', object: 'acme' }] },
+    { id: 'acme', types: ['Customer'], facts: [{ property: 'owner', object: 'holdings' }] },
+    { id: 'holdings', types: ['Customer'] },
+  ],
 });
 const ancestors = reasoning.classes[0]?.ancestors; // ['Entity'] for Customer
+const derived = reasoning.individuals[2]?.inferredFacts; // parentCompany -> holdings for shop1
 void reasoningComponent(reasoning);
 void reasoningDiagramOf(reasoning);
 void renderReasoningPage(reasoning);
