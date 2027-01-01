@@ -158,10 +158,11 @@ const PLAN = {
       // magnitude over it); a `node:` builtin reached from here fails the portable walk before size
       // is consulted at all. Rounds 254-257 added the SHACL-JS executable families (`sh:js`,
       // `sh:JSTarget`, `sh:JSRule` and `sh:JSValidator` in `shapes.ts`, with the port contract in
-      // `js-port.ts`), and round 258 the last one (`sh:JSFunction` declarations and
-      // `callJsFunction`): 63 files, 1,179,293 B (1151 KiB); 1151 x 1.08 = 1243.1 KiB, recorded as
-      // 1243 so the budget stays under its own arithmetic.
-      budget: 1243 * 1024,
+      // `js-port.ts`), round 258 the last JavaScript one (`sh:JSFunction` declarations and
+      // `callJsFunction`), and round 259 the SPARQL counterpart (`sh:SPARQLFunction` declarations
+      // and `callSparqlFunction`): 63 files, 1,191,011 B (1163 KiB); 1163 x 1.08 = 1256.0 KiB,
+      // recorded as 1256 so the budget stays under its own arithmetic.
+      budget: 1256 * 1024,
     },
   ],
   'packages/cortex-ai': [

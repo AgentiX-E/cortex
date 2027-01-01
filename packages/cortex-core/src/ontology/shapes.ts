@@ -431,6 +431,27 @@ export type JsFunction = {
 };
 
 /**
+ * One SPARQL-based function (`sh:SPARQLFunction`, SHACL-AF §5.4): an IRI that declares a function
+ * an engine can call as an ASK or SELECT query.
+ *
+ * `form` is `ask` or `select`, the one query the declaration carries (§5.4: "exactly one value for
+ * either `sh:ask` or `sh:select`"); `query` is that query text with its `sh:prefixes` declarations
+ * prepended, ready to hand to a {@link QueryPort}. `parameters` is in call order by the same
+ * SHACL-AF §5.2 rule the JavaScript function uses, and each argument is pre-bound to the `$name`
+ * variable of its parameter (§5.4). `returnType` is documentation here: §5.3 states that the
+ * declared type "may serve for documentation purposes only", and a SPARQL query returns the term
+ * it binds. `problem` is the named reason the function cannot be called.
+ */
+export type SparqlFunction = {
+  readonly id: string;
+  readonly form: 'ask' | 'select';
+  readonly query: string;
+  readonly parameters: readonly JsFunctionParameter[];
+  readonly returnType?: string;
+  readonly problem?: string;
+};
+
+/**
  * One SHACL rule (`sh:rule`): a SPARQL rule (`sh:SPARQLRule`), a triple rule (`sh:TripleRule`)
  * carrying the node expressions of `sh:subject`/`sh:predicate`/`sh:object`, or a JavaScript rule
  * (`sh:JSRule`, SHACL-JS §9) naming a function and its library closure.
@@ -558,6 +579,11 @@ export type ShapesGraph = {
    * order. Absent when the shapes graph declares none.
    */
   readonly jsFunctions?: readonly JsFunction[];
+  /**
+   * The SPARQL-based functions (`sh:SPARQLFunction`, SHACL-AF §5.4) the shapes graph declares, in
+   * IRI order. Absent when the shapes graph declares none.
+   */
+  readonly sparqlFunctions?: readonly SparqlFunction[];
 };
 
 export type ValidationResult = {
@@ -1080,6 +1106,14 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   if (jsFunctionBlankNodes > 0) {
     ignored.add('sh:JSFunction (a blank node declares no function)');
   }
+  const {
+    functions: sparqlFunctions,
+    parameterNodes: sparqlFunctionParameters,
+    blankNodes: sparqlFunctionBlankNodes,
+  } = readSparqlFunctions(index);
+  if (sparqlFunctionBlankNodes > 0) {
+    ignored.add('sh:SPARQLFunction (a blank node declares no function)');
+  }
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -1144,6 +1178,8 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   // A `sh:JSFunction` parameter declaration carries `sh:path` like a property shape and is not a
   // shape; reading it as one would make a function's argument list a stray property shape.
   for (const key of jsFunctionParameters) roots.delete(key);
+  // A `sh:SPARQLFunction` parameter declaration is read the same way.
+  for (const key of sparqlFunctionParameters) roots.delete(key);
   for (const quadruple of index.match({ p: iri(`${SHACL}target`) }))
     roots.delete(termKey(quadruple.o));
   for (const quadruple of index.match({ p: iri(`${SHACL}rule`) }))
@@ -1267,6 +1303,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       ? {}
       : { ruleSets: ruleSets.sort((a, b) => codePointCompare(a.id, b.id)) }),
     ...(jsFunctions.length === 0 ? {} : { jsFunctions }),
+    ...(sparqlFunctions.length === 0 ? {} : { sparqlFunctions }),
   };
 }
 
@@ -2080,69 +2117,105 @@ function discoverTargetTypes(index: QuadIndex): {
 }
 
 /**
- * Discover the JavaScript function declarations of a shapes graph (`sh:JSFunction`, SHACL-JS §8).
+ * Discover the IRI declarations of a SHACL function class — `sh:JSFunction` (SHACL-JS §8) or
+ * `sh:SPARQLFunction` (SHACL-AF §5.4) — in IRI order.
  *
- * §8.2: each SHACL instance of `sh:JSFunction` that is an IRI declares one function, identified by
- * that IRI. A blank node instance declares no function and is counted so the reader can name it in
- * `ignored`. Every `sh:parameter` declaration node is reported so the reader keeps it out of the
- * shape list: it carries `sh:path` like a property shape, and reading it as one would turn a
- * function's argument list into a stray property shape.
+ * Both documents restrict a declaration to IRI instances: "Each SHACL instance of `sh:JSFunction`
+ * … that is an IRI declares one function" (§8.2) and "SHACL instances of `sh:SPARQLFunction` that
+ * are IRIs in a shapes graph are called SPARQL-based functions" (§5.4). A blank node instance
+ * therefore declares no function; it is counted so the reader can name it in `ignored`. Every
+ * `sh:parameter` declaration node — of a blank node instance too — is reported so the reader keeps
+ * it out of the shape list: it carries `sh:path` like a property shape, and reading it as one
+ * would turn a function's argument list into a stray property shape.
  */
-function readJsFunctions(index: QuadIndex): {
-  readonly functions: readonly JsFunction[];
+function discoverFunctionDeclarations(
+  index: QuadIndex,
+  classIri: string,
+): {
+  readonly nodes: ReadonlyMap<string, Term>;
   readonly parameterNodes: ReadonlySet<string>;
   readonly blankNodes: number;
 } {
   const parameterNodes = new Set<string>();
   const declarations = new Map<string, Term>();
   const blankNodes = new Set<string>();
-  const classes = classClosure(index, `${SHACL}JSFunction`);
+  const classes = classClosure(index, classIri);
   for (const quadruple of index.match({ p: RDF_TYPE })) {
     if (quadruple.o.kind !== 'iri' || !classes.has(quadruple.o.value)) continue;
-    if (quadruple.s.kind !== 'iri') {
-      blankNodes.add(termKey(quadruple.s));
-      // A blank node declares no function (§8.2), but its `sh:parameter` values are still
-      // parameter declarations: they carry `sh:path` and must not be read as property shapes.
-      for (const parameter of index.objectsOf(quadruple.s, iri(`${SHACL}parameter`))) {
-        parameterNodes.add(termKey(parameter));
-      }
-      continue;
+    if (quadruple.s.kind !== 'iri') blankNodes.add(termKey(quadruple.s));
+    else declarations.set(quadruple.s.value, quadruple.s);
+    for (const parameter of index.objectsOf(quadruple.s, iri(`${SHACL}parameter`))) {
+      parameterNodes.add(termKey(parameter));
     }
-    declarations.set(quadruple.s.value, quadruple.s);
   }
-  const functions: JsFunction[] = [];
-  for (const [id, node] of [...declarations.entries()].sort((left, right) =>
-    codePointCompare(left[0], right[0]),
-  )) {
-    functions.push(readJsFunction(index, node, id, parameterNodes));
-  }
-  return { functions, parameterNodes, blankNodes: blankNodes.size };
+  return { nodes: declarations, parameterNodes, blankNodes: blankNodes.size };
 }
 
+/** Read the JavaScript function declarations of a shapes graph (`sh:JSFunction`, SHACL-JS §8). */
+function readJsFunctions(index: QuadIndex): {
+  readonly functions: readonly JsFunction[];
+  readonly parameterNodes: ReadonlySet<string>;
+  readonly blankNodes: number;
+} {
+  const { nodes, parameterNodes, blankNodes } = discoverFunctionDeclarations(
+    index,
+    `${SHACL}JSFunction`,
+  );
+  const functions: JsFunction[] = [];
+  for (const [id, node] of [...nodes.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    functions.push(readJsFunction(index, node, id));
+  }
+  return { functions, parameterNodes, blankNodes };
+}
+
+/** Read the SPARQL-based function declarations of a shapes graph (`sh:SPARQLFunction`). */
+function readSparqlFunctions(index: QuadIndex): {
+  readonly functions: readonly SparqlFunction[];
+  readonly parameterNodes: ReadonlySet<string>;
+  readonly blankNodes: number;
+} {
+  const { nodes, parameterNodes, blankNodes } = discoverFunctionDeclarations(
+    index,
+    `${SHACL}SPARQLFunction`,
+  );
+  const functions: SparqlFunction[] = [];
+  for (const [id, node] of [...nodes.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    functions.push(readSparqlFunction(index, node, id));
+  }
+  return { functions, parameterNodes, blankNodes };
+}
+
+/** A `sh:parameter` declaration read for a SHACL function: the binding and its ordering key. */
+type FunctionParameterRead = {
+  readonly parameters: readonly (JsFunctionParameter & { readonly order?: number })[];
+  readonly problem?: string;
+};
+
 /**
- * Read one `sh:JSFunction` declaration: its parameter list in call order, its `sh:returnType` and
- * the §5 executable half the other four JavaScript mechanisms share.
+ * Read and order the `sh:parameter` declarations of one SHACL function (`sh:JSFunction`,
+ * `sh:SPARQLFunction`), in call order.
  *
- * SHACL-AF §5.2 orders the parameters — ascending `sh:order` with 0 for an unspecified value when
- * any parameter states one, otherwise ascending by the local names of the `sh:path` values — and
- * a tie on `sh:order` is broken by that same local name so the order is total. A malformed piece
- * (a repeated name, a parameter without one IRI `sh:path`, a path that is no variable name, a
- * non-numeric `sh:order`, a repeated or non-IRI `sh:returnType`, or a §5 executable problem) makes
- * the first such reason the function's `problem`; the function stays in the table with it.
+ * SHACL-AF §5.2 applies "closely" to both function kinds and orders them the same way: ascending
+ * `sh:order` with 0 for an unspecified value when any parameter states one, otherwise ascending by
+ * the local names of the `sh:path` values, with a tie on `sh:order` broken by that same local name
+ * so the order is total. A malformed piece (a parameter that is not a node, one without a single
+ * IRI `sh:path`, a path that is no variable name, a repeated name, a repeated or non-numeric
+ * `sh:order`) is the first such reason in `problem`; the readable parameters are still ordered
+ * and kept.
  */
-function readJsFunction(
+function readFunctionParameters(
   index: QuadIndex,
   node: Term,
-  id: string,
-  parameterNodes: Set<string>,
-): JsFunction {
-  const label = `the JavaScript function ${id}`;
-  const executable = readJsExecutable(index, node, 'sh:JSFunction', label);
-  let problem = executable.problem;
+  label: string,
+): FunctionParameterRead {
+  let problem: string | undefined;
   const parameters: (JsFunctionParameter & { readonly order?: number })[] = [];
   const names = new Set<string>();
   for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
-    parameterNodes.add(termKey(parameter));
     if (parameter.kind === 'literal' || parameter.kind === 'triple') {
       problem ??= `a parameter of ${label} is not a node`;
       continue;
@@ -2187,26 +2260,120 @@ function readJsFunction(
         return difference !== 0 ? difference : codePointCompare(left.name, right.name);
       })
     : named;
+  return {
+    parameters: ordered,
+    ...(problem === undefined ? {} : { problem }),
+  };
+}
+
+/**
+ * Read the optional single IRI `sh:returnType` of a SHACL function (SHACL-AF §5.3: "A function has
+ * at most one value for `sh:returnType`. The values of `sh:returnType` are IRIs.").
+ */
+function readFunctionReturnType(
+  index: QuadIndex,
+  node: Term,
+  label: string,
+): { readonly returnType?: string; readonly problem?: string } {
   const returnTypes = index.objectsOf(node, iri(`${SHACL}returnType`));
-  let returnType: string | undefined;
-  if (returnTypes.length > 1) {
-    problem ??= `${label} has more than one sh:returnType`;
-  } else if (returnTypes.length === 1) {
-    const declared = returnTypes[0] as Term;
-    if (declared.kind === 'iri') returnType = declared.value;
-    else problem ??= `the sh:returnType of ${label} is not an IRI`;
-  }
+  if (returnTypes.length > 1) return { problem: `${label} has more than one sh:returnType` };
+  if (returnTypes.length === 0) return {};
+  const declared = returnTypes[0] as Term;
+  if (declared.kind !== 'iri') return { problem: `the sh:returnType of ${label} is not an IRI` };
+  return { returnType: declared.value };
+}
+
+/**
+ * Read one `sh:JSFunction` declaration: its parameter list in call order, its `sh:returnType` and
+ * the §5 executable half the other four JavaScript mechanisms share.
+ *
+ * The first malformed piece — a §5 executable problem, a parameter problem or a `sh:returnType`
+ * problem, in that order — is the function's `problem`; the function stays in the table with it.
+ */
+function readJsFunction(index: QuadIndex, node: Term, id: string): JsFunction {
+  const label = `the JavaScript function ${id}`;
+  const executable = readJsExecutable(index, node, 'sh:JSFunction', label);
+  const read = readFunctionParameters(index, node, label);
+  const typed = readFunctionReturnType(index, node, label);
+  const problem = executable.problem ?? read.problem ?? typed.problem;
   return {
     id,
     functionName: executable.functionName,
     libraries: executable.libraries,
-    parameters: ordered.map((parameter) => ({
+    parameters: read.parameters.map((parameter) => ({
       name: parameter.name,
       path: parameter.path,
       optional: parameter.optional,
     })),
-    ...(returnType === undefined ? {} : { returnType }),
+    ...(typed.returnType === undefined ? {} : { returnType: typed.returnType }),
     ...(problem === undefined ? {} : { problem }),
+  };
+}
+
+/**
+ * Read one `sh:SPARQLFunction` declaration (SHACL-AF §5.4): its query, its parameter list in call
+ * order and its optional `sh:returnType`.
+ *
+ * §5.4: the node "has exactly one value for either `sh:ask` or `sh:select`"; the value is a string
+ * parsed as an ASK query or a SELECT query "using the SHACL-SPARQL prefix declaration mechanism",
+ * and a SELECT query "returns exactly one result variable and does not use the `SELECT *` syntax".
+ * Prefix declarations are read through the same `prefixDeclarations` path every SHACL query uses,
+ * and the query text passes the same `sparqlProblem` gate; a `SELECT *` projection is refused by
+ * name, because §5.4 forbids it. A malformed piece is the first such reason in `problem`, and the
+ * function stays in the table with it.
+ */
+function readSparqlFunction(index: QuadIndex, node: Term, id: string): SparqlFunction {
+  const label = `the SPARQL function ${id}`;
+  const asks = index.objectsOf(node, iri(`${SHACL}ask`));
+  const selects = index.objectsOf(node, iri(`${SHACL}select`));
+  const count = asks.length + selects.length;
+  const form: 'ask' | 'select' = asks.length > 0 ? 'ask' : 'select';
+  let query = '';
+  let problem: string | undefined;
+  if (count !== 1) {
+    problem =
+      count === 0
+        ? `${label} has no sh:ask or sh:select`
+        : `${label} has more than one sh:ask or sh:select`;
+  } else {
+    const declared = (asks[0] ?? selects[0]) as Term;
+    if (declared.kind !== 'literal') {
+      problem = `the sh:${form} of ${label} is not a literal`;
+    } else {
+      const prefixes = prefixDeclarations(index, node);
+      if (!prefixes.ok) {
+        query = declared.value;
+        problem = prefixes.problem;
+      } else {
+        query =
+          prefixes.lines.length === 0
+            ? declared.value
+            : `${prefixes.lines.join('\n')}\n${declared.value}`;
+        problem = sparqlProblem(query);
+        if (
+          problem === undefined &&
+          form === 'select' &&
+          /\bSELECT\s+(?:DISTINCT\s+|REDUCED\s+)?\*/i.test(scrubSparql(query))
+        ) {
+          problem = `the sh:select of ${label} uses SELECT *`;
+        }
+      }
+    }
+  }
+  const read = readFunctionParameters(index, node, label);
+  const typed = readFunctionReturnType(index, node, label);
+  const first = problem ?? read.problem ?? typed.problem;
+  return {
+    id,
+    form,
+    query,
+    parameters: read.parameters.map((parameter) => ({
+      name: parameter.name,
+      path: parameter.path,
+      optional: parameter.optional,
+    })),
+    ...(typed.returnType === undefined ? {} : { returnType: typed.returnType }),
+    ...(first === undefined ? {} : { problem: first }),
   };
 }
 
@@ -3962,6 +4129,124 @@ export function callJsFunction(
   }
   const term = jsFunctionTerm(outcome.value, declared.returnType);
   return term === undefined ? { ok: true, kind: 'none' } : { ok: true, kind: 'term', term };
+}
+
+/**
+ * What one `sh:SPARQLFunction` call answered: a term, the SHACL-AF §5.2 "return no result", or a
+ * named failure.
+ *
+ * The term is the `xsd:boolean` literal for an ASK function and the binding of the single result
+ * variable for a SELECT function (SHACL-AF §5.4). "No result" is the answer to a call that omits a
+ * mandatory parameter, exactly as for a JavaScript function; a missing port, a refusal, a wrong
+ * answer kind and a SELECT whose result variable is unbound are named failures, because §5.4 makes
+ * an unbound result variable "a SPARQL error" rather than a no-result.
+ */
+export type SparqlFunctionOutcome =
+  | { readonly ok: true; readonly kind: 'term'; readonly term: Term }
+  | { readonly ok: true; readonly kind: 'none' }
+  | { readonly ok: false; readonly detail: string };
+
+/** The inputs one `sh:SPARQLFunction` call needs besides the function and its arguments. */
+export type SparqlFunctionCallOptions = {
+  /** The SPARQL engine the query runs through; absent, the call is a named failure. */
+  readonly queryPort?: QueryPort;
+  /** The data graph the query is evaluated against. */
+  readonly data: readonly Quad[];
+};
+
+/**
+ * Call one SPARQL-based function a shapes graph declares (`sh:SPARQLFunction`, SHACL-AF §5.4).
+ *
+ * `args` are positional, in the order `readShapesGraph` put the function's parameters (SHACL-AF
+ * §5.2); each argument is pre-bound to the `$name` variable of its parameter and the query runs
+ * through `options.queryPort` over `options.data`. An ASK function answers its boolean as an
+ * `xsd:boolean` literal; a SELECT function answers the binding of its single result variable in
+ * the first solution, and a result variable that one solution does not bind is the SPARQL error
+ * §5.4 names rather than a `none`. An argument list shorter than the mandatory parameters answers
+ * `none` without calling the engine, as §5.2 says; an undeclared function, a declaration with a
+ * `problem`, more arguments than the declaration has, a missing port, a refusal and an answer of
+ * the wrong kind are named failures.
+ */
+export function callSparqlFunction(
+  functions: readonly SparqlFunction[],
+  id: string,
+  args: readonly Term[],
+  options: SparqlFunctionCallOptions,
+): SparqlFunctionOutcome {
+  const declared = functions.find((candidate) => candidate.id === id);
+  if (declared === undefined) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} is not declared in the shapes graph`,
+    };
+  }
+  if (declared.problem !== undefined) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} was not called: ${declared.problem}`,
+    };
+  }
+  if (args.length > declared.parameters.length) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} was called with ${args.length} arguments but declares ${declared.parameters.length}`,
+    };
+  }
+  const mandatory = declared.parameters.filter((parameter) => !parameter.optional).length;
+  if (args.length < mandatory) return { ok: true, kind: 'none' };
+  const port = options.queryPort;
+  if (port === undefined) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} was not called: no SPARQL query port is bound`,
+    };
+  }
+  const bindings: Record<string, Term> = {};
+  declared.parameters.forEach((parameter, index) => {
+    const argument = args[index];
+    if (argument !== undefined) bindings[parameter.name] = argument;
+  });
+  const answer = port({ query: declared.query, data: options.data, bindings });
+  if (!answer.ok) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} was refused (${answer.code}): ${answer.detail}`,
+    };
+  }
+  if (declared.form === 'ask') {
+    if (answer.kind !== 'ask') {
+      return {
+        ok: false,
+        detail: `the SPARQL function ${id} was answered with a ${answer.kind} result rather than an ASK result`,
+      };
+    }
+    return {
+      ok: true,
+      kind: 'term',
+      term: literal(answer.boolean ? 'true' : 'false', `${XSD}boolean`),
+    };
+  }
+  if (answer.kind !== 'select') {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} was answered with a ${answer.kind} result rather than a SELECT result`,
+    };
+  }
+  const variable = answer.variables[0];
+  if (answer.variables.length !== 1 || variable === undefined) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} returned ${answer.variables.length} result variables rather than one`,
+    };
+  }
+  const value = answer.rows[0]?.[variable];
+  if (value === undefined) {
+    return {
+      ok: false,
+      detail: `the SPARQL function ${id} did not bind its result variable ${variable}`,
+    };
+  }
+  return { ok: true, kind: 'term', term: value };
 }
 
 /**

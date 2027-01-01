@@ -67,6 +67,7 @@ network. With no arguments the tool verifies the committed files against the man
 | JavaScript constraint components | `sh:JSValidator` in a `sh:ConstraintComponent`'s `sh:validator` / `sh:nodeValidator` / `sh:propertyValidator` slot over the same `JsPort`: per value node with `this`/`value` and the component parameters, or once per focus node with `this`/`path` for a property shape's `sh:propertyValidator` (SHACL-JS §7.3, §22) |
 | JavaScript rules | `sh:JSRule` with `sh:jsFunctionName` / `sh:jsLibrary` over the same `JsPort`, per focus node with `$this`, returning `[subject, predicate, object]` triples or `{subject, predicate, object}` members per SHACL-JS §9 (§21) |
 | JavaScript functions | `sh:JSFunction` with `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.jsFunctions` and invoked through `callJsFunction` over the same `JsPort`, with the §8.2 result conversion (§23) |
+| SPARQL functions | `sh:SPARQLFunction` with one `sh:ask` or `sh:select`, `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.sparqlFunctions` and invoked through `callSparqlFunction` over the `QueryPort`, with the §5.4 result reading (§24) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -1055,3 +1056,76 @@ are all implemented, each over the same injected port.
   the evidence is the §8 text, SHACL-AF §5.2/§5.3, the pySHACL 0.40.2 source
   (`pyshacl/extras/js/function.py`, `shacl_function.py`, `js_executable.py`, `context.py`) and the
   unit suite.
+
+## 24. SHACL-AF SPARQL-based functions over the injected query port (round 259)
+
+`sh:SPARQLFunction` (SHACL-AF §5.4) is the SPARQL counterpart of the §8 JavaScript function and the
+second function declaration the reader exposes. Like its JavaScript sibling it is not run by the
+validator: the kernel reads the declaration and offers one call contract, `callSparqlFunction`,
+that evaluates the declared query through the host's `QueryPort` with the arguments pre-bound.
+
+- **Declaration.** Every IRI SHACL instance of `sh:SPARQLFunction` (through `classClosure`, so a
+  subclass counts) is read into `ShapesGraph.sparqlFunctions` in IRI order, absent when the graph
+  declares none. §5.4 restricts the class to IRIs ("SHACL instances of `sh:SPARQLFunction` that are
+  IRIs in a shapes graph are called SPARQL-based functions"), so a blank node instance declares no
+  function and is reported as `sh:SPARQLFunction (a blank node declares no function)` in `ignored`;
+  its `sh:parameter` nodes — like an IRI declaration's — are removed from the shape roots, because
+  they carry `sh:path` and would otherwise be read as property shapes. The declaration carries
+  exactly one of `sh:ask` or `sh:select` (zero or more than one is a named problem), the value is a
+  string literal, and the query text gets the `sh:prefixes` / `sh:declare` prefix lines prepended
+  through the same `prefixDeclarations` path every SHACL query uses. The query is checked by the
+  same `sparqlProblem` gate as `sh:sparql` (no `MINUS`, `SERVICE`, `VALUES`, `$shapesGraph` or
+  `$currentShape`), and a `SELECT *` projection — which §5.4 forbids ("SELECT queries return
+  exactly one result variable and do not use the `SELECT *` syntax") — is a fourth check
+  (`the sh:select of the SPARQL function <iri> uses SELECT *`). Parameters use the SHACL-AF §5.2
+  rule the JavaScript function uses: ascending `sh:order` with a 0 default when any parameter
+  states one, otherwise ascending local name, ties broken by local name; `sh:optional true` may be
+  absent; a repeated name, a missing path, a non-variable path and a bad `sh:order` are named
+  problems. `sh:returnType` is read as at most one IRI; §5.3 makes it documentation for this
+  language ("may serve for documentation purposes only"), so it is recorded and never casts a
+  result. A malformed piece becomes the function's first `problem` and the function stays in the
+  table.
+- **Evaluation.** `callSparqlFunction(functions, id, args, { queryPort, data })` is the contract a
+  host binds. `args` are positional in the declaration's order and each argument is pre-bound by
+  the parameter's local name — §5.4: "the value for the parameter declared as `ex:op1` is
+  pre-bound to the SPARQL variable `$op1`, etc." — so the port receives `{ query, data, bindings }`
+  with bindings without the sigil. Fewer arguments than the mandatory parameters answers
+  `{ ok: true, kind: 'none' }` without calling the engine, SHACL-AF §5.2's "returns no result
+  node"; more arguments than the declaration has is a named failure, because a positional call
+  cannot be a valid call to the function.
+- **Results.** An ASK declaration answers the boolean of the answer as an `xsd:boolean` literal
+  (`§5.4`: "For ASK queries, the function's return value is the result of the ASK query execution,
+  i.e. `true` or `false`"). A SELECT declaration answers the binding of its single result variable
+  in the first solution row (`§5.4`: "the binding of the (single) result variable of the first
+  solution in the result set. Since all other bindings will be ignored, such SELECT queries should
+  only return at most one solution"). The literal is returned as the engine bound it: the kernel
+  does not re-cast it to `sh:returnType`, which §5.3 makes documentation for a SPARQL function.
+- **Failures.** Six named details: an undeclared IRI (`the SPARQL function <id> is not declared in
+  the shapes graph`), a declaration with a `problem` (`was not called: <problem>`), too many
+  arguments (`was called with <n> arguments but declares <m>`), no port (`was not called: no SPARQL
+  query port is bound`), a refusal (`was refused (<code>): <detail>`) and a wrong-shaped answer —
+  an ASK declaration answered by SELECT or the reverse, a SELECT answer with zero or several
+  result variables, and a result variable the first solution leaves unbound (`did not bind its
+  result variable <name>`, which §5.4 calls "a SPARQL error" rather than a no-result). None of the
+  six reads as `none`, which §5.2 reserves for a call that omits a mandatory parameter.
+- **Host integration.** No SPARQL engine lives in the core, so nothing registers a function: the
+  host installs `ex:multiply` in its own engine (pySHACL registers the function IRI in Oxigraph as
+  a custom function that evaluates the same `sh:select`), and can evaluate a declared function
+  through `callSparqlFunction` with its `QueryPort`. `QueryPort` is unchanged — pre-binding is the
+  `bindings` field `sh:sparql` constraints already use. Node-expression function expressions
+  (§6.4) still call only the built-in function library; a `sh:SPARQLFunction` is not a node
+  expression function, a limit shared with `sh:JSFunction`.
+- **Tests.** `ontology-sparql-declarations.test.ts` is new with eleven cases: the §5.1 declaration
+  read with no shapes and no ignored entry, parameter ordering by name and by `sh:order` with a
+  zero default, prefix lines prepended to the query, two declarations in IRI order with both
+  parameter lists kept out of the shapes, an ASK function's boolean literal and the exact request
+  (`bindings: { op1 }`), a SELECT function answering the first solution, a missing mandatory
+  parameter answering `none` without a call and an optional one bound only when supplied, an
+  undeclared function, a missing port and a refusal, eleven malformed declarations (no query, both
+  queries, two selects, a non-literal query, `SELECT *`, `SELECT DISTINCT *`, `MINUS`, two return
+  types, a non-IRI return type, a repeated parameter name and a bad prefix declaration), wrong-kind
+  answers, two result variables and an unbound or empty result, and a blank node declaration
+  reported in `ignored`. The five W3C suite readings are unchanged (core 98/98, core12 173/173,
+  sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite carries a `sh:SPARQLFunction`
+  case, so the evidence is the SHACL-AF §5.2–§5.4 text, the pySHACL 0.40.2 source
+  (`pyshacl/extras/js/function.py`, `shacl_function.py`) and the unit suite.

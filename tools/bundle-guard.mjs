@@ -150,6 +150,16 @@ const REPO = resolve(HERE, '..');
  * over the `wellFormed` table the validator already carries. No JavaScript runtime and no SPARQL
  * engine enter the bundle, a host registers the function through the call contract, and a consumer
  * that declares no `sh:JSFunction` pays 987 B and no behaviour change.
+ *
+ * ## The ninth move: SHACL-AF SPARQL functions, round 259
+ *
+ * `./ontology` 106,364 -> 107,067 B gzip (+703, +0.66%). `sh:SPARQLFunction` is the SPARQL
+ * counterpart of the JavaScript function: the bytes are the declaration reader (one `sh:ask` or
+ * `sh:select`, the prefix lines every SHACL query already carries, the `SELECT *` check, the
+ * shared `sh:parameter` reader and `sh:returnType`), the shape-root exclusion for its parameter
+ * nodes, and `callSparqlFunction`, which pre-binds each argument to its parameter's `$name`
+ * variable over the existing `QueryPort`. No SPARQL engine enters the bundle; a consumer that
+ * declares no `sh:SPARQLFunction` pays 703 B and no behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

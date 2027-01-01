@@ -5315,3 +5315,67 @@ orphan, and no paid run was dispatched; round cost ¥0.
   unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
   4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
   ¥1,100.323819.
+
+## 64. Status after round 259
+
+- **Port.** `QueryPort` is unchanged: a `sh:SPARQLFunction` call is one `QueryRequest` with the
+  arguments pre-bound in `bindings` (keyed by parameter local name, without the `$` sigil), exactly
+  the field `sh:sparql` constraints already use for `$this`. No SPARQL engine and no JavaScript
+  runtime enter the core or the browser bundle; a host registers the function in its own engine or
+  calls it through `callSparqlFunction`.
+- **Reading.** Every IRI SHACL instance of `sh:SPARQLFunction` (`classClosure`, so through
+  `rdfs:subClassOf` too) is read into `ShapesGraph.sparqlFunctions` in IRI order, absent when the
+  graph declares none: exactly one of `sh:ask` or `sh:select` (a string literal), the `sh:prefixes`
+  / `sh:declare` prefix lines prepended through the shared `prefixDeclarations` path, the
+  `sparqlProblem` gate, a `SELECT *` projection refused by name (§5.4 forbids it), the
+  `sh:parameter` list in the SHACL-AF §5.2 order (the reader the JavaScript function uses is now
+  one shared `readFunctionParameters`, and the `sh:returnType` reader one shared
+  `readFunctionReturnType`), and the optional single IRI `sh:returnType`, which §5.3 makes
+  documentation for this language. A blank node instance declares no function and is named in
+  `ignored` (`sh:SPARQLFunction (a blank node declares no function)`); every parameter node is
+  removed from the shape roots. A malformed piece becomes the first `problem` and the function
+  stays in the table. The declaration discovery is one shared `discoverFunctionDeclarations` for
+  both function classes.
+- **Evaluation.** `callSparqlFunction(functions, id, args, { queryPort, data })` is the contract a
+  host binds: `args` positional in the declaration's order, each pre-bound to the `$name` variable
+  of its parameter per §5.4. Fewer arguments than the mandatory parameters answers
+  `{ ok: true, kind: 'none' }` without calling the engine (SHACL-AF §5.2); more arguments than the
+  declaration has is a named failure.
+- **Results.** An ASK function answers the boolean as an `xsd:boolean` literal; a SELECT function
+  answers the binding of its single result variable in the first solution row. The term is the one
+  the engine bound: nothing re-casts it to `sh:returnType`, which §5.3 makes documentation for a
+  SPARQL function. A `SELECT *` is refused at reading; an answer with zero or several result
+  variables is refused at the call.
+- **Failures.** Six named details — undeclared IRI, a declaration with a `problem`, too many
+  arguments, no port (`was not called: no SPARQL query port is bound`), a port refusal, and a
+  wrong-shaped answer (an ASK declaration answered by SELECT or the reverse, a SELECT answer with
+  zero or several variables, a result variable the first solution leaves unbound — §5.4's "SPARQL
+  error", kept a failure rather than `none`).
+- **Portal.** Unchanged: the page binds no `JsPort` and evaluates no function declaration; a
+  `sh:SPARQLFunction` is a declaration for a host engine, not a validation check.
+- **Tests and gates.** Core **3,049 tests in 126 files** (3,038 → +11, a new
+  `ontology-sparql-declarations.test.ts`); playground **1,112 in 86 files** unchanged; whole tree
+  **13,302 in 722 files** (counting unchanged suites). `shapes.ts` coverage **99.04 / 96.90 / 98.44
+  / 99.86** (all four dimensions up from 99.01 / 96.80 / 98.37 / 99.85), core aggregate **99.60 /
+  98.51 / 99.72 / 99.87**; `coverage:gate` 536 files × 4 dimensions / 32 exempt / 0 ratcheted.
+  Five SHACL suite readings hold (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr
+  284/284, rules 49/49, blocked 0); export census 3,939 / 2,358 / 1,581 in 36 groups (the four new
+  exports `SparqlFunction`, `SparqlFunctionOutcome`, `SparqlFunctionCallOptions` and
+  `callSparqlFunction` recorded beside the `callJsFunction` family); capability ledger unchanged at
+  184 reached / 150 named by none. `guard:entry` holds with the core `./ontology` budget re-derived
+  from the 1.08 rule (closure 63 files, 1,179,293 → 1,191,011 B; budget 1,243 → 1,256 KiB);
+  playground portable root 67 files / 934,476 B ≤ 941,056 B; `guard:bundle` every subpath `+0`
+  after the core `./ontology` baseline moved 106,364 → **107,067 B gzip (+703, +0.66%)** and the
+  header gained "The ninth move: SHACL-AF SPARQL functions, round 259". The release candidate was
+  re-emitted and matches in one `--check` (8 packages, 31 gates, publishable): `cortex-core` **399
+  files / 5,438,150 B / `5916b66cf7d650e6659952f8100b978bb9b24501b5017a111273043b1d60dcc6`** (was 5,407,307 B), `cortex-playground` **240 / 3,322,446
+  B / `e4a5f9a9b202…`** unchanged, `cortex-io` **360 / 4,076,654 B / `1c4ecc039bdd…`** unchanged.
+  `guard:install` 8 packages, 1,728 files, 7,004 KiB; `guard:assemble` 46 fields / 40
+  forwarded / 6 explained / 0 open; `guard:browser` 24 checks; `manual:check` 12 pages / 114
+  examples / 97/97 options / 24 specifiers; `corpus:census` read 302.28 / assemble 2,016.33 / stored 2,182.16 ms / ratio 0.15x; `docs:crosscheck` 84 of 85
+  with 1 skipped over 416 documents; `format` passes; `pnpm check` exits 0 on the first pass
+  (13m36s); pytest 4,948 passed / 54 skipped / 331 subtests (508.79s).
+  `shapes.ts` +332/−47, `ontology/index.ts` +4, `ontology-sparql-declarations.test.ts` new (11
+  cases); `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR`
+  89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost
+  ¥0, cumulative confirmed spend ¥1,100.323819.
