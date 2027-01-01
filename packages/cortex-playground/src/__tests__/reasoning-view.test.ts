@@ -33,6 +33,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'undeclared', value: '2' } },
         { kind: 'metric', props: { label: 'equivalents', value: '0' } },
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
+        { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -60,6 +61,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'undeclared', value: '0' } },
         { kind: 'metric', props: { label: 'equivalents', value: '0' } },
         { kind: 'metric', props: { label: 'contradictions', value: '0' } },
+        { kind: 'metric', props: { label: 'clashes', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -337,5 +339,41 @@ describe('renderReasoningPage individuals', () => {
     expect(html).toContain(
       '<span class="pg-metric-label">individuals</span><strong class="pg-metric-value">3</strong>',
     );
+  });
+
+  it('prints sameAs groups, differentFrom links and equality clashes with escaped ids', () => {
+    const reasoning = reasonOntology({
+      id: 'equality',
+      classes: [{ id: 'A' }],
+      properties: [],
+      individuals: [
+        { id: 'a<b>', sameAs: ['c'], differentFrom: ['d'] },
+        { id: 'c' },
+        { id: 'd', differentFrom: ['d'] },
+        { id: 'e', sameAs: ['f'], differentFrom: ['f'] },
+        { id: 'f' },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-metric-label">clashes</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'clashes', value: '2' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>a&lt;b&gt;</code> ' +
+        '<span class="pg-same-as">≡ c</span> <span class="pg-different-from">≠ d</span></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-equality-clash"><code>d</code> is different from itself</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-equality-clash"><code>e</code> and <code>f</code> are stated both the same and different</li>',
+    );
+    expect(html).not.toContain('<b>');
   });
 });

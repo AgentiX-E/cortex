@@ -183,6 +183,7 @@ describe('reasonOntology', () => {
       expressionCount: 0,
       individuals: [],
       individualContradictions: [],
+      equalityClashes: [],
     });
   });
 
@@ -1108,6 +1109,180 @@ describe('reasonOntology individuals and property chains', () => {
     );
     expect(errorOf(withIndividuals([{ id: 'a', facts: [{ property: 'p', object: 'b' }] }]))).toBe(
       'reasonOntology needs the facts of individual "a" to name a declared individual, not "b"',
+    );
+  });
+});
+
+describe('reasonOntology individual equality', () => {
+  it('shares types and facts across a sameAs group and reports the group differences', () => {
+    const reasoning = reasonOntology({
+      id: 'equality',
+      classes: [{ id: 'A' }, { id: 'B', subClassOf: ['A'] }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+      individuals: [
+        { id: 'alice', types: ['B'], facts: [{ property: 'p', object: 'bob' }] },
+        { id: 'alicia', sameAs: ['alice'] },
+        { id: 'bob' },
+        { id: 'robert', sameAs: ['bob'] },
+        { id: 'carol', differentFrom: ['alice'] },
+      ],
+    });
+    expect(reasoning.equalityClashes).toEqual([]);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'alice')!;
+    expect(alice.types).toEqual(['A', 'B']);
+    expect(alice.inferredTypes).toEqual(['A']);
+    expect(alice.facts).toEqual([
+      { property: 'p', object: 'bob' },
+      { property: 'p', object: 'robert' },
+    ]);
+    expect(alice.inferredFacts).toEqual([{ property: 'p', object: 'robert' }]);
+    expect(alice.sameAs).toEqual(['alicia']);
+    expect(alice.differentFrom).toEqual(['carol']);
+    const alicia = reasoning.individuals.find((entry) => entry.id === 'alicia')!;
+    expect(alicia.types).toEqual(['A', 'B']);
+    expect(alicia.inferredTypes).toEqual(['A', 'B']);
+    expect(alicia.facts).toEqual([
+      { property: 'p', object: 'bob' },
+      { property: 'p', object: 'robert' },
+    ]);
+    expect(alicia.inferredFacts).toEqual([
+      { property: 'p', object: 'bob' },
+      { property: 'p', object: 'robert' },
+    ]);
+    expect(alicia.sameAs).toEqual(['alice']);
+    expect(alicia.differentFrom).toEqual(['carol']);
+    const bob = reasoning.individuals.find((entry) => entry.id === 'bob')!;
+    expect(bob.types).toEqual(['A']);
+    expect(bob.inferredTypes).toEqual(['A']);
+    expect(bob.sameAs).toEqual(['robert']);
+    expect(bob.differentFrom).toBeUndefined();
+    const carol = reasoning.individuals.find((entry) => entry.id === 'carol')!;
+    expect(carol.differentFrom).toEqual(['alice', 'alicia']);
+    expect(carol.sameAs).toBeUndefined();
+  });
+
+  it('reports a differentFrom pair inside one sameAs group and an individual different from itself', () => {
+    const reasoning = reasonOntology({
+      id: 'clash',
+      classes: [{ id: 'A' }],
+      properties: [],
+      individuals: [
+        { id: 'a', sameAs: ['b'], differentFrom: ['b'] },
+        { id: 'b' },
+        { id: 'c', differentFrom: ['c'] },
+        { id: 'd', differentFrom: ['a'] },
+      ],
+    });
+    expect(reasoning.equalityClashes).toEqual([
+      { individuals: ['a', 'b'] },
+      { individuals: ['c', 'c'] },
+    ]);
+    expect(reasoning.individuals.find((entry) => entry.id === 'a')!.differentFrom).toEqual(['d']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'b')!.differentFrom).toEqual(['d']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'c')!.differentFrom).toBeUndefined();
+    expect(reasoning.individuals.find((entry) => entry.id === 'd')!.differentFrom).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('closes sameAs transitively and roots each group at its smallest id', () => {
+    const reasoning = reasonOntology({
+      id: 'transitive',
+      classes: [{ id: 'A' }],
+      properties: [],
+      individuals: [
+        { id: 'm', sameAs: ['z'] },
+        { id: 'z', sameAs: ['m'] },
+        { id: 'b' },
+        { id: 'y', sameAs: ['b', 'y'] },
+        { id: 'b2', sameAs: ['b'] },
+      ],
+    });
+    expect(reasoning.individuals.find((entry) => entry.id === 'm')!.sameAs).toEqual(['z']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'z')!.sameAs).toEqual(['m']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'b')!.sameAs).toEqual(['b2', 'y']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'b2')!.sameAs).toEqual(['b', 'y']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'y')!.sameAs).toEqual(['b', 'b2']);
+    expect(reasoning.equalityClashes).toEqual([]);
+  });
+
+  it('runs property chains over the sameAs group roots and expands object groups', () => {
+    const reasoning = reasonOntology({
+      id: 'eq-chain',
+      classes: [{ id: 'T' }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'T', range: 'T' },
+        { id: 'q', kind: 'object', domain: 'T', range: 'T' },
+        { id: 'r', kind: 'object', domain: 'T', range: 'T', chain: ['p', 'q'] },
+      ],
+      individuals: [
+        { id: 'a1', facts: [{ property: 'p', object: 'b' }] },
+        { id: 'a2', sameAs: ['a1'] },
+        { id: 'b', facts: [{ property: 'q', object: 'c1' }] },
+        { id: 'c1' },
+        { id: 'c2', sameAs: ['c1'] },
+      ],
+    });
+    const a1 = reasoning.individuals.find((entry) => entry.id === 'a1')!;
+    expect(a1.facts).toEqual([
+      { property: 'p', object: 'b' },
+      { property: 'r', object: 'c1' },
+      { property: 'r', object: 'c2' },
+    ]);
+    expect(a1.inferredFacts).toEqual([
+      { property: 'r', object: 'c1' },
+      { property: 'r', object: 'c2' },
+    ]);
+    const a2 = reasoning.individuals.find((entry) => entry.id === 'a2')!;
+    expect(a2.inferredFacts).toEqual([
+      { property: 'p', object: 'b' },
+      { property: 'r', object: 'c1' },
+      { property: 'r', object: 'c2' },
+    ]);
+  });
+
+  it('deduplicates group differences and orders a pair by the group roots', () => {
+    const reasoning = reasonOntology({
+      id: 'group-differences',
+      classes: [{ id: 'A' }],
+      properties: [],
+      individuals: [
+        { id: 'a1', sameAs: ['a2'], differentFrom: ['b'] },
+        { id: 'a2', differentFrom: ['b'] },
+        { id: 'b', differentFrom: ['m'] },
+        { id: 'm', sameAs: ['a0'] },
+        { id: 'a0' },
+      ],
+    });
+    expect(reasoning.equalityClashes).toEqual([]);
+    expect(reasoning.individuals.find((entry) => entry.id === 'b')!.differentFrom).toEqual([
+      'a0',
+      'a1',
+      'a2',
+      'm',
+    ]);
+    expect(reasoning.individuals.find((entry) => entry.id === 'a0')!.differentFrom).toEqual(['b']);
+    expect(reasoning.individuals.find((entry) => entry.id === 'a1')!.differentFrom).toEqual(['b']);
+  });
+
+  it('refuses malformed sameAs and differentFrom links by name', () => {
+    const withIndividuals = (individuals: unknown) => () =>
+      reasonOntology({ id: 'x', classes: [{ id: 'A' }], properties: [], individuals });
+    expect(errorOf(withIndividuals([{ id: 'a', sameAs: 'b' }]))).toBe(
+      'reasonOntology needs the sameAs of individual "a" to be individual ids',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', sameAs: ['b', ' '] }]))).toBe(
+      'reasonOntology needs the sameAs of individual "a" to be individual ids',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', differentFrom: [7] }]))).toBe(
+      'reasonOntology needs the differentFrom of individual "a" to be individual ids',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', sameAs: ['ghost'] }]))).toBe(
+      'reasonOntology needs the sameAs of individual "a" to name a declared individual, not "ghost"',
+    );
+    expect(errorOf(withIndividuals([{ id: 'a', differentFrom: ['ghost'] }]))).toBe(
+      'reasonOntology needs the differentFrom of individual "a" to name a declared individual, not "ghost"',
     );
   });
 });

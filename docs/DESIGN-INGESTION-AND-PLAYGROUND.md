@@ -4463,3 +4463,65 @@ orphan, and no paid run was dispatched; round cost ¥0.
   skipped over 416 documents; `format` passes. SOTA position
   unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep
   4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+
+## 50. Status after round 245
+
+- **Document shape.** An individual may now carry `sameAs` and `differentFrom` lists of declared
+  individual ids. Both fields are optional; each entry must name a declared individual or the
+  document is refused by name (`reasonOntology needs the sameAs of individual "a" to be individual
+  ids`, `… to name a declared individual, not "ghost"`, and the same pair for `differentFrom`). An
+  individual's `sameAs` and `differentFrom` lists appear on the reading only when non-empty; the
+  reading gains `equalityClashes` (always present, empty when no pair clashes), so existing
+  readings keep their fields plus one empty list.
+- **Rules.** Equality between named individuals is the OWL 2 RL Table 4 subset over one document:
+  `sameAs` merges its individuals transitively into groups rooted at the smallest id (`eq-sym`,
+  `eq-trans`, with the reflexive self case a no-op), and every member of a group carries the
+  group's types and facts (`eq-rep-s`, `eq-rep-o`). Facts are stored over the group roots, so
+  super-properties and property chains run once per group and an object that is a group member is
+  expanded to every member of its group on output. `differentFrom` is symmetric and carried across
+  the groups: a stated pair whose two individuals share a `sameAs` group — including an individual
+  stated different from itself — is reported in `equalityClashes` with the stated pair sorted
+  (`eq-diff1`) rather than refused; every other stated pair becomes a group difference and each
+  individual's `differentFrom` names every member of the other group. `eq-rep-p` is not read
+  (property equality is not a field this document carries).
+- **Import.** `owl:sameAs` and `owl:differentFrom` between two named non-entity resources are
+  written on both entries and register both ends as individuals; a class, property, expression or
+  literal end stays in `ignored`. An `owl:AllDifferent` node's `owl:members` or `owl:distinctMembers`
+  list that resolves to `rdf:nil` with at least two named non-entity members expands to pairwise
+  `differentFrom` and registers its members; the type triple, the list triple and the list nodes of
+  a resolved list count as read, while a one-member list, a class member, a dangling list and a list
+  on a node not typed `owl:AllDifferent` stay in `ignored`. The file-header comment of
+  `ontology-source.ts` now documents property chains, individuals and equality together.
+- **View.** The reasoning panel gains a `clashes` metric (after `contradictions`) and the
+  `contradicted` badge also fires on an equality clash; each individual prints `pg-same-as` (`≡ …`)
+  and `pg-different-from` (`≠ …`) spans right after its id; an equality clash is a
+  `pg-equality-clash` line (`is different from itself`, or `are stated both the same and
+  different`). Everything is escaped and a reading without links prints none of these nodes.
+- **Tests.** `reasoning.test.ts` 34→40 (shared types/facts across a `sameAs` group and group
+  differences, clash besides a self-difference, transitive group rooted at the smallest id with
+  both merge directions, chains over group roots and object-group expansion, duplicate group
+  difference and root-ordered pair, five named refusals for `sameAs`/`differentFrom`),
+  `ontology-source.test.ts` 20→22 (Turtle `sameAs`/`differentFrom`/`AllDifferent` with `ignored`
+  0 and the reasoning readback, invalid entity/literal/class-member/one-member/leaked/dangling
+  equality triples in `ignored`), `reasoning-view.test.ts` 15→16 (same-as and different-from spans,
+  the two clash sentences, `clashes` metric and badge, escaped ids), `qa-reasoning-routes.test.ts`
+  19→20 (uploaded Turtle with `sameAs` and `AllDifferent`). The package is 1,033 tests in 86 files
+  (+10); `reasoning.ts`, `ontology-source.ts` and `reasoning-view.ts` are 100/100/100/100 on the
+  package run.
+- **Gates.** Export census: `ReasoningEqualityClash` is declared in `src/reasoning.ts` and read by
+  `portal.ts`, so it has a non-test caller; totals 3,921 exports / 2,350 with a caller / 1,571
+  orphans in 36 groups (`playground-surface` stays at 215), baseline rebuilt with a round-245
+  sentence in the rationale. Release-candidate evidence re-emitted after prettier and build and
+  matching: 8 packages, 31 gates, publishable; `cortex-playground` 240 files / 3,049,087 B /
+  `bf7c9063d6dfa1c6…`; `cortex-io` and `cortex-core` unchanged. Full `pnpm check` exit 0 in 13m19s;
+  `coverage:gate` 536 files × 4 dimensions, 31 exempt, 0 ratcheted (playground 77 files stat 99.80 /
+  branch 99.46 / func 99.60 / line 99.86); tools pytest 4,948 passed / 54 skipped / 331 subtests;
+  `guard:entry` all entries hold (the playground portable entry is 67 files / 843,287 B, inside the
+  848 KiB budget); `guard:bundle` every package `+0`; `guard:install` 8 packages, 1,725 files,
+  6,914 KiB (playground 240 / 693 KiB, io 360 / 956 KiB); `manual:check` 12 pages / 114 examples /
+  97/97 contract options / 24 specifiers; `corpus:census` read 299.05 / assemble 1939.54 / stored
+  2164.67 ms / ratio 0.15x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format`
+  passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
+  92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
+  confirmed spend ¥1,100.323819.

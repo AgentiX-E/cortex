@@ -31,13 +31,16 @@ function equivalencePairCount(classes: readonly ReasoningClass[]): number {
 
 /**
  * The reasoning summary tree: one panel with the class, expression, individual, property,
- * closure-link, undeclared, equivalent-pair and contradiction counts and two badges naming the
- * cycle and contradiction state (an individual clash counts as contradicted).
+ * closure-link, undeclared, equivalent-pair, contradiction and equality-clash counts and two
+ * badges naming the cycle and contradiction state (an individual clash or an equality clash counts
+ * as contradicted).
  */
 export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
   const cyclic = reasoning.cyclic.length > 0;
   const contradicted =
-    reasoning.contradictions.length > 0 || reasoning.individualContradictions.length > 0;
+    reasoning.contradictions.length > 0 ||
+    reasoning.individualContradictions.length > 0 ||
+    reasoning.equalityClashes.length > 0;
   return {
     kind: 'panel',
     props: { title: 'Ontology reasoning' },
@@ -68,6 +71,10 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
       {
         kind: 'metric',
         props: { label: 'contradictions', value: String(reasoning.contradictions.length) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'clashes', value: String(reasoning.equalityClashes.length) },
       },
       {
         kind: 'badge',

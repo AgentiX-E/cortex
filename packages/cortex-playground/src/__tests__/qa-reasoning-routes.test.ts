@@ -652,4 +652,41 @@ ex:carol a ex:Person .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports sameAs and AllDifferent triples and prints the equality links', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:parentOf a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:alice a ex:Person ; ex:parentOf ex:bob ; owl:sameAs ex:alice2 .
+ex:alice2 a ex:Person .
+_:d a owl:AllDifferent ; owl:members ( ex:bob ex:carol ) .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'equality.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">individuals</span><strong class="pg-metric-value">4</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">ignored</span><strong class="pg-metric-value">0</strong>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>http://example.org/alice</code> ' +
+        '<span class="pg-same-as">≡ http://example.org/alice2</span> ' +
+        '<span class="pg-types">http://example.org/Person</span> ' +
+        '<span class="pg-facts">http://example.org/parentOf → http://example.org/bob</span></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-individual"><code>http://example.org/bob</code> ' +
+        '<span class="pg-different-from">≠ http://example.org/carol</span> ' +
+        '<span class="pg-inferred-types">⊨ http://example.org/Person</span></li>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

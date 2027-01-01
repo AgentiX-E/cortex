@@ -180,6 +180,7 @@ export type {
   ReasoningClass,
   ReasoningProperty,
   ReasoningContradiction,
+  ReasoningEqualityClash,
   ReasoningFact,
   ReasoningIndividual,
   ReasoningIndividualContradiction,

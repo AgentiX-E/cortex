@@ -23,6 +23,7 @@ import { reasoningDiagramOf } from './reasoning-svg.js';
 import type {
   OntologyReasoning,
   ReasoningContradiction,
+  ReasoningEqualityClash,
   ReasoningFact,
   ReasoningIndividual,
   ReasoningIndividualContradiction,
@@ -191,6 +192,9 @@ export const PORTAL_STYLE =
   '.pg-warning{color:#cf222e}' +
   '.pg-contradictions{list-style:none;padding:0}' +
   '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
+  '.pg-equality-clashes{list-style:none;padding:0}' +
+  '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
+  '.pg-same-as,.pg-different-from{color:#57606a}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
   '.pg-scheme,.pg-collection,.pg-concept,.pg-shape{margin:.25rem 0}' +
   '.pg-title,.pg-definition,.pg-scope-note,.pg-alt-label,.pg-hidden-label,.pg-notation,' +
@@ -695,8 +699,9 @@ function factText(facts: readonly ReasoningFact[]): string {
 }
 
 /**
- * One individual line: its asserted types, its inferred types, its asserted facts and its inferred
- * facts, each group printed only when non-empty and every name escaped as text.
+ * One individual line: its same-as group, the groups it is stated different from, its asserted
+ * types, its inferred types, its asserted facts and its inferred facts, each group printed only
+ * when non-empty and every name escaped as text.
  */
 function individualItem(entry: ReasoningIndividual): string {
   const inferredTypes = new Set(entry.inferredTypes);
@@ -707,6 +712,16 @@ function individualItem(entry: ReasoningIndividual): string {
   const assertedFacts = entry.facts.filter(
     (fact) => !inferredKeys.has(`${fact.property}\u0000${fact.object}`),
   );
+  const sameAsIds = entry.sameAs ?? [];
+  const sameAs =
+    sameAsIds.length === 0
+      ? ''
+      : ` <span class="pg-same-as">≡ ${sameAsIds.map((id) => escapeHtml(id)).join(', ')}</span>`;
+  const differentFromIds = entry.differentFrom ?? [];
+  const differentFrom =
+    differentFromIds.length === 0
+      ? ''
+      : ` <span class="pg-different-from">≠ ${differentFromIds.map((id) => escapeHtml(id)).join(', ')}</span>`;
   const types =
     assertedTypes.length === 0
       ? ''
@@ -721,7 +736,16 @@ function individualItem(entry: ReasoningIndividual): string {
     entry.inferredFacts.length === 0
       ? ''
       : ` <span class="pg-inferred-facts">⊨ ${factText(entry.inferredFacts)}</span>`;
-  return `<li class="pg-individual"><code>${escapeHtml(entry.id)}</code>${types}${inferred}${facts}${derived}</li>`;
+  return `<li class="pg-individual"><code>${escapeHtml(entry.id)}</code>${sameAs}${differentFrom}${types}${inferred}${facts}${derived}</li>`;
+}
+
+/** One equality clash line: two individuals stated the same and different (or one, itself). */
+function equalityClashItem(entry: ReasoningEqualityClash): string {
+  const [first, second] = entry.individuals;
+  if (first === second) {
+    return `<li class="pg-equality-clash"><code>${escapeHtml(first)}</code> is different from itself</li>`;
+  }
+  return `<li class="pg-equality-clash"><code>${escapeHtml(first)}</code> and <code>${escapeHtml(second)}</code> are stated both the same and different</li>`;
 }
 
 /** One individual contradiction line: the individual holds both ends of a disjoint pair. */
@@ -774,6 +798,12 @@ export function renderReasoningPage(
       ? ''
       : `<ul class="pg-individual-contradictions">${reasoning.individualContradictions
           .map(individualContradictionItem)
+          .join('')}</ul>`;
+  const equalityClashes =
+    reasoning.equalityClashes.length === 0
+      ? ''
+      : `<ul class="pg-equality-clashes">${reasoning.equalityClashes
+          .map(equalityClashItem)
           .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
@@ -835,7 +865,7 @@ export function renderReasoningPage(
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${cyclic}${undeclared}${classes}${individuals}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${cyclic}${undeclared}${classes}${individuals}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

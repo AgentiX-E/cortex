@@ -577,13 +577,24 @@ object properties, individual ids that collide with a class or property id, type
 expression, facts on a non-object property and facts naming an undeclared individual are named
 errors; a type naming an undeclared class is reported in `undeclared`.
 
+An individual may also carry `sameAs` and `differentFrom` lists of declared individual ids.
+`sameAs` merges its individuals into one group (transitively, rooted at the smallest id): every
+member of the group carries the group's types and facts (`eq-rep-s`, `eq-rep-o`) and the other
+members appear in its `sameAs` list; `differentFrom` is symmetric and is carried across the
+groups, so each individual's `differentFrom` names the members of the groups it was stated
+against. A `differentFrom` pair whose two individuals fall in one `sameAs` group — including an
+individual stated different from itself — is reported in `equalityClashes` rather than refused
+(`eq-diff1`). `sameAs` or `differentFrom` entries that name no declared individual are named
+errors.
+
 `reasoningComponent` is the closed summary (ontology id, class, expression, individual, property,
-link, undeclared, equivalent-pair and contradiction metrics, a `cyclic` or `closed` badge and a
-`contradicted` or `consistent` badge — an individual clash also marks the model contradicted) and
-`renderReasoningPage` prints the escaped classes, ancestors, equivalents, inherited properties,
-definitions, super-properties, contradiction lines, the individuals with their asserted and
-inferred types and facts, the individual contradiction lines and warnings, and draws the class hierarchy
-as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
+link, undeclared, equivalent-pair, contradiction and clash metrics, a `cyclic` or `closed` badge and
+a `contradicted` or `consistent` badge — an individual disjointness or an equality clash also marks
+the model contradicted) and `renderReasoningPage` prints the escaped classes, ancestors,
+equivalents, inherited properties, definitions, super-properties, contradiction lines, the
+individuals with their same-as and different-from links, asserted and inferred types and facts,
+the individual contradiction lines, the equality-clash lines and warnings, and draws the class
+hierarchy as a server-rendered SVG (`reasoningDiagramOf`): each class sits one indent below its direct
 parents the closure implies (an ancestor with no other declared ancestor above it), a class with
 several direct parents is drawn once under the first and the extra links are counted, a class whose
 closure holds both ends of a disjoint pair is marked, a class's rendered definitions stay on its
@@ -610,7 +621,12 @@ chain on a dropped property stay in `ignored`); `rdf:type owl:NamedIndividual`, 
 `rdf:type <declared class>` and a triple whose predicate is a surviving object property with both
 ends named (and neither a class, a property nor an expression) declare individuals and facts, an
 individual id that is also a class, property or expression is not read, and literal-valued
-assertions, assertions on dropped properties and class-to-class statements stay in `ignored`. An
+assertions, assertions on dropped properties and class-to-class statements stay in `ignored`.
+`owl:sameAs` and `owl:differentFrom` between two named individuals are written on both entries,
+and an `owl:AllDifferent` node whose `owl:members` or `owl:distinctMembers` list resolves to
+`rdf:nil` with at least two named individual members expands to pairwise `differentFrom` (the
+triples of a resolved list count as read; a class or literal end, a one-member list, a dangling
+list and a list on a node not typed `owl:AllDifferent` stay in `ignored`). An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`
@@ -651,7 +667,13 @@ const reasoning = reasonOntology({
   classes: [{ id: 'Entity' }, { id: 'Customer', subClassOf: ['Entity'] }],
   properties: [
     { id: 'owner', kind: 'object', domain: 'Entity', range: 'Customer' },
-    { id: 'parentCompany', kind: 'object', domain: 'Customer', range: 'Customer', chain: ['owner', 'owner'] },
+    {
+      id: 'parentCompany',
+      kind: 'object',
+      domain: 'Customer',
+      range: 'Customer',
+      chain: ['owner', 'owner'],
+    },
   ],
   individuals: [
     { id: 'shop1', types: ['Entity'], facts: [{ property: 'owner', object: 'acme' }] },

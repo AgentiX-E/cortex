@@ -76,14 +76,32 @@
  * that the document did not state, so a page can mark what the rules added rather than showing an
  * unlabelled blend of both.
  *
+ * ## Individual equality
+ *
+ * Equality between named individuals is read as its own equivalence relation over the individuals
+ * the document declares (OWL 2 Profiles §4.3 Table 4). `sameAs` merges the individuals that state
+ * it, transitively; every member of a merged group carries the group's types and facts (`eq-rep-s`
+ * and `eq-rep-o`), while `inferredTypes` and `inferredFacts` still name only what the individual
+ * itself did not assert. `differentFrom` is symmetric; the pair is carried across the same groups,
+ * so a group is reported different from every member of the group it was stated against.
+ *
+ * A stated `differentFrom` pair whose two individuals fall in one `sameAs` group — including an
+ * individual stated different from itself — is a contradiction (`eq-diff1`): the pair is reported
+ * in `equalityClashes` rather than refused. `owl:AllDifferent` lists are expanded to pairwise
+ * `differentFrom` by the importer, so a member of an `AllDifferent` list that is also stated
+ * `sameAs` another individual reports the same clash (`eq-diff2`, `eq-diff3`). `eq-rep-p`, the
+ * replacement of a predicate through a property equality, is not read: property equality is not a
+ * field this document carries.
+ *
  * ## What the document refuses by name
  *
  * A property chain shorter than two members, a chain on a datatype property, a chain member that
  * names no declared object property, an individual id that is also a class or property id, a type
- * that names an expression, a fact whose property is not a declared object property and a fact
- * whose object is not a declared individual are each a named error. A type or an object that
- * names a class the document does not declare stays legal: the model is open there, and the name
- * is reported in `undeclared` instead of being refused.
+ * that names an expression, a fact whose property is not a declared object property, a fact whose
+ * object is not a declared individual and a `sameAs` or `differentFrom` entry that names no
+ * declared individual are each a named error. A type or an object that names a class the document
+ * does not declare stays legal: the model is open there, and the name is reported in `undeclared`
+ * instead of being refused.
  *
  * ## How the warnings are drawn
  *
@@ -108,10 +126,12 @@
  * axioms were written in. Equivalence groups take the smallest code point as their root, which
  * makes every group-derived answer independent of which class was named first. `definition` text
  * sorts operands by code point for the same reason. Individuals are sorted by id, their types and
- * inferred types by code point, and their facts by property then object; the one field that keeps
- * its stated order is a property's `chain`, because composition is ordered. `links` is the number
- * of closure edges (the sum of every class's ancestor count), including the edges contributed by
- * a cycle and the ancestors derived through class expressions.
+ * inferred types by code point, their facts by property then object, and their `sameAs` and
+ * `differentFrom` lists by code point; an equality group takes its smallest id as its root, so a
+ * group's shared types, facts and differences do not depend on which member stated them. The one
+ * field that keeps its stated order is a property's `chain`, because composition is ordered.
+ * `links` is the number of closure edges (the sum of every class's ancestor count), including the
+ * edges contributed by a cycle and the ancestors derived through class expressions.
  */
 
 import { codePointCompare } from '@agentix-e/cortex-core/ontology';
@@ -161,6 +181,10 @@ export type ReasoningIndividual = {
   readonly facts: readonly ReasoningFact[];
   /** The members of `facts` the rules derived rather than the document stating them. */
   readonly inferredFacts: readonly ReasoningFact[];
+  /** The other members of this individual's `sameAs` group, sorted by code point. */
+  readonly sameAs?: readonly string[];
+  /** Individuals in another group this individual's group is stated `differentFrom`, sorted. */
+  readonly differentFrom?: readonly string[];
 };
 
 /** One individual that carries both ends of a `disjointWith` pair. */
@@ -168,6 +192,12 @@ export type ReasoningIndividualContradiction = {
   readonly individual: string;
   /** The two disjoint classes, sorted by code point; both equal for a self-disjoint class. */
   readonly disjoint: readonly [string, string];
+};
+
+/** One pair of individuals the document states both the same and different. */
+export type ReasoningEqualityClash = {
+  /** The two individuals, sorted by code point; both equal for a self-difference. */
+  readonly individuals: readonly [string, string];
 };
 
 /** One unsatisfiable class: both ends of a `disjointWith` pair lie inside its closure. */
@@ -198,6 +228,8 @@ export type OntologyReasoning = {
   readonly individuals: readonly ReasoningIndividual[];
   /** Individuals that carry both ends of a disjoint pair, sorted by individual then pair. */
   readonly individualContradictions: readonly ReasoningIndividualContradiction[];
+  /** Pairs stated both the same and different, sorted by first then second individual. */
+  readonly equalityClashes: readonly ReasoningEqualityClash[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -288,7 +320,24 @@ type CheckedIndividual = {
   readonly id: string;
   readonly types: readonly string[];
   readonly facts: readonly CheckedFact[];
+  readonly sameAs: readonly string[];
+  readonly differentFrom: readonly string[];
 };
+
+/** One list of individual ids on an individual: `sameAs` or `differentFrom`, named on refusal. */
+function checkIndividualLinks(
+  value: unknown,
+  field: string,
+  individualId: string,
+): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((item) => !isNonBlankString(item))) {
+    throw new Error(
+      `reasonOntology needs the ${field} of individual "${individualId}" to be individual ids`,
+    );
+  }
+  return value as readonly string[];
+}
 
 /** The stated types of one individual: a list of non-blank class ids, never an expression id. */
 function checkIndividualTypes(
@@ -545,6 +594,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         id: individualId,
         types: checkIndividualTypes(raw['types'], individualId, expressionIds),
         facts: checkIndividualFacts(raw['facts'], individualId),
+        sameAs: checkIndividualLinks(raw['sameAs'], 'sameAs', individualId),
+        differentFrom: checkIndividualLinks(raw['differentFrom'], 'differentFrom', individualId),
       });
     }
   }
@@ -559,6 +610,18 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         throw new Error(
           `reasonOntology needs the facts of individual "${individual.id}" to name a declared individual, not "${fact.object}"`,
         );
+      }
+    }
+    for (const [field, links] of [
+      ['sameAs', individual.sameAs],
+      ['differentFrom', individual.differentFrom],
+    ] as const) {
+      for (const other of links) {
+        if (!individualIds.has(other)) {
+          throw new Error(
+            `reasonOntology needs the ${field} of individual "${individual.id}" to name a declared individual, not "${other}"`,
+          );
+        }
       }
     }
   }
@@ -894,13 +957,88 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
 
-  // Individuals: object property facts closed under super-properties (prp-spo1) and property
-  // chains (prp-spo2), then types closed under the class subsumption already computed plus the
-  // domain and range of every fact (prp-dom, prp-rng).
+  // Individuals: the `sameAs` groups (equivalence, eq-sym and eq-trans) share types and facts
+  // (eq-rep-s and eq-rep-o); object property facts are closed under super-properties (prp-spo1)
+  // and property chains (prp-spo2) over the group roots, then types are closed under the class
+  // subsumption already computed plus the domain and range of every fact (prp-dom, prp-rng).
   const orderedIndividuals = [...checkedIndividuals].sort((left, right) =>
     codePointCompare(left.id, right.id),
   );
-  /** property id -> subject id -> object ids, the working store of the fact fixpoint. */
+  const individualParent = new Map<string, string>();
+  for (const individual of orderedIndividuals) individualParent.set(individual.id, individual.id);
+  /** The group root of one individual: the smallest code point of its `sameAs` group. */
+  const individualRoot = (id: string): string => {
+    let root = id;
+    while (individualParent.get(root) !== root) root = individualParent.get(root) as string;
+    let cursor = id;
+    while (cursor !== root) {
+      const next = individualParent.get(cursor) as string;
+      individualParent.set(cursor, root);
+      cursor = next;
+    }
+    return root;
+  };
+  const mergeIndividuals = (left: string, right: string): void => {
+    const a = individualRoot(left);
+    const b = individualRoot(right);
+    if (a === b) return;
+    if (codePointCompare(a, b) <= 0) individualParent.set(b, a);
+    else individualParent.set(a, b);
+  };
+  for (const individual of orderedIndividuals) {
+    for (const other of individual.sameAs) mergeIndividuals(individual.id, other);
+  }
+  /** Every declared individual of one group root, sorted by code point. */
+  const groupMembers = new Map<string, string[]>();
+  for (const individual of orderedIndividuals) {
+    const root = individualRoot(individual.id);
+    const list = groupMembers.get(root);
+    if (list === undefined) groupMembers.set(root, [individual.id]);
+    else list.push(individual.id);
+  }
+  const groupRoots = [...groupMembers.keys()].sort(codePointCompare);
+
+  /** Stated `differentFrom` pairs, both directions deduplicated, sorted by first then second. */
+  const statedDifferences: [string, string][] = [];
+  const differenceKeys = new Set<string>();
+  for (const individual of orderedIndividuals) {
+    for (const other of individual.differentFrom) {
+      const [first, second] =
+        codePointCompare(individual.id, other) <= 0
+          ? [individual.id, other]
+          : [other, individual.id];
+      const key = `${first}\u0000${second}`;
+      if (differenceKeys.has(key)) continue;
+      differenceKeys.add(key);
+      statedDifferences.push([first, second]);
+    }
+  }
+  statedDifferences.sort(
+    (left, right) => codePointCompare(left[0], right[0]) || codePointCompare(left[1], right[1]),
+  );
+  const equalityClashes: ReasoningEqualityClash[] = [];
+  /** Pairs of different group roots, sorted by first then second. */
+  const groupDifferences: [string, string][] = [];
+  const groupDifferenceKeys = new Set<string>();
+  for (const [first, second] of statedDifferences) {
+    const left = individualRoot(first);
+    const right = individualRoot(second);
+    if (left === right) {
+      equalityClashes.push(
+        Object.freeze({
+          individuals: Object.freeze([first, second]) as readonly [string, string],
+        }),
+      );
+      continue;
+    }
+    const [low, high] = codePointCompare(left, right) <= 0 ? [left, right] : [right, left];
+    const key = `${low}\u0000${high}`;
+    if (groupDifferenceKeys.has(key)) continue;
+    groupDifferenceKeys.add(key);
+    groupDifferences.push([low, high]);
+  }
+
+  /** property id -> subject root -> object roots, the working store of the fact fixpoint. */
   const factStore = new Map<string, Map<string, Set<string>>>();
   const addFact = (property: string, subject: string, object: string): boolean => {
     let edges = factStore.get(property);
@@ -920,11 +1058,11 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   const assertedFacts = new Set<string>();
   for (const individual of checkedIndividuals) {
     for (const fact of individual.facts) {
-      addFact(fact.property, individual.id, fact.object);
+      addFact(fact.property, individualRoot(individual.id), individualRoot(fact.object));
       assertedFacts.add(factKey(individual.id, fact.property, fact.object));
     }
   }
-  /** Every object reachable from `from` by following `chain` left to right. */
+  /** Every object root reachable from `from` by following `chain` left to right. */
   const walkChain = (chain: readonly string[], from: string): Set<string> => {
     let frontier = new Set<string>([from]);
     for (const step of chain) {
@@ -953,9 +1091,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
     for (const property of properties) {
       if (property.chain === undefined) continue;
-      for (const individual of orderedIndividuals) {
-        for (const target of walkChain(property.chain, individual.id)) {
-          if (addFact(property.id, individual.id, target)) growth = true;
+      for (const root of groupRoots) {
+        for (const target of walkChain(property.chain, root)) {
+          if (addFact(property.id, root, target)) growth = true;
         }
       }
     }
@@ -970,9 +1108,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     return found;
   };
   const typeClosures = new Map<string, Set<string>>();
-  for (const individual of orderedIndividuals) typeClosures.set(individual.id, new Set());
+  for (const root of groupRoots) typeClosures.set(root, new Set());
   for (const individual of orderedIndividuals) {
-    const holder = typeClosures.get(individual.id) as Set<string>;
+    const holder = typeClosures.get(individualRoot(individual.id)) as Set<string>;
     for (const type of individual.types) {
       for (const implied of impliedClasses(type)) holder.add(implied);
     }
@@ -992,22 +1130,44 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       }
     }
   }
-  /** Every fact of one individual, sorted by property then object. */
-  const factsOf = (subject: string): ReasoningFact[] => {
+  /** Every fact of one group root: each fact, with the members of its object's group. */
+  const factsOf = (root: string): ReasoningFact[] => {
     const found: ReasoningFact[] = [];
     for (const property of properties) {
-      const objects = factStore.get(property.id)?.get(subject);
+      const objects = factStore.get(property.id)?.get(root);
       if (objects === undefined) continue;
-      for (const object of [...objects].sort(codePointCompare)) {
-        found.push({ property: property.id, object });
+      for (const objectRoot of objects) {
+        for (const member of groupMembers.get(objectRoot) as string[]) {
+          found.push({ property: property.id, object: member });
+        }
       }
     }
+    found.sort(
+      (left, right) =>
+        codePointCompare(left.property, right.property) ||
+        codePointCompare(left.object, right.object),
+    );
     return found;
   };
+  /** Every declared individual of another group this group root is stated different from. */
+  const differentFromOf = (root: string): string[] => {
+    const found = new Set<string>();
+    for (const [left, right] of groupDifferences) {
+      if (left !== root && right !== root) continue;
+      const other = left === root ? right : left;
+      for (const member of groupMembers.get(other) as string[]) found.add(member);
+    }
+    return [...found].sort(codePointCompare);
+  };
   const individuals: ReasoningIndividual[] = orderedIndividuals.map((individual) => {
-    const types = [...(typeClosures.get(individual.id) as Set<string>)].sort(codePointCompare);
+    const root = individualRoot(individual.id);
+    const types = [...(typeClosures.get(root) as Set<string>)].sort(codePointCompare);
     const assertedTypes = new Set(individual.types);
-    const facts = factsOf(individual.id);
+    const facts = factsOf(root);
+    const sameAs = (groupMembers.get(root) as string[]).filter(
+      (member) => member !== individual.id,
+    );
+    const differentFrom = differentFromOf(root);
     return Object.freeze({
       id: individual.id,
       types: Object.freeze(types),
@@ -1018,6 +1178,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           (fact) => !assertedFacts.has(factKey(individual.id, fact.property, fact.object)),
         ),
       ),
+      ...(sameAs.length === 0 ? {} : { sameAs: Object.freeze(sameAs) }),
+      ...(differentFrom.length === 0 ? {} : { differentFrom: Object.freeze(differentFrom) }),
     });
   });
   const individualContradictions: ReasoningIndividualContradiction[] = [];
@@ -1047,6 +1209,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     expressionCount: checkedExpressions.length,
     individuals: Object.freeze(individuals),
     individualContradictions: Object.freeze(individualContradictions),
+    equalityClashes: Object.freeze(equalityClashes),
   });
 }
 

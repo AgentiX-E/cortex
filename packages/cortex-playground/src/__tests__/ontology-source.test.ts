@@ -915,4 +915,89 @@ ex:x a ex:UnknownClass .
       },
     ]);
   });
+
+  it('reads sameAs, differentFrom and AllDifferent lists into individual equality links', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:a a ex:A ; ex:p ex:b ; owl:sameAs ex:alice .
+ex:alice a owl:NamedIndividual .
+ex:b owl:differentFrom ex:carol .
+_:ad a owl:AllDifferent ; owl:members ( ex:b ex:carol ex:dave ) .
+_:ad2 a owl:AllDifferent ; owl:distinctMembers ( ex:dave ex:erin ) .
+`;
+    const reading = await readOntologySource('equality.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(23);
+    expect(reading.ignored).toBe(0);
+    expect(reading.individuals).toBe(6);
+    expect(reading.document.individuals).toEqual([
+      {
+        id: 'http://example.org/a',
+        types: ['http://example.org/A'],
+        facts: [{ property: 'http://example.org/p', object: 'http://example.org/b' }],
+        sameAs: ['http://example.org/alice'],
+      },
+      { id: 'http://example.org/alice', sameAs: ['http://example.org/a'] },
+      {
+        id: 'http://example.org/b',
+        differentFrom: ['http://example.org/carol', 'http://example.org/dave'],
+      },
+      {
+        id: 'http://example.org/carol',
+        differentFrom: ['http://example.org/b', 'http://example.org/dave'],
+      },
+      {
+        id: 'http://example.org/dave',
+        differentFrom: [
+          'http://example.org/b',
+          'http://example.org/carol',
+          'http://example.org/erin',
+        ],
+      },
+      { id: 'http://example.org/erin', differentFrom: ['http://example.org/dave'] },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.equalityClashes).toEqual([]);
+    const alice = reasoning.individuals.find((entry) => entry.id === 'http://example.org/alice')!;
+    expect(alice.types).toEqual(['http://example.org/A']);
+    expect(alice.inferredFacts).toEqual([
+      { property: 'http://example.org/p', object: 'http://example.org/b' },
+    ]);
+    expect(alice.sameAs).toEqual(['http://example.org/a']);
+    const bob = reasoning.individuals.find((entry) => entry.id === 'http://example.org/b')!;
+    expect(bob.inferredTypes).toEqual(['http://example.org/A']);
+    expect(bob.differentFrom).toEqual(['http://example.org/carol', 'http://example.org/dave']);
+  });
+
+  it('leaves entity, literal, class-member and malformed equality triples in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:A a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:x a owl:NamedIndividual .
+ex:A owl:sameAs ex:x .
+ex:x owl:sameAs "text" .
+ex:x owl:sameAs ex:A .
+ex:x owl:differentFrom ex:y .
+_:bad a owl:AllDifferent ; owl:members ( ex:y ex:A ) .
+_:one a owl:AllDifferent ; owl:members ( ex:y ) .
+_:leak owl:members ( ex:x ex:y ) .
+_:dang a owl:AllDifferent ; owl:members _:missing .
+`;
+    const reading = await readOntologySource('bad-equality.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(26);
+    expect(reading.ignored).toBe(20);
+    expect(reading.individuals).toBe(2);
+    expect(reading.document.individuals).toEqual([
+      { id: 'http://example.org/x', differentFrom: ['http://example.org/y'] },
+      { id: 'http://example.org/y', differentFrom: ['http://example.org/x'] },
+    ]);
+  });
 });

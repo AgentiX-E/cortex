@@ -61,6 +61,20 @@
  * whose operand is a complement of a literal stays out of the document and its triples stay
  * counted in `ignored`.
  *
+ * ## Individuals, property chains and equality
+ *
+ * An individual is a named resource that is not a class, property or class expression. `rdf:type
+ * owl:NamedIndividual` declares one, `rdf:type <declared class>` asserts a type, and a triple whose
+ * predicate is a surviving object property with both ends named asserts a fact and declares both
+ * ends. A property chain (`owl:propertyChainAxiom`) is read for a surviving object property whose
+ * list resolves to `rdf:nil` with at least two surviving object property members; a property that
+ * states more than one chain is left unread. `owl:sameAs` and `owl:differentFrom` between two
+ * named individuals are written on both entries; an `owl:AllDifferent` node whose `owl:members` or
+ * `owl:distinctMembers` list resolves to `rdf:nil` with at least two named individual members is
+ * expanded to pairwise `differentFrom`, the way OWL's mapping writes `DifferentIndividuals` of
+ * more than two members. The triples that made up a resolved equality list count as read rather
+ * than ignored.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -99,6 +113,10 @@ const OWL_UNION_OF = `${OWL_NAMESPACE}unionOf`;
 const OWL_COMPLEMENT_OF = `${OWL_NAMESPACE}complementOf`;
 const OWL_PROPERTY_CHAIN_AXIOM = `${OWL_NAMESPACE}propertyChainAxiom`;
 const OWL_NAMED_INDIVIDUAL = `${OWL_NAMESPACE}NamedIndividual`;
+const OWL_SAME_AS = `${OWL_NAMESPACE}sameAs`;
+const OWL_DIFFERENT_FROM = `${OWL_NAMESPACE}differentFrom`;
+const OWL_ALL_DIFFERENT = `${OWL_NAMESPACE}AllDifferent`;
+const OWL_DISTINCT_MEMBERS = `${OWL_NAMESPACE}distinctMembers`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -135,11 +153,13 @@ type ImportedExpression = {
   readonly equivalentClass?: readonly string[];
 };
 
-/** One individual in the imported document: its named types and its object property facts. */
+/** One individual in the imported document: its named types, object facts and equality links. */
 type ImportedIndividual = {
   readonly id: string;
   readonly types?: readonly string[];
   readonly facts?: readonly { readonly property: string; readonly object: string }[];
+  readonly sameAs?: readonly string[];
+  readonly differentFrom?: readonly string[];
 };
 
 /** The document the reasoner reasons over, as the import produces it. */
@@ -661,12 +681,14 @@ export async function readOntologySource(
   type IndividualDraft = {
     readonly types: Set<string>;
     readonly facts: Map<string, Set<string>>;
+    readonly sameAs: Set<string>;
+    readonly differentFrom: Set<string>;
   };
   const individualsById = new Map<string, IndividualDraft>();
   const individualOf = (id: string): IndividualDraft => {
     let entry = individualsById.get(id);
     if (entry === undefined) {
-      entry = { types: new Set(), facts: new Map() };
+      entry = { types: new Set(), facts: new Map(), sameAs: new Set(), differentFrom: new Set() };
       individualsById.set(id, entry);
     }
     return entry;
@@ -702,6 +724,71 @@ export async function readOntologySource(
     objects.add(triple.object);
     consumed.add(index);
   }
+  // Equality between two named individuals: `owl:sameAs` and `owl:differentFrom` are symmetric,
+  // so both entries carry the link; a literal or entity end stays out of the document.
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_SAME_AS && triple.predicate !== OWL_DIFFERENT_FROM) continue;
+    if (triple.objectKind !== 'iri') continue;
+    if (isEntity(triple.subject) || isEntity(triple.object)) continue;
+    const subject = individualOf(triple.subject);
+    const object = individualOf(triple.object);
+    if (triple.predicate === OWL_SAME_AS) {
+      subject.sameAs.add(triple.object);
+      object.sameAs.add(triple.subject);
+    } else {
+      subject.differentFrom.add(triple.object);
+      object.differentFrom.add(triple.subject);
+    }
+    consumed.add(index);
+  }
+  // `owl:AllDifferent`: an `owl:members` or `owl:distinctMembers` list of at least two named
+  // individuals expands to pairwise `differentFrom`; an unresolved list or one with an entity
+  // member stays out of the document and its triples stay counted in `ignored`.
+  const allDifferentNodes = new Set<string>();
+  for (const triple of triples) {
+    if (triple.predicate === RDF_TYPE && triple.object === OWL_ALL_DIFFERENT) {
+      allDifferentNodes.add(triple.subject);
+    }
+  }
+  const allDifferentUsed = new Set<string>();
+  const allDifferentListIndices = new Set<number>();
+  const allDifferentListNodes = new Set<string>();
+  const allDifferentLists: string[][] = [];
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_MEMBERS && triple.predicate !== OWL_DISTINCT_MEMBERS) continue;
+    if (!allDifferentNodes.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null || list.members.length < 2) continue;
+    if (!list.members.every((member) => isNamed(member) && !isEntity(member))) continue;
+    allDifferentUsed.add(triple.subject);
+    allDifferentListIndices.add(index);
+    for (const node of list.nodes) allDifferentListNodes.add(node);
+    allDifferentLists.push([...list.members]);
+  }
+  for (const members of allDifferentLists) {
+    for (const member of members) individualOf(member);
+    for (const [position, first] of members.entries()) {
+      for (const second of members.slice(position + 1)) {
+        individualOf(first).differentFrom.add(second);
+        individualOf(second).differentFrom.add(first);
+      }
+    }
+  }
+  for (const index of allDifferentListIndices) consumed.add(index);
+  for (const [index, triple] of triples.entries()) {
+    if (
+      allDifferentUsed.has(triple.subject) &&
+      triple.predicate === RDF_TYPE &&
+      triple.object === OWL_ALL_DIFFERENT
+    ) {
+      consumed.add(index);
+    } else if (
+      allDifferentListNodes.has(triple.subject) &&
+      (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
+    ) {
+      consumed.add(index);
+    }
+  }
   const individuals: ImportedIndividual[] = [...individualsById.keys()]
     .sort(codePointCompare)
     .map((id) => {
@@ -718,6 +805,10 @@ export async function readOntologySource(
         id,
         ...(entry.types.size === 0 ? {} : { types: [...entry.types].sort(codePointCompare) }),
         ...(facts.length === 0 ? {} : { facts }),
+        ...(entry.sameAs.size === 0 ? {} : { sameAs: [...entry.sameAs].sort(codePointCompare) }),
+        ...(entry.differentFrom.size === 0
+          ? {}
+          : { differentFrom: [...entry.differentFrom].sort(codePointCompare) }),
       };
     });
   let ignored = 0;
