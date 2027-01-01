@@ -261,6 +261,46 @@ describe('readInference', () => {
     expect(reading.failures.join('\n')).toContain('no query port is bound');
   });
 
+  it('reads a sh:JSRule with kind js and reports the missing JavaScript port', async () => {
+    const reading = await readInference(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          [
+            '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+            '@prefix ex: <http://example.org/> .',
+            '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .',
+            'ex:Shape a sh:NodeShape ;',
+            '  sh:targetNode ex:alice ;',
+            '  sh:rule ex:r .',
+            'ex:r a sh:JSRule ;',
+            '  sh:jsFunctionName "computeArea" ;',
+            '  sh:jsLibrary [ sh:jsLibraryURL "https://example.org/rule.js"^^xsd:anyURI ] .',
+            '',
+          ].join('\n'),
+        ),
+      },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.rules).toEqual([
+      {
+        id: 'http://example.org/r',
+        kind: 'js',
+        layer: 0,
+        order: 0,
+        once: false,
+        conditions: [],
+        expectedPredicates: [],
+      },
+    ]);
+    expect(reading.inferred).toEqual([]);
+    expect(reading.failures).toEqual([
+      'sh:rule on I<http://example.org/Shape> was not executed: no JavaScript port is bound',
+    ]);
+  });
+
   it('lists a rule the engine cannot run with its problem and applies nothing', async () => {
     const reading = await readInference(
       {

@@ -5145,3 +5145,50 @@ orphan, and no paid run was dispatched; round cost ¥0.
   passed / 54 skipped / 331 subtests (651.90s). SOTA position unchanged (`S1` 94.55% vs Maximem
   Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+`
   0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 61. Status after round 256
+
+- **Port.** `JsRequest.purpose` is now `'constraint' | 'target' | 'rule'` and `JsResult` gains the
+  closed `{ kind: 'triples'; triples: readonly (readonly [Term, Term, Term])[] }`. The same
+  host-bound `JsPort` serves SHACL-JS §6 constraints, §10 custom targets and §9 rules; no JavaScript
+  runtime enters the core or the browser bundle.
+- **Reading.** A rule node typed `sh:JSRule` is read with the shared `readJsExecutable` (exactly one
+  non-empty `xsd:string` `sh:jsFunctionName`, at least one `sh:jsLibrary`, dependency-first
+  deduplicated closure, cycle as a named problem) into `ShaclRule.kind: 'js'` with `functionName`
+  and `libraries`. A node typed both `sh:JSRule` and another supported rule type is refused with
+  `the rule has more than one rule type`. `sh:JSRule` joins the root-exclusion and global-rule type
+  sets, so a rule node never becomes a shape and a global JavaScript rule is read into
+  `ShapesGraph.rules`.
+- **Evaluation.** `executeRules` calls the port per focus node with `purpose: 'rule'`,
+  `bindings: { this: focus }` and `data` set to the order group's snapshot; a global rule runs once
+  with `bindings: {}`. The returned `triples` become inferred quads through the existing layer,
+  `sh:order`, `sh:runOnce`, `sh:condition`, rule-set and fixpoint schedule, so a rule returning an
+  already-derived triple converges on the next pass; `RuleTraceEntry.kind` is `'js'`.
+- **Failures.** No port, a refusal, a non-`triples` result, and a returned member whose subject is
+  not an IRI or blank node or whose predicate is not an IRI are named failures; an invalid member
+  fails the whole application so no partial triples are inferred. A constraint call that returns a
+  triple list is refused with `sh:js on <shape> returned a triple list for a constraint call`.
+  `validateShapes` passes its `jsPort` into `executeRules`, so `sh:entailment sh:Rules` runs
+  JavaScript rules before validation.
+- **Portal.** The inference page reads a `sh:JSRule` with `kind: js`; the portal binds no `JsPort`,
+  so the rule reports `sh:rule on <shape> was not executed: no JavaScript port is bound`. The page
+  stays script-free. `sh:JSFunction` and `sh:JSValidator` (SHACL-JS §7–§8) remain unimplemented.
+- **Tests and gates.** Core **3,016 tests in 125 files** (3,005 → +11: `ontology-js.test.ts`
+  21 → 31, `ontology-shapes-reader.test.ts` 114 → 115); playground **1,112 in 86 files**
+  (1,111 → +1); whole tree **13,269 in 721 files**. `shapes.ts` coverage
+  **98.94 / 96.73 / 98.23 / 99.84**, core aggregate 121 files **99.60 / 98.52 / 99.72 / 99.87**;
+  `coverage:gate` 536 files × 4 dimensions / 32 exempt / 0 ratcheted. Five SHACL suite readings hold
+  (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0);
+  export census unchanged at 3,930 / 2,358 / 1,572 in 36 groups; capability ledger unchanged at
+  184 reached / 150 named by none. `guard:entry` holds (core `./ontology` closure 63 files,
+  1,150,782 → 1,155,064 B; playground portable root 67 files / 934,476 B ≤ 941,056 B);
+  `guard:bundle` every subpath `+0` after the core `./ontology` baseline moved 104,780 →
+  105,021 B gzip (+241, +0.23%, noted as "The sixth move"); `guard:install` 8 packages, 1,728
+  files, 6,986 KiB; `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0 open;
+  `guard:browser` 24 checks; `manual:check` 12 pages / 114 examples / 97/97 options / 24
+  specifiers; `corpus:census` 373.92 / 2,165.98 / 2,404.82 ms / 0.17x; `docs:crosscheck` 84 of 85
+  with 1 skipped over 416 documents; `format` passes. `pnpm check` exits 0 on the first pass;
+  tools pytest 4,948 passed / 54 skipped / 331 subtests (523.78s). `shapes.ts` +81/−4,
+  `js-port.ts` +23/−10; `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem
+  Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+`
+  0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.

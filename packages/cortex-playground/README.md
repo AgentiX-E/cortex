@@ -1115,7 +1115,8 @@ regime, a refused, missing-port or malformed `sh:sparql` or `sh:target` query, a
 portal binds no `JsPort`, so such a shape reports the named failure `sh:js on <shape> was not
 evaluated: no JavaScript port is bound` — or a SHACL-JS custom target, `sh:target` with
 `sh:JSTarget` or a `sh:JSTargetType` instance, which reports `sh:target on <shape> was not
-evaluated: no JavaScript port is bound`); the server passes
+evaluated: no JavaScript port is bound`, or a `sh:JSRule` rule, which reports `sh:rule on <shape>
+was not executed: no JavaScript port is bound` when `sh:entailment sh:Rules` runs it); the server passes
 `sparqlQueryPort`, so `sh:sparql`, `sh:rule` under `sh:entailment sh:Rules`,
 `sh:entailment <http://www.w3.org/ns/entailment/RDFS>` and SHACL-AF SPARQL custom targets
 (`sh:target` with `sh:SPARQLTarget` or a parameterised `sh:SPARQLTargetType`) run end to end on the
@@ -1516,9 +1517,11 @@ component(s)` plus the catalogue HTML, or a `Refused` list of `line N: detail` r
 table, folds both graphs with its mapping (a non-graph upload is refused as `shapes-not-a-graph` or
 `data-not-a-graph`), reads the shapes graph and runs its rules with `executeRules(..., { trace:
 true })`. `readInference(shapes, data, tenant?, queryPort?)` is the decode-and-run entry point and
-`inferenceOf(shapes, data, tenant?, queryPort?)` the pure half over decoded inputs; `keyText`
+`inferenceOf(shapes, data, tenant?, queryPort?)` the pure half over decoded inputs (the portal
+binds no `JsPort`, so a `sh:JSRule` reads with `kind: js` and fails by name as unexecuted); `keyText`
 unwraps the kernel's term keys for display (`I<…>`, `B_:…`). The accepted reading carries the
-declared rules (kind, layer, order, run-once, conditions, expected predicates, problem), the rule
+declared rules (kind — `sparql`, `triple` or `js` for a `sh:JSRule` — layer, order, run-once,
+conditions, expected predicates, problem), the rule
 and rule-set counts, layers, applications (rule, layer, order, pass or run-once, focus or global,
 added triples), inferred, derived and temporary triples, failures and unread shape predicates.
 `inferenceComponent` is the closed summary tree (metrics and verdict badges); `renderInferencePage`

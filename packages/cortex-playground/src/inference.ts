@@ -39,7 +39,7 @@ import type { ValidationInput, ValidationUpload } from './validation.js';
 export type InferenceRuleView = {
   /** Display text of the rule node: an IRI unwrapped, a blank node as `_:label`. */
   readonly id: string;
-  readonly kind: 'sparql' | 'triple';
+  readonly kind: 'sparql' | 'triple' | 'js';
   readonly layer: number;
   readonly order: number;
   readonly once: boolean;

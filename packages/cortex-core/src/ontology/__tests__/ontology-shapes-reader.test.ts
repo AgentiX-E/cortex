@@ -971,6 +971,21 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       bindings: { country: iri(`${EX}germany`) },
     });
   });
+
+  it('reads a JavaScript rule without listing it as a shape', () => {
+    // A `sh:JSRule` node is a rule, not a shape: its `sh:jsFunctionName`/`sh:jsLibrary` belong to
+    // the executable, and the graph's shape list must not grow a shape made out of the rule node.
+    const graph = graphOf(
+      `_:shape <${SH}rule> _:rule .`,
+      `_:rule <${RDF}type> <${SH}JSRule> .`,
+      `_:rule <${SH}jsFunctionName> "computeArea" .`,
+      `_:rule <${SH}jsLibrary> _:library .`,
+      `_:library <${SH}jsLibraryURL> "https://example.test/rule.js"^^<${XSD}anyURI> .`,
+    );
+    expect(graph.ignored).toEqual([]);
+    expect(graph.shapes).toHaveLength(1);
+    expect(graph.shapes[0]?.rules).toMatchObject([{ kind: 'js', functionName: 'computeArea' }]);
+  });
 });
 
 describe('two readings a hand-built graph can reach and a file cannot', () => {

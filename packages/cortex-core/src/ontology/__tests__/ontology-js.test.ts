@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { blankFrom, iri, literal, readShapesGraph, validateShapes } from '../index.js';
+import {
+  blankFrom,
+  executeRules,
+  iri,
+  literal,
+  readShapesGraph,
+  validateShapes,
+} from '../index.js';
 import type { JsPort, JsRequest, JsResult, Quad, ShapesGraph, Term } from '../index.js';
 
 const EX = 'https://example.test/';
@@ -98,6 +105,32 @@ function scriptedPort(sources: Readonly<Record<string, string>>): {
           nodes.push((item as Facade).term);
         }
         return { ok: true, value: { kind: 'nodes', nodes } };
+      }
+      if (request.purpose === 'rule' && Array.isArray(raw)) {
+        const triples: [Term, Term, Term][] = [];
+        for (const item of raw) {
+          const parts: unknown[] | undefined = Array.isArray(item)
+            ? item
+            : item !== null && typeof item === 'object'
+              ? [
+                  (item as Record<string, unknown>)['subject'],
+                  (item as Record<string, unknown>)['predicate'],
+                  (item as Record<string, unknown>)['object'],
+                ]
+              : undefined;
+          if (parts === undefined || parts.length !== 3) {
+            return { ok: true, value: { kind: 'other' } };
+          }
+          const terms: Term[] = [];
+          for (const part of parts) {
+            if (part === null || typeof part !== 'object' || !('term' in part)) {
+              return { ok: true, value: { kind: 'other' } };
+            }
+            terms.push((part as Facade).term);
+          }
+          triples.push(terms as [Term, Term, Term]);
+        }
+        return { ok: true, value: { kind: 'triples', triples } };
       }
       return { ok: true, value: toResult(raw) };
     } catch (error) {
@@ -628,6 +661,221 @@ describe('JavaScript-based custom targets (SHACL-JS §10)', () => {
     expect(report.conforms).toBe(false);
     expect(report.failures).toEqual([
       `sh:js on ${SHAPE} returned a node list for a constraint call`,
+    ]);
+  });
+});
+
+/** The quads of a `sh:JSRule` linked from `ex:S`, with an optional executable body. */
+function jsRuleShape(
+  options: {
+    readonly functionName?: string | Term;
+    readonly urls?: readonly string[];
+    readonly global?: boolean;
+    readonly extraTypes?: readonly Term[];
+  } = {},
+): Quad[] {
+  const rule = ex('rule');
+  const lines: Quad[] = [
+    q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+    q(ex('S'), sh('targetNode'), ex('alice')),
+    q(rule, iri(`${RDF}type`), sh('JSRule')),
+    ...(options.extraTypes ?? []).map((type) => q(rule, iri(`${RDF}type`), type)),
+  ];
+  if (options.global !== true) lines.push(q(ex('S'), sh('rule'), rule));
+  if (options.functionName === undefined) {
+    lines.push(q(rule, sh('jsFunctionName'), literal('computeArea')));
+  } else if (typeof options.functionName === 'string') {
+    lines.push(q(rule, sh('jsFunctionName'), literal(options.functionName)));
+  } else {
+    lines.push(q(rule, sh('jsFunctionName'), options.functionName));
+  }
+  const urls = options.urls ?? [LIBRARY_URL];
+  for (let index = 0; index < urls.length; index += 1) {
+    const library = ex(`ruleLibrary${index}`);
+    lines.push(q(rule, sh('jsLibrary'), library));
+    lines.push(q(library, sh('jsLibraryURL'), literal(urls[index] as string, `${XSD}anyURI`)));
+  }
+  return lines;
+}
+
+describe('JavaScript rules (SHACL-JS §9)', () => {
+  const AREA = `${EX}area`;
+
+  it('infers the returned triples and calls the port with this bound to the focus node', () => {
+    const graph = shapeOf(jsRuleShape());
+    const data: Quad[] = [q(ex('alice'), ex('width'), literal('7'))];
+    const { port, calls } = scriptedPort({
+      [LIBRARY_URL]: `function computeArea($this) {
+        return [[$this, TermFactory.namedNode('${AREA}'), TermFactory.literal('56')]];
+      }`,
+    });
+    const execution = executeRules(data, graph, { jsPort: port, trace: true });
+    expect(execution.failures).toEqual([]);
+    expect(execution.inferred).toEqual([q(ex('alice'), ex('area'), literal('56'))]);
+    expect(calls[0]).toEqual({
+      purpose: 'rule',
+      functionName: 'computeArea',
+      libraries: [LIBRARY_URL],
+      bindings: { this: ex('alice') },
+      data,
+    });
+    expect(execution.trace?.applications[0]).toMatchObject({
+      rule: `I<${EX}rule>`,
+      kind: 'js',
+      focus: ex('alice'),
+    });
+    expect(execution.trace?.applications.every((entry) => entry.kind === 'js')).toBe(true);
+  });
+
+  it('accepts an object member beside a triple array member', () => {
+    const graph = shapeOf(jsRuleShape());
+    const { port } = scriptedPort({
+      [LIBRARY_URL]: `function computeArea($this) {
+        return [
+          [$this, TermFactory.namedNode('${AREA}'), TermFactory.literal('56')],
+          { subject: $this, predicate: TermFactory.namedNode('${EX}unit'), object: TermFactory.literal('cm2') },
+        ];
+      }`,
+    });
+    const execution = executeRules([], graph, { jsPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(execution.inferred).toEqual([
+      q(ex('alice'), ex('area'), literal('56')),
+      q(ex('alice'), ex('unit'), literal('cm2')),
+    ]);
+  });
+
+  it('infers nothing and fails nothing when a rule returns an empty array', () => {
+    const graph = shapeOf(jsRuleShape());
+    const { port } = scriptedPort({ [LIBRARY_URL]: 'function computeArea() { return []; }' });
+    const execution = executeRules([], graph, { jsPort: port });
+    expect(execution.inferred).toEqual([]);
+    expect(execution.failures).toEqual([]);
+  });
+
+  it('runs a global sh:JSRule once with no focus binding', () => {
+    const graph = shapeOf(jsRuleShape({ global: true }));
+    const { port, calls } = scriptedPort({
+      [LIBRARY_URL]: `function computeArea() {
+        return [[TermFactory.namedNode('${EX}summary'), TermFactory.namedNode('${EX}count'), TermFactory.literal('1')]];
+      }`,
+    });
+    const execution = executeRules([], graph, { jsPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(execution.inferred).toEqual([q(ex('summary'), ex('count'), literal('1'))]);
+    expect(calls[0]).toMatchObject({ purpose: 'rule', bindings: {} });
+  });
+
+  it('names malformed JavaScript rule declarations', () => {
+    const { port } = scriptedPort({ [LIBRARY_URL]: 'function computeArea() { return []; }' });
+    const noName = shapeOf(
+      jsRuleShape().filter(
+        (quad) => !(quad.p.kind === 'iri' && quad.p.value === `${SH}jsFunctionName`),
+      ),
+    );
+    expect(executeRules([], noName, { jsPort: port }).failures).toEqual([
+      `sh:rule on ${SHAPE}: the JavaScript rule has no sh:jsFunctionName`,
+    ]);
+    const noLibrary = shapeOf(
+      jsRuleShape().filter((quad) => !(quad.p.kind === 'iri' && quad.p.value === `${SH}jsLibrary`)),
+    );
+    expect(executeRules([], noLibrary, { jsPort: port }).failures).toEqual([
+      `sh:rule on ${SHAPE}: the JavaScript rule has no sh:jsLibrary`,
+    ]);
+  });
+
+  it('refuses a rule typed as both a JavaScript rule and another rule type', () => {
+    const graph = shapeOf(jsRuleShape({ extraTypes: [sh('TripleRule')] }));
+    const { port } = scriptedPort({ [LIBRARY_URL]: 'function computeArea() { return []; }' });
+    expect(executeRules([], graph, { jsPort: port }).failures).toEqual([
+      `sh:rule on ${SHAPE}: the rule has more than one rule type`,
+    ]);
+  });
+
+  it('names a missing port, a refusal and a non-triple result', () => {
+    const graph = shapeOf(jsRuleShape());
+    expect(executeRules([], graph).failures).toEqual([
+      `sh:rule on ${SHAPE} was not executed: no JavaScript port is bound`,
+    ]);
+    const { port: refusing } = scriptedPort({});
+    expect(executeRules([], graph, { jsPort: refusing }).failures).toEqual([
+      `sh:rule on ${SHAPE} was refused (library): no source for ${LIBRARY_URL}`,
+    ]);
+    const { port: booleanPort } = scriptedPort({
+      [LIBRARY_URL]: 'function computeArea() { return true; }',
+    });
+    expect(executeRules([], graph, { jsPort: booleanPort }).failures).toEqual([
+      `sh:rule on ${SHAPE} returned a boolean JavaScript result rather than a triple list`,
+    ]);
+    const nodePort: JsPort = () => ({ ok: true, value: { kind: 'nodes', nodes: [ex('alice')] } });
+    expect(executeRules([], graph, { jsPort: nodePort }).failures).toEqual([
+      `sh:rule on ${SHAPE} returned a nodes JavaScript result rather than a triple list`,
+    ]);
+  });
+
+  it('refuses a returned triple with an invalid subject or predicate and infers nothing', () => {
+    const graph = shapeOf(jsRuleShape());
+    const literalSubject: JsPort = () => ({
+      ok: true,
+      value: {
+        kind: 'triples',
+        triples: [
+          [ex('alice'), ex('area'), literal('56')],
+          [literal('alice'), ex('area'), literal('56')],
+        ],
+      },
+    });
+    const first = executeRules([], graph, { jsPort: literalSubject });
+    expect(first.inferred).toEqual([]);
+    expect(first.failures).toEqual([
+      `sh:rule on ${SHAPE} returned a triple whose subject is not an IRI or blank node`,
+    ]);
+    const literalPredicate: JsPort = () => ({
+      ok: true,
+      value: { kind: 'triples', triples: [[ex('alice'), literal('area'), literal('56')]] },
+    });
+    const second = executeRules([], graph, { jsPort: literalPredicate });
+    expect(second.inferred).toEqual([]);
+    expect(second.failures).toEqual([
+      `sh:rule on ${SHAPE} returned a triple whose predicate is not an IRI`,
+    ]);
+  });
+
+  it('runs a sh:JSRule under sh:entailment sh:Rules when validation is given a port', () => {
+    const graph = shapeOf([
+      ...jsRuleShape(),
+      q(ex('sg'), sh('entailment'), sh('Rules')),
+      q(ex('M'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('M'), sh('targetNode'), ex('alice')),
+      q(ex('M'), sh('property'), ex('areaShape')),
+      q(ex('areaShape'), sh('path'), ex('area')),
+      q(ex('areaShape'), sh('minCount'), literal('1', `${XSD}integer`)),
+    ]);
+    const { port } = scriptedPort({
+      [LIBRARY_URL]: `function computeArea($this) {
+        return [[$this, TermFactory.namedNode('${AREA}'), TermFactory.literal('56')]];
+      }`,
+    });
+    const report = validateShapes([], graph, { jsPort: port });
+    expect(report.failures).toBeUndefined();
+    expect(report.conforms).toBe(true);
+    const withoutPort = validateShapes([], graph);
+    expect(withoutPort.conforms).toBe(false);
+    expect(withoutPort.failures).toEqual([
+      `sh:rule on ${SHAPE} was not executed: no JavaScript port is bound`,
+    ]);
+  });
+
+  it('reports a triple list returned to a constraint call as a failure', () => {
+    const graph = shapeOf(jsShape());
+    const port: JsPort = () => ({
+      ok: true,
+      value: { kind: 'triples', triples: [[ex('alice'), ex('area'), literal('56')]] },
+    });
+    const report = validateShapes([], graph, { jsPort: port });
+    expect(report.conforms).toBe(false);
+    expect(report.failures).toEqual([
+      `sh:js on ${SHAPE} returned a triple list for a constraint call`,
     ]);
   });
 });

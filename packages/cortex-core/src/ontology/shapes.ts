@@ -376,8 +376,9 @@ type JsConstraint = {
 };
 
 /**
- * One SHACL rule (`sh:rule`), either a SPARQL rule (`sh:SPARQLRule`) or a triple rule
- * (`sh:TripleRule`) carrying the node expressions of `sh:subject`/`sh:predicate`/`sh:object`.
+ * One SHACL rule (`sh:rule`): a SPARQL rule (`sh:SPARQLRule`), a triple rule (`sh:TripleRule`)
+ * carrying the node expressions of `sh:subject`/`sh:predicate`/`sh:object`, or a JavaScript rule
+ * (`sh:JSRule`, SHACL-JS §9) naming a function and its library closure.
  * `problem` carries the named reason a rule cannot be executed, which is a rules-execution failure
  * rather than a silent pass.
  *
@@ -388,11 +389,15 @@ type JsConstraint = {
  */
 export type ShaclRule = {
   readonly id: string;
-  readonly kind: 'sparql' | 'triple';
+  readonly kind: 'sparql' | 'triple' | 'js';
   readonly construct: string;
   readonly subject?: NodeExpr;
   readonly predicate?: NodeExpr;
   readonly object?: NodeExpr;
+  /** The `sh:jsFunctionName` of a JavaScript rule; empty for the other kinds. */
+  readonly functionName?: string;
+  /** The `sh:jsLibrary` URL closure of a JavaScript rule; empty for the other kinds. */
+  readonly libraries?: readonly string[];
   readonly conditions?: readonly string[];
   readonly order: number;
   readonly layer: number;
@@ -1048,6 +1053,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     if (
       quadruple.o.value === `${SHACL}SPARQLRule` ||
       quadruple.o.value === `${SHACL}TripleRule` ||
+      quadruple.o.value === `${SHACL}JSRule` ||
       quadruple.o.value === `${SHACL}SPARQLRuleTemplate` ||
       ruleClasses.has(quadruple.o.value)
     ) {
@@ -1089,6 +1095,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     if (
       quadruple.o.value !== `${SHACL}SPARQLRule` &&
       quadruple.o.value !== `${SHACL}TripleRule` &&
+      quadruple.o.value !== `${SHACL}JSRule` &&
       !ruleClasses.has(quadruple.o.value)
     ) {
       continue;
@@ -2194,6 +2201,31 @@ function readRule(
       };
     }
     return { ...base, ...withBindings, kind: 'sparql', construct: template.construct };
+  }
+  // A JavaScript rule (SHACL-JS §9): the same executable grammar as `sh:js` and `sh:JSTarget`
+  // (one non-empty `sh:jsFunctionName`, a `sh:jsLibrary` closure, cycles refused). A node carrying
+  // another supported rule type beside `sh:JSRule` is refused by name rather than silently
+  // scheduled as one of them (pySHACL raises for the same conflict).
+  if (types.includes(`${SHACL}JSRule`)) {
+    if (types.includes(`${SHACL}SPARQLRule`) || types.includes(`${SHACL}TripleRule`)) {
+      return {
+        ...base,
+        kind: 'js',
+        construct: '',
+        functionName: '',
+        libraries: [],
+        problem: 'the rule has more than one rule type',
+      };
+    }
+    const executable = readJsExecutable(index, node, 'sh:JSRule', 'the JavaScript rule');
+    return {
+      ...base,
+      kind: 'js',
+      construct: '',
+      functionName: executable.functionName,
+      libraries: executable.libraries,
+      ...(executable.problem === undefined ? {} : { problem: executable.problem }),
+    };
   }
   if (types.includes(`${SHACL}SPARQLRule`)) {
     const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
@@ -3627,6 +3659,10 @@ function evaluateJs(
         addFailure(context, `sh:js on ${shape.id} returned a node list for a constraint call`);
         continue;
       }
+      if (leaf.kind === 'triples') {
+        addFailure(context, `sh:js on ${shape.id} returned a triple list for a constraint call`);
+        continue;
+      }
       if (leaf.kind === 'boolean') {
         if (!leaf.value) push(value, defaultMessage, resultPath);
         continue;
@@ -4424,6 +4460,8 @@ type RuleApplication = {
 export type RuleExecutionOptions = {
   /** The query engine SPARQL rules execute through. */
   readonly queryPort?: QueryPort;
+  /** The JavaScript evaluator `sh:JSRule` rules execute through (SHACL-JS §9). */
+  readonly jsPort?: JsPort;
   /** The non-deterministic inputs of the SPARQL node-expression functions. */
   readonly source?: SparqlSource;
   /** Rule set ids to execute; omitted executes the default rule set (every rule of the graph). */
@@ -4443,7 +4481,7 @@ export type RuleExecutionOptions = {
 export type RuleTraceEntry = {
   /** The term key of the rule node. */
   readonly rule: string;
-  readonly kind: 'sparql' | 'triple';
+  readonly kind: 'sparql' | 'triple' | 'js';
   readonly layer: number;
   readonly order: number;
   /** The fixpoint iteration index (0-based), or `null` for a `sh:runOnce` rule. */
@@ -4615,6 +4653,44 @@ export function executeRules(
   ): readonly Quad[] => {
     const { rule } = application;
     const label = application.owners[0] ?? rule.id;
+    if (rule.kind === 'js') {
+      if (options.jsPort === undefined) {
+        report(`sh:rule on ${label} was not executed: no JavaScript port is bound`);
+        return [];
+      }
+      const outcome = options.jsPort({
+        purpose: 'rule',
+        functionName: rule.functionName as string,
+        libraries: rule.libraries as readonly string[],
+        bindings: focus === undefined ? {} : { this: focus },
+        data: snapshot,
+      });
+      if (!outcome.ok) {
+        report(`sh:rule on ${label} was refused (${outcome.code}): ${outcome.detail}`);
+        return [];
+      }
+      if (outcome.value.kind !== 'triples') {
+        report(
+          `sh:rule on ${label} returned a ${outcome.value.kind} JavaScript result rather than a triple list`,
+        );
+        return [];
+      }
+      // SHACL-JS §9.2 infers a triple per member; a member that is not a well-formed RDF triple
+      // fails the rule application as a whole (no partial output, like a refused SPARQL rule).
+      const quads: Quad[] = [];
+      for (const [subject, predicate, object] of outcome.value.triples) {
+        if (subject.kind !== 'iri' && subject.kind !== 'blank') {
+          report(`sh:rule on ${label} returned a triple whose subject is not an IRI or blank node`);
+          return [];
+        }
+        if (predicate.kind !== 'iri') {
+          report(`sh:rule on ${label} returned a triple whose predicate is not an IRI`);
+          return [];
+        }
+        quads.push({ s: subject, p: predicate, o: object });
+      }
+      return quads;
+    }
     if (rule.kind === 'triple') {
       const host = nodeExprHost(context, 0);
       const lists: Term[][] = [];
@@ -4970,6 +5046,7 @@ export function validateShapes(
   if (everyRule || namedSets.length > 0) {
     const execution = executeRules(working, shapes, {
       ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+      ...(options.jsPort === undefined ? {} : { jsPort: options.jsPort }),
       source,
       ...(namedSets.length === 0 ? {} : { ruleSet: namedSets }),
     });

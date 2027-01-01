@@ -121,6 +121,16 @@ const REPO = resolve(HERE, '..');
  * and the closed result gains a node list. No JavaScript runtime enters the bundle -- the bytes are
  * the reader for the target-type closure and the target branch. The baseline records the reading
  * because a family moving from `ignored` to `read` is a capability rather than an accident.
+ *
+ * ## The sixth move: SHACL-JS rules, round 256
+ *
+ * `./ontology` 104,780 -> 105,021 B gzip (+241, +0.23%). The injected port gains a third purpose:
+ * `sh:JSRule` (SHACL-JS §9) reads its executable through the same grammar as `sh:js` and
+ * `sh:JSTarget`, and `executeRules` calls the host port once per focus node with `$this` bound and
+ * turns the returned triple list into inferred triples through the existing layer, order and
+ * fixpoint schedule. No JavaScript runtime enters the bundle -- the bytes are the reader branch and
+ * the rule branch, and the closed port result gains the triple list. A consumer that never declares
+ * `sh:JSRule` pays 241 B and no behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

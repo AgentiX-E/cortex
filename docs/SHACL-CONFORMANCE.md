@@ -64,6 +64,7 @@ network. With no arguments the tool verifies the committed files against the man
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
 | result annotations | `sh:resultAnnotation` with `sh:annotationProperty` / `sh:annotationVarName` / `sh:annotationValue` on `sh:sparql` constraints and custom validators (§18) |
 | JavaScript constraints | `sh:js` with `sh:jsFunctionName` / `sh:jsLibrary` / `sh:jsLibraryURL` over the host-injected `JsPort`, result mapping per SHACL-JS §6.3 (§19) |
+| JavaScript rules | `sh:JSRule` with `sh:jsFunctionName` / `sh:jsLibrary` over the same `JsPort`, per focus node with `$this`, returning `[subject, predicate, object]` triples or `{subject, predicate, object}` members per SHACL-JS §9 (§21) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -84,7 +85,9 @@ cannot claim a capability the code does not have.
   carrying `rdf:type sh:JSTarget` or an instance of a declared `sh:JSTargetType` is read and run
   over the same port (§20); a target with neither `rdf:type`, or with a type that is neither
   SPARQL-based nor JavaScript-based, is still reported under the type it names rather than dropped,
-  and a rule with no supported rule type (`sh:JSRule` included) keeps its named problem.
+  and a rule with no supported rule type keeps its named problem. Since round 256 a `sh:JSRule`
+  is read and run over the same port (§21); `sh:JSFunction` and `sh:JSValidator` (SHACL-JS §7–§8)
+  remain unimplemented and keep their named problems.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -820,8 +823,8 @@ as a constraint result or a boolean as a target.
   type message; an untyped target, or one whose type is neither SPARQL-based nor JavaScript-based,
   keeps the `ignored` census entry `sh:target (custom target type … is not SPARQL-based or
   JavaScript-based) on <shape>`. `sh:JSTarget` and `sh:JSTargetType` do not add an unread family
-  (`UNREAD_FAMILIES` stays empty); `sh:JSRule`, `sh:JSFunction` and `sh:JSValidator` (SHACL-JS
-  §7–§9) remain unimplemented and keep their named problems.
+  (`UNREAD_FAMILIES` stays empty); `sh:JSRule` was added in round 256 (§21); `sh:JSFunction` and
+  `sh:JSValidator` (SHACL-JS §7–§8) remain unimplemented and keep their named problems.
 - **Tests.** `ontology-js.test.ts` grows 12 → 21: a `sh:JSTarget` returning a node, the `purpose` and
   `data` the port receives, a `sh:JSTargetType` parameter binding, a `subClassOf` target type, a
   skipped required parameter, an absent optional parameter and a blank node parameter, a repeated
@@ -834,3 +837,56 @@ as a constraint result or a boolean as a target.
   (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49): no W3C suite
   carries a `sh:JSTarget` case, so the evidence is the spec clauses, the pySHACL 0.40.2 source
   (`pyshacl/extras/js/target.py`, `shape.py`, `target.py`) and the unit suite.
+
+## 21. SHACL-JS JavaScript rules over the injected port (round 256)
+
+`sh:JSRule` (SHACL-JS §9) is the third executable family the host `JsPort` serves, after the §6
+constraint and the §10 target. A rule names a function and a library closure in the same executable
+grammar as the other two, runs once per focus node with the focus node as the function's only
+argument, and infers the triples the function returns.
+
+- **Declaration.** A rule node typed `sh:JSRule` is read with the shared executable reader: exactly
+  one non-empty `xsd:string` `sh:jsFunctionName`, at least one `sh:jsLibrary`, the dependency-first
+  deduplicated URL closure and a cycle refused as a named problem, with the messages naming `the
+  JavaScript rule` / `sh:JSRule`. A rule node typed `sh:JSRule` beside `sh:SPARQLRule` or
+  `sh:TripleRule` is refused with `the rule has more than one rule type` (pySHACL raises for the same
+  conflict) instead of one type winning by check order. A `sh:JSRule` node is a rule, never a shape,
+  and a global one (typed `sh:JSRule` with no `sh:rule` link) is read into `ShapesGraph.rules` the
+  way a global `sh:SPARQLRule`/`sh:TripleRule` is.
+- **Evaluation.** For each focus node the port is called with `purpose: 'rule'`, `functionName`,
+  `libraries`, `bindings: { this: focus }` (§9.2: the focus node is the function's first and only
+  argument) and `data`, the snapshot of the `sh:order` group being evaluated — the same snapshot a
+  SPARQL rule of the same order sees. A global JavaScript rule runs once with `bindings: {}`, the
+  JavaScript counterpart of the unbound `$this` a global SPARQL rule receives. The host maps both
+  §9.2 member shapes — a three-element array `[s, p, o]` and an object `{subject, predicate,
+  object}` — into the closed `triples` result; the kernel schedules the rule through the existing
+  layer, `sh:order`, `sh:runOnce`, `sh:condition`, rule-set and fixpoint machinery, so a rule that
+  returns a triple it already derived converges on the next pass.
+- **Results.** Each member becomes one quad `(subject, predicate, object)`, deduplicated against
+  the evaluation graph and the other applications of the order group as any inferred triple is;
+  `RuleTraceEntry.kind` is `js` for such an application. An empty array infers nothing and fails
+  nothing.
+- **Failures.** A missing port is `sh:rule on <shape> was not executed: no JavaScript port is
+  bound`; a refusal is `sh:rule on <shape> was refused (<code>): <detail>`; a result that is not
+  `triples` is `sh:rule on <shape> returned a <kind> JavaScript result rather than a triple list` —
+  §9 states the array case and is silent on the others, and the engine chooses the strict reading
+  used for every executable: a rule that ran and produced the wrong thing is named rather than
+  silently read as deriving nothing. A returned member whose subject is neither an IRI nor a blank
+  node, or whose predicate is not an IRI, is named the same way and fails the whole application
+  (no partial output, like a refused SPARQL rule). A constraint or target call that returns a
+  `triples` result is refused by name as well.
+- **Entailment.** `validateShapes` passes its `jsPort` into the rules execution, so a shape graph
+  under `sh:entailment sh:Rules` runs its JavaScript rules before validation; a caller that binds
+  no port (the conformance runner, the playground inference page) gets the named no-port failure
+  for each such rule.
+- **Tests.** `ontology-js.test.ts` grows 21 → 31: the returned triples and the exact request
+  (`purpose: 'rule'`, `bindings: { this }`, `data`), the trace kind, the object member form, an
+  empty array, a global rule, two malformed declarations, the rule-type conflict, a missing port,
+  a refusal, a boolean result, a `nodes` result, an invalid subject and an invalid predicate (no
+  partial output), a rule under `sh:entailment sh:Rules` with and without a port, and a triple list
+  returned to a constraint call. `ontology-shapes-reader.test.ts` grows 114 → 115 (a `sh:JSRule` is
+  read as a rule and not listed as a shape); `cortex-playground` `inference.test.ts` grows 10 → 11
+  (a `sh:JSRule` reads with `kind: js` and reports the no-port failure). The five W3C suite readings
+  are unchanged (core 98/98, core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49):
+  no W3C suite carries a `sh:JSRule` case, so the evidence is the §9 text, the pySHACL 0.40.2
+  source (`pyshacl/extras/js/rules.py`, `rules/__init__.py`) and the unit suite.
