@@ -38,6 +38,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'cardinality clashes', value: '0' } },
         { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
@@ -71,6 +72,7 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'cardinality clashes', value: '0' } },
         { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
@@ -209,6 +211,74 @@ describe('renderReasoningPage', () => {
     expect(html).toContain('<span class="pg-definition">¬&lt;tag&gt;</span>');
     expect(html).toContain('<code>X&lt;y&gt;</code>');
     expect(html).not.toContain('<tag>');
+  });
+
+  it('prints cardinality clashes, derived equalities and enumerations with escaped ids', () => {
+    const reasoning = reasonOntology({
+      id: 'cards',
+      classes: [
+        { id: 'Top' },
+        { id: 'Tgt' },
+        { id: 'None', equivalentClass: ['r0'] },
+        { id: 'NoTgt', equivalentClass: ['r1'] },
+        { id: 'Pair', equivalentClass: ['r2'] },
+        { id: 'Color', oneOf: ['a<', 'b'] },
+      ],
+      properties: [{ id: 'p<', kind: 'object', domain: 'Top', range: 'Top' }],
+      individuals: [
+        { id: 'u<', types: ['None'], facts: [{ property: 'p<', object: 'v' }] },
+        {
+          id: 'u2',
+          types: ['NoTgt'],
+          facts: [
+            { property: 'p<', object: 'v' },
+            { property: 'p<', object: 'w' },
+          ],
+        },
+        {
+          id: 'u3',
+          types: ['Pair'],
+          facts: [
+            { property: 'p<', object: 'a<' },
+            { property: 'p<', object: 'b' },
+          ],
+        },
+        { id: 'v', types: ['Tgt'] },
+        { id: 'w' },
+        { id: 'a<' },
+        { id: 'b' },
+      ],
+      restrictions: [
+        { id: 'r0', kind: 'maxCardinality', onProperty: 'p<', cardinality: 0 },
+        {
+          id: 'r1',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p<',
+          onClass: 'Tgt',
+          cardinality: 0,
+        },
+        { id: 'r2', kind: 'maxCardinality', onProperty: 'p<', cardinality: 1 },
+      ],
+    });
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-metric-label">cardinality clashes</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">equalities</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain('pg-badge-gap">contradicted');
+    expect(html).toContain(
+      '<li class="pg-cardinality-clash"><code>u&lt;</code> belongs to <code>r0</code>, which allows no <code>p&lt;</code> value, yet has <code>v</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-cardinality-clash"><code>u2</code> belongs to <code>r1</code>, which allows no <code>p&lt;</code> value in its filler class, yet has <code>v</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-inferred-equality"><code>a&lt;</code> and <code>b</code> are the same by <code>cls-maxc2</code> on <code>r2</code></li>',
+    );
+    expect(html).toContain('<span class="pg-definition">≤1 p&lt;</span>');
+    expect(html).toContain('<span class="pg-definition">{a&lt;, b}</span>');
   });
 
   it('counts restrictions and prints their definitions with escaped ids', () => {

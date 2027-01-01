@@ -177,6 +177,7 @@ export type { OpenUiProblem, OpenUiRender } from './openui.js';
 export { reasonOntology } from './reasoning.js';
 export type {
   OntologyReasoning,
+  ReasoningCardinalityClash,
   ReasoningClass,
   ReasoningProperty,
   ReasoningContradiction,

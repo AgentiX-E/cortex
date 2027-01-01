@@ -640,38 +640,52 @@ entry without non-blank ids are each a named error. The literal-valued denial (`
 `owl:targetValue`) is not read, because literal facts are not part of the document.
 
 An optional `restrictions` array adds property restrictions (`owl:Restriction`): each entry is
-`{ id, kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom', onProperty, value?, onClass?,
-subClassOf?, equivalentClass? }`. `onProperty` must name a declared object property; `hasValue`
-takes a declared individual in `value`, and the other two take a class term in `onClass` (a named
-class, an expression id or another restriction id). A restriction id is a class term like an
-expression id — a class `subClassOf` it inherits it, it takes part in the subsumption closure and
-renders in `definitions` as `∃p.C`, `∀p.C` or `∃p.{a}` — and is counted in `restrictionCount`. The
-rules are OWL 2 RL Table 6: `cls-hv1` gives every member of a `hasValue` restriction the fact
-`(u, p, a)`, `cls-hv2` types an individual that has that fact with the restriction,
-`cls-svf1` types `u` with a `someValuesFrom` restriction when one of its `p` values belongs to the
-filler class, `cls-svf2` does the same for `owl:someValuesFrom owl:Thing` (every declared
-individual belongs to the top class without it being added to the reported `types`), and `cls-avf`
-types every `p` value of a member of an `allValuesFrom` restriction with the filler (an
-`allValuesFrom owl:Thing` restriction adds nothing). Types and facts close together to a fixpoint,
-so a restriction-derived type can produce a `hasValue` fact and a derived fact can satisfy another
-restriction; the derived types and facts appear in `types`, `inferredTypes`, `facts` and
-`inferredFacts` and feed the equality and contradiction checks. Cardinality restrictions and
-`owl:oneOf` are not read in this document shape. A restriction whose `onProperty` names no declared
-object property, a `hasValue` restriction whose `value` names no declared individual, a malformed
-entry or a restriction id that is also a class or expression id is a named error.
+`{ id, kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom' | 'maxCardinality' |
+'maxQualifiedCardinality', onProperty, value?, onClass?, cardinality?, subClassOf?,
+equivalentClass? }`. `onProperty` must name a declared object property; `hasValue` takes a declared
+individual in `value`, `someValuesFrom`, `allValuesFrom` and `maxQualifiedCardinality` take a class
+term in `onClass` (a named class, an expression id or another restriction id), and the two
+cardinality kinds carry `cardinality: 0 | 1` (`maxCardinality` takes no `onClass`, reading the top
+class as its filler, while `maxQualifiedCardinality` requires a non-blank `onClass`). A restriction
+id is a class term like an expression id — a class `subClassOf` it inherits it, it takes part in
+the subsumption closure and renders in `definitions` as `∃p.C`, `∀p.C`, `∃p.{a}`, `≤0 p`, `≤1 p.C`
+or `≤1 p.owl:Thing` — and is counted in `restrictionCount`. The rules are OWL 2 RL Table 6:
+`cls-hv1` gives every member of a `hasValue` restriction the fact `(u, p, a)`, `cls-hv2` types an
+individual that has that fact with the restriction, `cls-svf1` types `u` with a `someValuesFrom`
+restriction when one of its `p` values belongs to the filler class, `cls-svf2` does the same for
+`owl:someValuesFrom owl:Thing` (every declared individual belongs to the top class without it being
+added to the reported `types`), `cls-avf` types every `p` value of a member of an `allValuesFrom`
+restriction with the filler (an `allValuesFrom owl:Thing` restriction adds nothing), and `cls-oo`
+types every member of a class's `oneOf` enumeration with that class. Types and facts close together
+to a fixpoint, so a restriction-derived type can produce a `hasValue` fact and a derived fact can
+satisfy another restriction; the derived types and facts appear in `types`, `inferredTypes`, `facts`
+and `inferredFacts` and feed the equality and contradiction checks. A zero-cardinality restriction
+reports every value it refuses in `cardinalityClashes` as `{ restriction, rule, property,
+individual, value }` under `cls-maxc1` (unqualified), `cls-maxqc1` (qualified, the value belongs to
+the filler) or `cls-maxqc2` (`owl:Thing`), sorted by restriction, individual then value; a
+one-cardinality restriction equates its values (`cls-maxc2`, `cls-maxqc3` when both belong to the
+filler, `cls-maxqc4` for `owl:Thing`) through the same `sameAs` groups and `inferredEqualities`
+list as the property rules, so a derived equality can trigger another cardinality or key rule and
+an equality that contradicts a `differentFrom` is reported in `equalityClashes`. A class entry may
+also carry `oneOf`, a list of declared individual ids (deduplicated and sorted) rendered in its
+definitions as `{a, b}`. A restriction whose `onProperty` names no declared object property, a
+`hasValue` restriction whose `value` names no declared individual, a cardinality restriction whose
+`cardinality` is not 0 or 1, a `maxQualifiedCardinality` restriction without a non-blank `onClass`,
+a `oneOf` member that names no declared individual, a malformed entry or a restriction id that is
+also a class or expression id is a named error.
 
 `reasoningComponent` is the closed summary (ontology id, class, expression, restriction,
 individual, property,
 link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash,
-property-violation and negative-assertion metrics, a `cyclic` or `closed` badge and a `contradicted`
-or `consistent` badge — an individual disjointness, an equality clash, a disjoint-property clash or
-an asymmetric, irreflexive or negatively denied property violation also marks the model
-contradicted)
+property-violation, cardinality-clash and negative-assertion metrics, a `cyclic` or `closed` badge
+and a `contradicted` or `consistent` badge — an individual disjointness, an equality clash, a
+disjoint-property clash, a cardinality clash or an asymmetric, irreflexive or negatively denied
+property violation also marks the model contradicted)
 and `renderReasoningPage` prints the escaped
 classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
 lines, the individuals with their same-as and different-from links, asserted and inferred types and
 facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
-the property-clash, property-violation and negative-assertion lines, the class key and property
+the property-clash, property-violation, cardinality-clash and negative-assertion lines, the class key and property
 characteristic, inverse, disjoint, equivalent, symmetric, transitive, asymmetric and irreflexive
 markers and warnings, and
 draws the class
@@ -726,15 +740,23 @@ a datatype property, a dropped property or a non-property stays in `ignored`. An
 `negativeAssertions` entry, declares both individuals and counts its four structural triples as
 read; a node with `owl:targetValue` (the literal `prp-npa2`), a missing component, an entity end or a
 non-object property stays in `ignored`. A blank node carrying `owl:onProperty` beside one
-`owl:hasValue`, `owl:someValuesFrom` or `owl:allValuesFrom` is read as an `owl:Restriction` over a
-surviving object property: its structural id is `expr:hasValue(p, a)`, `expr:someValuesFrom(p, C)`
-or `expr:allValuesFrom(p, C)`, fillers may be named classes or nested expressions/restrictions, a
-`hasValue` value must be a named resource that is not a class or property the upload declares, and
-a resolved restriction's `rdf:type`, `owl:onProperty` and filler triples count as read. A node
-with no `owl:onProperty`, more than one property or filler, a literal filler or value, a datatype
-or dropped property, a class value for `hasValue`, a filler blank node that is not an expression or
-restriction, or a blank-node cycle stays out of the document and its triples stay in `ignored`; a
-`hasValue` individual is declared like any asserted individual. An
+`owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom`, `owl:maxCardinality` or
+`owl:maxQualifiedCardinality` is read as an `owl:Restriction` over a surviving object property:
+its structural id is `expr:hasValue(p, a)`, `expr:someValuesFrom(p, C)`,
+`expr:allValuesFrom(p, C)`, `expr:maxCardinality(p, n)` or
+`expr:maxQualifiedCardinality(p, C, n)`, fillers may be named classes (including `owl:Thing`) or
+nested expressions/restrictions, a `hasValue` value must be a named resource that is not a class or
+property the upload declares, and a resolved restriction's `rdf:type`, `owl:onProperty`,
+`owl:onClass`, cardinality triples and filler triples count as read. A node with no
+`owl:onProperty`, more than one property, class or filler, a literal filler or value, a datatype or
+dropped property, a class value for `hasValue`, a cardinality that is not the literal `0` or `1`, a
+`maxCardinality` carrying an `owl:onClass`, a `maxQualifiedCardinality` without one, a filler blank
+node that is not an expression or restriction, or a blank-node cycle stays out of the document and
+its triples stay in `ignored`; a `hasValue` individual is declared like any asserted individual.
+An `owl:oneOf` RDF list on a declared named class whose members are all named non-entity resources
+becomes that class's `oneOf`, types the listed members as individuals and counts the list triples as
+read (a class with more than one `owl:oneOf` candidate, an empty, dangling or looping list and a
+member that is an entity stay out of the document and in `ignored`). An
 `owl:Ontology` subject names the document, otherwise the file stem does. So
 Turtle, N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL Functional and OWL/XML uploads all
 become reasoner input through one mapping. An `owl:AllDisjointClasses` node with an `owl:members`

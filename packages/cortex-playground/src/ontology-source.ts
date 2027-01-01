@@ -107,6 +107,24 @@
  * `prp-npa2` the document does not read), a missing component, an entity end or a non-object
  * property stays out of the document and its triples stay counted in `ignored`.
  *
+ * ## Property restrictions and class enumerations
+ *
+ * A blank node carrying `owl:onProperty` beside exactly one filler is an `owl:Restriction`:
+ * `owl:hasValue` names an individual, `owl:someValuesFrom` and `owl:allValuesFrom` name a class
+ * (a named class, a nested expression or another restriction), and `owl:maxCardinality` /
+ * `owl:maxQualifiedCardinality` carry the literal `0` or `1` (the qualified form also names a
+ * class with `owl:onClass`). The restriction is identified structurally (`expr:hasValue(p, a)`,
+ * `expr:someValuesFrom(p, C)`, `expr:allValuesFrom(p, C)`, `expr:maxCardinality(p, 0)`,
+ * `expr:maxQualifiedCardinality(p, C, 1)`), its property must be a surviving object property, and
+ * its structural triples (`rdf:type owl:Restriction` or `owl:Class`, `owl:onProperty`, `owl:onClass`
+ * and the filler predicate) count as read; a doubled or missing property, a literal intended as a
+ * class, a cardinality other than 0 or 1, a class-valued `hasValue` and a blank filler that is no
+ * expression stay out of the document and counted in `ignored`. A `hasValue` individual and an
+ * enumerated member are declared as individuals. A named class carrying `owl:oneOf` with a
+ * resolved list of named individuals writes the list as the class's `oneOf` (cls-oo), counts its
+ * list triples as read and declares every member; a blank node `owl:oneOf`, an entity member and
+ * a class with more than one enumeration stay in `ignored`.
+ *
  * ## What is refused by name
  *
  * A source the registry refuses keeps its refusals; a source whose decode carried per-unit refusals
@@ -169,6 +187,10 @@ const OWL_ON_PROPERTY = `${OWL_NAMESPACE}onProperty`;
 const OWL_HAS_VALUE = `${OWL_NAMESPACE}hasValue`;
 const OWL_SOME_VALUES_FROM = `${OWL_NAMESPACE}someValuesFrom`;
 const OWL_ALL_VALUES_FROM = `${OWL_NAMESPACE}allValuesFrom`;
+const OWL_MAX_CARDINALITY = `${OWL_NAMESPACE}maxCardinality`;
+const OWL_MAX_QUALIFIED_CARDINALITY = `${OWL_NAMESPACE}maxQualifiedCardinality`;
+const OWL_ON_CLASS = `${OWL_NAMESPACE}onClass`;
+const OWL_ONE_OF = `${OWL_NAMESPACE}oneOf`;
 
 /** One triple as the decoded chunk labels carry it. */
 type Triple = {
@@ -185,6 +207,7 @@ type ImportedClass = {
   readonly equivalentClass?: readonly string[];
   readonly disjointWith?: readonly string[];
   readonly hasKey?: readonly string[];
+  readonly oneOf?: readonly string[];
 };
 
 /** One property in the imported document, with the single domain and range the reasoner reads. */
@@ -225,10 +248,12 @@ type ImportedExpression = {
 /** One property restriction in the imported document (`owl:Restriction`). */
 type ImportedRestriction = {
   readonly id: string;
-  readonly kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+  readonly kind:
+    'hasValue' | 'someValuesFrom' | 'allValuesFrom' | 'maxCardinality' | 'maxQualifiedCardinality';
   readonly onProperty: string;
   readonly value?: string;
   readonly onClass?: string;
+  readonly cardinality?: 0 | 1;
   readonly subClassOf?: readonly string[];
   readonly equivalentClass?: readonly string[];
 };
@@ -507,29 +532,59 @@ export async function readOntologySource(
     readonly term: string;
     readonly termKind: string;
   };
+  type CardinalityDecl = {
+    readonly kind: 'maxCardinality' | 'maxQualifiedCardinality';
+    readonly term: string;
+    readonly termKind: string;
+  };
   type RestrictionDecl = {
     readonly onProperties: { readonly term: string; readonly termKind: string }[];
     readonly fillers: Filler[];
+    readonly cardinalities: CardinalityDecl[];
+    readonly onClasses: { readonly term: string; readonly termKind: string }[];
   };
   const fillerKindByPredicate = new Map<string, Filler['kind']>([
     [OWL_HAS_VALUE, 'hasValue'],
     [OWL_SOME_VALUES_FROM, 'someValuesFrom'],
     [OWL_ALL_VALUES_FROM, 'allValuesFrom'],
   ]);
+  const cardinalityKindByPredicate = new Map<string, CardinalityDecl['kind']>([
+    [OWL_MAX_CARDINALITY, 'maxCardinality'],
+    [OWL_MAX_QUALIFIED_CARDINALITY, 'maxQualifiedCardinality'],
+  ]);
   const restrictionDecl = new Map<string, RestrictionDecl>();
   for (const triple of triples) {
     if (isNamed(triple.subject)) continue;
     const fillerKind = fillerKindByPredicate.get(triple.predicate);
-    if (triple.predicate !== OWL_ON_PROPERTY && fillerKind === undefined) continue;
+    const cardinalityKind = cardinalityKindByPredicate.get(triple.predicate);
+    const structural =
+      triple.predicate === OWL_ON_PROPERTY ||
+      triple.predicate === OWL_ON_CLASS ||
+      fillerKind !== undefined ||
+      cardinalityKind !== undefined;
+    if (!structural) continue;
     let decl = restrictionDecl.get(triple.subject);
     if (decl === undefined) {
-      decl = { onProperties: [], fillers: [] };
+      decl = { onProperties: [], fillers: [], cardinalities: [], onClasses: [] };
       restrictionDecl.set(triple.subject, decl);
     }
-    if (fillerKind === undefined) {
+    if (triple.predicate === OWL_ON_PROPERTY) {
       decl.onProperties.push({ term: triple.object, termKind: triple.objectKind });
+    } else if (triple.predicate === OWL_ON_CLASS) {
+      decl.onClasses.push({ term: triple.object, termKind: triple.objectKind });
+    } else if (cardinalityKind !== undefined) {
+      decl.cardinalities.push({
+        kind: cardinalityKind,
+        term: triple.object,
+        termKind: triple.objectKind,
+      });
     } else {
-      decl.fillers.push({ kind: fillerKind, term: triple.object, termKind: triple.objectKind });
+      // Every structural triple that is neither a property, a class nor a cardinality is a filler.
+      decl.fillers.push({
+        kind: fillerKind as Filler['kind'],
+        term: triple.object,
+        termKind: triple.objectKind,
+      });
     }
   }
   type BuiltExpression = {
@@ -539,9 +594,16 @@ export async function readOntologySource(
   };
   type BuiltRestriction = {
     readonly id: string;
-    readonly kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+    readonly kind:
+      | 'hasValue'
+      | 'someValuesFrom'
+      | 'allValuesFrom'
+      | 'maxCardinality'
+      | 'maxQualifiedCardinality';
     readonly onProperty: string;
+    /** The individual for hasValue, the class operand for the other qualified kinds; empty for maxCardinality. */
     readonly operand: string;
+    readonly cardinality?: 0 | 1;
   };
   type BuiltTerm = BuiltExpression | BuiltRestriction;
   const builtByNode = new Map<string, BuiltExpression>();
@@ -550,6 +612,13 @@ export async function readOntologySource(
   const usedRestrictionNodes = new Set<string>();
   const usedExpressionListNodes = new Set<string>();
   const evaluating = new Set<string>();
+  /** The class term an `onClass` or `some`/`all` filler names: a named class or a built term id. */
+  function classOperand(term: string, termKind: string): string | undefined {
+    if (termKind === 'literal') return undefined;
+    if (isNamed(term)) return term;
+    const inner = buildTerm(term);
+    return inner === null ? undefined : inner.id;
+  }
   const buildTerm = (node: string): BuiltTerm | null => {
     const cachedExpression = builtByNode.get(node);
     if (cachedExpression !== undefined) return cachedExpression;
@@ -561,40 +630,77 @@ export async function readOntologySource(
       evaluating.add(node);
       let built: BuiltRestriction | null = null;
       const onProperty = restriction.onProperties[0];
-      const filler = restriction.fillers[0];
       if (
         restriction.onProperties.length === 1 &&
-        restriction.fillers.length === 1 &&
         onProperty !== undefined &&
-        filler !== undefined &&
         onProperty.termKind === 'iri' &&
         usableRestrictionProperties.has(onProperty.term)
       ) {
-        let operand: string | undefined;
-        if (filler.kind === 'hasValue') {
-          if (
-            filler.termKind === 'iri' &&
-            isNamed(filler.term) &&
-            !preliminaryClasses.has(filler.term) &&
-            !preliminaryKinds.has(filler.term)
-          ) {
-            operand = filler.term;
+        const property = onProperty.term;
+        const filler = restriction.fillers[0];
+        if (
+          restriction.fillers.length === 1 &&
+          filler !== undefined &&
+          restriction.cardinalities.length === 0 &&
+          restriction.onClasses.length === 0
+        ) {
+          let operand: string | undefined;
+          if (filler.kind === 'hasValue') {
+            if (
+              filler.termKind === 'iri' &&
+              isNamed(filler.term) &&
+              !preliminaryClasses.has(filler.term) &&
+              !preliminaryKinds.has(filler.term)
+            ) {
+              operand = filler.term;
+            }
+          } else {
+            operand = classOperand(filler.term, filler.termKind);
           }
-        } else if (filler.termKind === 'literal') {
-          operand = undefined;
-        } else if (isNamed(filler.term)) {
-          operand = filler.term;
+          if (operand !== undefined) {
+            built = {
+              id: `expr:${filler.kind}(${property}, ${operand})`,
+              kind: filler.kind,
+              onProperty: property,
+              operand,
+            };
+          }
         } else {
-          const inner = buildTerm(filler.term);
-          if (inner !== null) operand = inner.id;
-        }
-        if (operand !== undefined) {
-          built = {
-            id: `expr:${filler.kind}(${onProperty.term}, ${operand})`,
-            kind: filler.kind,
-            onProperty: onProperty.term,
-            operand,
-          };
+          const cardinality = restriction.cardinalities[0];
+          if (
+            restriction.fillers.length === 0 &&
+            restriction.cardinalities.length === 1 &&
+            cardinality !== undefined &&
+            cardinality.termKind === 'literal' &&
+            (cardinality.term === '0' || cardinality.term === '1')
+          ) {
+            const count = cardinality.term === '0' ? 0 : 1;
+            if (cardinality.kind === 'maxCardinality') {
+              if (restriction.onClasses.length === 0) {
+                built = {
+                  id: `expr:maxCardinality(${property}, ${count})`,
+                  kind: 'maxCardinality',
+                  onProperty: property,
+                  operand: '',
+                  cardinality: count,
+                };
+              }
+            } else {
+              const onClass = restriction.onClasses[0];
+              if (restriction.onClasses.length === 1 && onClass !== undefined) {
+                const operand = classOperand(onClass.term, onClass.termKind);
+                if (operand !== undefined) {
+                  built = {
+                    id: `expr:maxQualifiedCardinality(${property}, ${operand}, ${count})`,
+                    kind: 'maxQualifiedCardinality',
+                    onProperty: property,
+                    operand,
+                    cardinality: count,
+                  };
+                }
+              }
+            }
+          }
         }
       }
       evaluating.delete(node);
@@ -689,9 +795,12 @@ export async function readOntologySource(
       ((triple.predicate === RDF_TYPE &&
         (triple.object === OWL_RESTRICTION || triple.object === OWL_CLASS)) ||
         triple.predicate === OWL_ON_PROPERTY ||
+        triple.predicate === OWL_ON_CLASS ||
         triple.predicate === OWL_HAS_VALUE ||
         triple.predicate === OWL_SOME_VALUES_FROM ||
-        triple.predicate === OWL_ALL_VALUES_FROM)
+        triple.predicate === OWL_ALL_VALUES_FROM ||
+        triple.predicate === OWL_MAX_CARDINALITY ||
+        triple.predicate === OWL_MAX_QUALIFIED_CARDINALITY)
     ) {
       consumedExpressionTriples.add(expressionTripleKey(triple));
     }
@@ -1004,11 +1113,75 @@ export async function readOntologySource(
       }
     }
   }
+  const expressionById = new Map<string, BuiltExpression>();
+  for (const built of builtByNode.values()) expressionById.set(built.id, built);
+  const restrictionById = new Map<string, BuiltRestriction>();
+  for (const built of builtRestrictionByNode.values()) restrictionById.set(built.id, built);
+  // Individuals: named resources that are not classes, properties, class expressions or
+  // restrictions.
+  type IndividualDraft = {
+    readonly types: Set<string>;
+    readonly facts: Map<string, Set<string>>;
+    readonly sameAs: Set<string>;
+    readonly differentFrom: Set<string>;
+  };
+  const individualsById = new Map<string, IndividualDraft>();
+  const individualOf = (id: string): IndividualDraft => {
+    let entry = individualsById.get(id);
+    if (entry === undefined) {
+      entry = { types: new Set(), facts: new Map(), sameAs: new Set(), differentFrom: new Set() };
+      individualsById.set(id, entry);
+    }
+    return entry;
+  };
+  const isEntity = (term: string): boolean =>
+    !isNamed(term) ||
+    classIds.has(term) ||
+    propertyKinds.has(term) ||
+    expressionById.has(term) ||
+    restrictionById.has(term);
+  // Class enumerations: `c owl:oneOf ( a ... )` on a named class with a resolved list of at
+  // least one named individual gives the class each member as a type (cls-oo). A blank node, an
+  // unresolved list, an entity member and a class with more than one enumeration stay in ignored.
+  type OneOfCandidate = {
+    readonly index: number;
+    readonly members: readonly string[];
+    readonly nodes: readonly string[];
+  };
+  const oneOfCandidates = new Map<string, OneOfCandidate[]>();
+  for (const [index, triple] of triples.entries()) {
+    if (triple.predicate !== OWL_ONE_OF) continue;
+    if (!isNamed(triple.subject) || !classIds.has(triple.subject)) continue;
+    const list = resolveList(triple.object, firstOf, restOf);
+    if (list === null || list.members.length === 0) continue;
+    if (!list.members.every((member) => !isEntity(member))) continue;
+    const candidate: OneOfCandidate = {
+      index,
+      members: [...new Set(list.members)].sort(codePointCompare),
+      nodes: list.nodes,
+    };
+    const existing = oneOfCandidates.get(triple.subject);
+    if (existing === undefined) oneOfCandidates.set(triple.subject, [candidate]);
+    else existing.push(candidate);
+  }
+  const oneOfByClass = new Map<string, readonly string[]>();
+  const oneOfListNodes = new Set<string>();
+  const oneOfMembers = new Set<string>();
+  for (const [classId, candidates] of oneOfCandidates) {
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0] as OneOfCandidate;
+    oneOfByClass.set(classId, candidate.members);
+    consumed.add(candidate.index);
+    for (const node of candidate.nodes) oneOfListNodes.add(node);
+    for (const member of candidate.members) oneOfMembers.add(member);
+  }
+  for (const member of oneOfMembers) individualOf(member);
   const classes: ImportedClass[] = [...classIds].sort(codePointCompare).map((id) => {
     const stated = parents.get(id);
     const equivalent = equivalents.get(id);
     const disjoint = disjoints.get(id);
     const key = keys.get(id);
+    const oneOf = oneOfByClass.get(id);
     return {
       id,
       ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
@@ -1017,12 +1190,9 @@ export async function readOntologySource(
         : { equivalentClass: [...equivalent].sort(codePointCompare) }),
       ...(disjoint === undefined ? {} : { disjointWith: [...disjoint].sort(codePointCompare) }),
       ...(key === undefined ? {} : { hasKey: key }),
+      ...(oneOf === undefined ? {} : { oneOf }),
     };
   });
-  const expressionById = new Map<string, BuiltExpression>();
-  for (const built of builtByNode.values()) expressionById.set(built.id, built);
-  const restrictionById = new Map<string, BuiltRestriction>();
-  for (const built of builtRestrictionByNode.values()) restrictionById.set(built.id, built);
   const expressions: ImportedExpression[] = [...expressionById.values()]
     .sort((left, right) => codePointCompare(left.id, right.id))
     .map((built) => {
@@ -1047,7 +1217,12 @@ export async function readOntologySource(
         id: built.id,
         kind: built.kind,
         onProperty: built.onProperty,
-        ...(built.kind === 'hasValue' ? { value: built.operand } : { onClass: built.operand }),
+        ...(built.kind === 'hasValue'
+          ? { value: built.operand }
+          : built.kind === 'maxCardinality'
+            ? {}
+            : { onClass: built.operand }),
+        ...(built.cardinality === undefined ? {} : { cardinality: built.cardinality }),
         ...(stated === undefined ? {} : { subClassOf: [...stated].sort(codePointCompare) }),
         ...(equivalent === undefined
           ? {}
@@ -1092,27 +1267,6 @@ export async function readOntologySource(
   // triple whose predicate is a surviving object property with both ends named asserts a fact and
   // declares both ends. Literal-valued assertions, assertions on dropped properties and every other
   // triple stay out of the document and stay counted in `ignored`.
-  type IndividualDraft = {
-    readonly types: Set<string>;
-    readonly facts: Map<string, Set<string>>;
-    readonly sameAs: Set<string>;
-    readonly differentFrom: Set<string>;
-  };
-  const individualsById = new Map<string, IndividualDraft>();
-  const individualOf = (id: string): IndividualDraft => {
-    let entry = individualsById.get(id);
-    if (entry === undefined) {
-      entry = { types: new Set(), facts: new Map(), sameAs: new Set(), differentFrom: new Set() };
-      individualsById.set(id, entry);
-    }
-    return entry;
-  };
-  const isEntity = (term: string): boolean =>
-    !isNamed(term) ||
-    classIds.has(term) ||
-    propertyKinds.has(term) ||
-    expressionById.has(term) ||
-    restrictionById.has(term);
   for (const [index, triple] of triples.entries()) {
     if (consumed.has(index)) continue;
     if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
@@ -1315,6 +1469,12 @@ export async function readOntologySource(
     }
     if (
       keyListNodes.has(triple.subject) &&
+      (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
+    ) {
+      continue;
+    }
+    if (
+      oneOfListNodes.has(triple.subject) &&
       (triple.predicate === RDF_FIRST || triple.predicate === RDF_REST)
     ) {
       continue;

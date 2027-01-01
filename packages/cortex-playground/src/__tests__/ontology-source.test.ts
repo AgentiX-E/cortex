@@ -1664,3 +1664,146 @@ _:shared a owl:Restriction, owl:Class ; owl:onProperty ex:p ; owl:someValuesFrom
     expect(reading.ignored).toBe(1);
   });
 });
+
+describe('readOntologySource cardinality restrictions and class enumerations', () => {
+  const CARDINALITY = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:Color a owl:Class ; owl:oneOf ( ex:red ex:green ) .
+ex:hasFriend a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:Only a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:hasFriend ; owl:maxCardinality 1 ] .
+ex:Limit a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:hasFriend ; owl:maxQualifiedCardinality 0 ; owl:onClass ex:Person ] .
+ex:ann a ex:Person, ex:Only ; ex:hasFriend ex:bob, ex:carol .
+ex:bob a ex:Person .
+ex:carol a ex:Person .
+ex:red a ex:Color .
+`;
+
+  it('imports maxCardinality, maxQualifiedCardinality and owl:oneOf and reasons over them', async () => {
+    const reading = await readOntologySource('cardinality.ttl', encoder.encode(CARDINALITY));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(28);
+    expect(reading.ignored).toBe(0);
+    expect(reading.restrictions).toBe(2);
+    expect(reading.document.classes).toEqual([
+      {
+        id: 'http://example.org/Color',
+        oneOf: ['http://example.org/green', 'http://example.org/red'],
+      },
+      {
+        id: 'http://example.org/Limit',
+        subClassOf: [
+          'expr:maxQualifiedCardinality(http://example.org/hasFriend, http://example.org/Person, 0)',
+        ],
+      },
+      { id: 'http://example.org/Only' },
+      { id: 'http://example.org/Person' },
+    ]);
+    expect(reading.document.restrictions).toEqual([
+      {
+        id: 'expr:maxCardinality(http://example.org/hasFriend, 1)',
+        kind: 'maxCardinality',
+        onProperty: 'http://example.org/hasFriend',
+        cardinality: 1,
+        equivalentClass: ['http://example.org/Only'],
+      },
+      {
+        id: 'expr:maxQualifiedCardinality(http://example.org/hasFriend, http://example.org/Person, 0)',
+        kind: 'maxQualifiedCardinality',
+        onProperty: 'http://example.org/hasFriend',
+        onClass: 'http://example.org/Person',
+        cardinality: 0,
+      },
+    ]);
+    const reasoning = reasonOntology(reading.document);
+    expect(reasoning.restrictionCount).toBe(2);
+    expect(
+      reasoning.classes.find((entry) => entry.id === 'http://example.org/Color')?.definitions,
+    ).toEqual(['{http://example.org/green, http://example.org/red}']);
+    expect(
+      reasoning.classes.find((entry) => entry.id === 'http://example.org/Only')?.definitions,
+    ).toEqual(['≤1 http://example.org/hasFriend']);
+    expect(reasoning.inferredEqualities).toEqual([
+      {
+        rule: 'cls-maxc2',
+        via: 'expr:maxCardinality(http://example.org/hasFriend, 1)',
+        individuals: ['http://example.org/bob', 'http://example.org/carol'],
+      },
+    ]);
+    const byId = (id: string) =>
+      reasoning.individuals.find((entry) => entry.id === `http://example.org/${id}`);
+    expect(byId('green')?.types).toEqual(['http://example.org/Color']);
+    expect(byId('bob')?.sameAs).toEqual(['http://example.org/carol']);
+  });
+
+  it('leaves malformed cardinality restrictions and enumerations in ignored', async () => {
+    const text = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:A a owl:Class .
+ex:C a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:A .
+ex:loose a owl:ObjectProperty ; rdfs:domain ex:A .
+ex:label a owl:DatatypeProperty ; rdfs:domain ex:A ; rdfs:range xsd:string .
+_:twoProp a owl:Restriction ; owl:onProperty ex:p, ex:C ; owl:maxCardinality 1 .
+_:blankProp a owl:Restriction ; owl:onProperty _:target ; owl:maxCardinality 1 .
+_:looseNode a owl:Restriction ; owl:onProperty ex:loose ; owl:maxCardinality 1 .
+_:mixedFiller a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ; owl:maxCardinality 1 .
+_:mixedClass a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ; owl:onClass ex:C .
+_:classOnly a owl:Restriction ; owl:onProperty ex:p ; owl:onClass ex:C .
+_:twoCount a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 0, 1 .
+_:iriCount a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality ex:C .
+_:twoVal a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 2 .
+_:maxWithClass a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ; owl:onClass ex:C .
+_:qcNoClass a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 .
+_:qcLit a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 ; owl:onClass "0" .
+_:qcBlank a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 ; owl:onClass _:unknown .
+_:qcNest a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 0 ; owl:onClass _:inner .
+_:inner a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C .
+_:blankOne owl:oneOf ( ex:m1 ex:m2 ) .
+ex:inst owl:oneOf ( ex:m1 ex:m2 ) .
+ex:EnumEntity a owl:Class ; owl:oneOf ( ex:C ) .
+ex:EnumBad a owl:Class ; owl:oneOf _:dangling .
+ex:EnumEmpty a owl:Class ; owl:oneOf ( ) .
+ex:EnumDup a owl:Class ; owl:oneOf ( ex:a2 ) ; owl:oneOf ( ex:b2 ) .
+ex:Enum a owl:Class ; owl:oneOf ( ex:m1 ex:m2 ex:m1 ) .
+ex:EnumTwo a owl:Class ; owl:oneOf _:l1 .
+_:l1 rdf:first ex:m3 ; rdf:rest rdf:nil ; a rdf:List .
+`;
+    const reading = await readOntologySource('bad-cardinality.ttl', encoder.encode(text));
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.triples).toBe(101);
+    expect(reading.ignored).toBe(68);
+    expect(reading.droppedProperties).toBe(1);
+    expect(reading.restrictions).toBe(2);
+    expect(reading.document.restrictions).toEqual([
+      {
+        id: 'expr:maxQualifiedCardinality(http://example.org/p, expr:someValuesFrom(http://example.org/p, http://example.org/C), 0)',
+        kind: 'maxQualifiedCardinality',
+        onProperty: 'http://example.org/p',
+        onClass: 'expr:someValuesFrom(http://example.org/p, http://example.org/C)',
+        cardinality: 0,
+      },
+      {
+        id: 'expr:someValuesFrom(http://example.org/p, http://example.org/C)',
+        kind: 'someValuesFrom',
+        onProperty: 'http://example.org/p',
+        onClass: 'http://example.org/C',
+      },
+    ]);
+    expect(reading.document.classes.filter((entry) => entry.oneOf !== undefined)).toEqual([
+      { id: 'http://example.org/Enum', oneOf: ['http://example.org/m1', 'http://example.org/m2'] },
+      { id: 'http://example.org/EnumTwo', oneOf: ['http://example.org/m3'] },
+    ]);
+    expect(reading.document.individuals?.map((entry) => entry.id)).toEqual([
+      'http://example.org/m1',
+      'http://example.org/m2',
+      'http://example.org/m3',
+    ]);
+  });
+});

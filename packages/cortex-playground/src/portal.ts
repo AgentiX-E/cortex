@@ -22,6 +22,7 @@ import { reasoningComponent } from './reasoning-view.js';
 import { reasoningDiagramOf } from './reasoning-svg.js';
 import type {
   OntologyReasoning,
+  ReasoningCardinalityClash,
   ReasoningContradiction,
   ReasoningEqualityClash,
   ReasoningFact,
@@ -198,8 +199,8 @@ export const PORTAL_STYLE =
   '.pg-contradiction{color:#cf222e;margin:.35rem 0}' +
   '.pg-equality-clashes{list-style:none;padding:0}' +
   '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
-  '.pg-property-clashes,.pg-property-violations{list-style:none;padding:0}' +
-  '.pg-property-clash,.pg-property-violation{color:#cf222e;margin:.35rem 0}' +
+  '.pg-property-clashes,.pg-property-violations,.pg-cardinality-clashes{list-style:none;padding:0}' +
+  '.pg-property-clash,.pg-property-violation,.pg-cardinality-clash{color:#cf222e;margin:.35rem 0}' +
   '.pg-negative-assertions{list-style:none;padding:0}' +
   '.pg-negative-assertion{margin:.35rem 0}' +
   '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with,.pg-equivalent-property,.pg-symmetric,.pg-transitive,.pg-asymmetric,.pg-irreflexive{color:#57606a}' +
@@ -792,6 +793,18 @@ function propertyViolationItem(entry: ReasoningPropertyViolation): string {
   return `<li class="pg-property-violation">${pair} are related by <code>${escapeHtml(entry.property)}</code> in both directions, which is asymmetric</li>`;
 }
 
+/** One cardinality clash line: a member of a zero-cardinality restriction has a refused value. */
+function cardinalityClashItem(entry: ReasoningCardinalityClash): string {
+  const subject = `<code>${escapeHtml(entry.individual)}</code>`;
+  const restriction = `<code>${escapeHtml(entry.restriction)}</code>`;
+  const property = `<code>${escapeHtml(entry.property)}</code>`;
+  const value = `<code>${escapeHtml(entry.value)}</code>`;
+  if (entry.rule === 'cls-maxqc1') {
+    return `<li class="pg-cardinality-clash">${subject} belongs to ${restriction}, which allows no ${property} value in its filler class, yet has ${value}</li>`;
+  }
+  return `<li class="pg-cardinality-clash">${subject} belongs to ${restriction}, which allows no ${property} value, yet has ${value}</li>`;
+}
+
 /** One stated negative assertion line: the denied assertion over its source and target. */
 function negativeAssertionItem(entry: ReasoningNegativeAssertion): string {
   return (
@@ -875,6 +888,12 @@ export function renderReasoningPage(
       ? ''
       : `<ul class="pg-property-violations">${reasoning.propertyViolations
           .map(propertyViolationItem)
+          .join('')}</ul>`;
+  const cardinalityClashes =
+    reasoning.cardinalityClashes.length === 0
+      ? ''
+      : `<ul class="pg-cardinality-clashes">${reasoning.cardinalityClashes
+          .map(cardinalityClashItem)
           .join('')}</ul>`;
   const negativeAssertions =
     reasoning.negativeAssertions.length === 0
@@ -978,7 +997,7 @@ export function renderReasoningPage(
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${propertyViolations}${negativeAssertions}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${propertyViolations}${cardinalityClashes}${negativeAssertions}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

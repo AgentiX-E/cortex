@@ -186,6 +186,7 @@ describe('reasonOntology', () => {
       equalityClashes: [],
       propertyClashes: [],
       propertyViolations: [],
+      cardinalityClashes: [],
       negativeAssertions: [],
       inferredEqualities: [],
       restrictionCount: 0,
@@ -2598,8 +2599,8 @@ describe('property restrictions', () => {
     expect(
       withRestrictions({}, [{ id: 'A', kind: 'hasValue', onProperty: 'p', value: 'a' }]),
     ).toThrow('reasonOntology received a restriction id "A" that is also a class id');
-    expect(withRestrictions({}, [{ id: 'R', kind: 'maxCardinality', onProperty: 'p' }])).toThrow(
-      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom or allValuesFrom',
+    expect(withRestrictions({}, [{ id: 'R', kind: 'exactlyOne', onProperty: 'p' }])).toThrow(
+      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom, allValuesFrom, maxCardinality or maxQualifiedCardinality',
     );
     expect(withRestrictions({}, [{ id: 'R', kind: 'hasValue', value: 'a' }])).toThrow(
       'reasonOntology needs every restriction to carry a non-blank onProperty',
@@ -2653,5 +2654,256 @@ describe('property restriction wiring', () => {
     expect(reasoning.individuals[0]?.types).toEqual(['A', 'Ghost', 'Phantom', 'Subject']);
     expect(reasoning.individuals[0]?.inferredTypes).toEqual(['A', 'Ghost', 'Phantom']);
     expect(reasoning.equalityClashes).toEqual([{ individuals: ['a', 'a'] }]);
+  });
+});
+
+describe('cardinality restrictions and class enumerations', () => {
+  it('merges values of a one-cardinality restriction (cls-maxc2, cls-maxqc3, cls-maxqc4)', () => {
+    const reasoning = reasonOntology({
+      id: 'cardinality-one',
+      classes: [
+        { id: 'Top' },
+        { id: 'Tgt' },
+        { id: 'Holder', equivalentClass: ['R'] },
+        { id: 'Holder2', equivalentClass: ['R2'] },
+        { id: 'Narrow', equivalentClass: ['RQ'] },
+        { id: 'Wide', equivalentClass: ['RT'] },
+      ],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'Top', range: 'Top' },
+        { id: 'other', kind: 'object', domain: 'Top', range: 'Top' },
+      ],
+      individuals: [
+        { id: 'a', types: ['Tgt'] },
+        { id: 'b' },
+        { id: 'c' },
+        { id: 'm' },
+        { id: 'n2' },
+        { id: 'z', types: ['Tgt'] },
+        {
+          id: 'h',
+          types: ['Holder', 'Holder2'],
+          facts: [
+            { property: 'p', object: 'a' },
+            { property: 'p', object: 'b' },
+          ],
+        },
+        { id: 'h1', types: ['Holder'], facts: [{ property: 'p', object: 'c' }] },
+        { id: 'hq', types: ['Holder'] },
+        {
+          id: 'n',
+          types: ['Narrow'],
+          facts: [
+            { property: 'p', object: 'a' },
+            { property: 'p', object: 'c' },
+            { property: 'p', object: 'z' },
+          ],
+        },
+        {
+          id: 'w',
+          types: ['Wide'],
+          facts: [
+            { property: 'p', object: 'm' },
+            { property: 'p', object: 'n2' },
+          ],
+        },
+      ],
+      restrictions: [
+        { id: 'R', kind: 'maxCardinality', onProperty: 'p', cardinality: 1 },
+        { id: 'R2', kind: 'maxCardinality', onProperty: 'p', cardinality: 1 },
+        {
+          id: 'RQ',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p',
+          onClass: 'Tgt',
+          cardinality: 1,
+        },
+        {
+          id: 'RT',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p',
+          onClass: 'http://www.w3.org/2002/07/owl#Thing',
+          cardinality: 1,
+        },
+        { id: 'Rempty', kind: 'maxCardinality', onProperty: 'other', cardinality: 1 },
+      ],
+    });
+    expect(reasoning.restrictionCount).toBe(5);
+    expect(reasoning.inferredEqualities).toEqual([
+      { rule: 'cls-maxc2', via: 'R', individuals: ['a', 'b'] },
+      { rule: 'cls-maxqc3', via: 'RQ', individuals: ['a', 'z'] },
+      { rule: 'cls-maxqc4', via: 'RT', individuals: ['m', 'n2'] },
+    ]);
+    const byId = (id: string) => reasoning.individuals.find((entry) => entry.id === id);
+    expect(byId('a')?.sameAs).toEqual(['b', 'z']);
+    expect(byId('m')?.sameAs).toEqual(['n2']);
+    expect(byId('z')?.types).toEqual(['Tgt', 'Top']);
+    expect(byId('a')?.types).toEqual(['Tgt', 'Top']);
+    expect(byId('b')?.types).toEqual(['Tgt', 'Top']);
+    expect(reasoning.classes.find((entry) => entry.id === 'Holder')?.definitions).toEqual(['≤1 p']);
+    expect(reasoning.classes.find((entry) => entry.id === 'Narrow')?.definitions).toEqual([
+      '≤1 p.Tgt',
+    ]);
+    expect(reasoning.classes.find((entry) => entry.id === 'Wide')?.definitions).toEqual([
+      '≤1 p.owl:Thing',
+    ]);
+    expect(reasoning.cardinalityClashes).toEqual([]);
+  });
+
+  it('reports values a zero-cardinality restriction refuses (cls-maxc1, cls-maxqc1, cls-maxqc2)', () => {
+    const reasoning = reasonOntology({
+      id: 'cardinality-zero',
+      classes: [
+        { id: 'Top' },
+        { id: 'Tgt' },
+        { id: 'None', equivalentClass: ['R0'] },
+        { id: 'NoTgt', equivalentClass: ['RQ0'] },
+        { id: 'NoAny', equivalentClass: ['RT0'] },
+        { id: 'Quiet', equivalentClass: ['RQn'] },
+      ],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'Top', range: 'Top' },
+        { id: 'ghost', kind: 'object', domain: 'Top', range: 'Top' },
+      ],
+      individuals: [
+        {
+          id: 'u',
+          types: ['None'],
+          facts: [
+            { property: 'p', object: 'v' },
+            { property: 'p', object: 'w' },
+          ],
+        },
+        {
+          id: 'u2',
+          types: ['NoTgt'],
+          facts: [
+            { property: 'p', object: 'v' },
+            { property: 'p', object: 'w' },
+          ],
+        },
+        { id: 'u3', types: ['NoAny'], facts: [{ property: 'p', object: 'v' }] },
+        { id: 'u4', types: ['Quiet'] },
+        { id: 'u5', types: ['None'] },
+        { id: 'v', types: ['Tgt'] },
+        { id: 'w' },
+      ],
+      restrictions: [
+        { id: 'R0', kind: 'maxCardinality', onProperty: 'p', cardinality: 0 },
+        {
+          id: 'RQ0',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p',
+          onClass: 'Tgt',
+          cardinality: 0,
+        },
+        {
+          id: 'RT0',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p',
+          onClass: 'http://www.w3.org/2002/07/owl#Thing',
+          cardinality: 0,
+        },
+        { id: 'RQn', kind: 'maxCardinality', onProperty: 'ghost', cardinality: 0 },
+        { id: 'Rs', kind: 'someValuesFrom', onProperty: 'p', onClass: 'Tgt' },
+      ],
+    });
+    expect(reasoning.cardinalityClashes).toEqual([
+      { restriction: 'R0', rule: 'cls-maxc1', property: 'p', individual: 'u', value: 'v' },
+      { restriction: 'R0', rule: 'cls-maxc1', property: 'p', individual: 'u', value: 'w' },
+      { restriction: 'RQ0', rule: 'cls-maxqc1', property: 'p', individual: 'u2', value: 'v' },
+      { restriction: 'RT0', rule: 'cls-maxqc2', property: 'p', individual: 'u3', value: 'v' },
+    ]);
+    expect(reasoning.inferredEqualities).toEqual([]);
+  });
+
+  it('types every enumerated member with the class (cls-oo) and renders the enumeration', () => {
+    const reasoning = reasonOntology({
+      id: 'enumerated',
+      classes: [
+        { id: 'Color', oneOf: ['red', 'green'], disjointWith: ['Shape'] },
+        { id: 'Shape' },
+        { id: 'Warm', oneOf: ['red', 'red'] },
+        { id: 'Stated', oneOf: ['blue'] },
+      ],
+      properties: [{ id: 'p', kind: 'object', domain: 'Color', range: 'Color' }],
+      individuals: [
+        { id: 'red', types: ['Shape'], facts: [{ property: 'p', object: 'green' }] },
+        { id: 'green' },
+        { id: 'blue', types: ['Stated'] },
+      ],
+    });
+    const byId = (id: string) => reasoning.individuals.find((entry) => entry.id === id);
+    expect(byId('red')?.types).toEqual(['Color', 'Shape', 'Warm']);
+    expect(byId('red')?.inferredTypes).toEqual(['Color', 'Warm']);
+    expect(byId('green')?.types).toEqual(['Color']);
+    expect(byId('blue')?.types).toEqual(['Stated']);
+    expect(reasoning.individualContradictions).toEqual([
+      { individual: 'red', disjoint: ['Color', 'Shape'] },
+    ]);
+    const color = reasoning.classes.find((entry) => entry.id === 'Color');
+    expect(color?.oneOf).toEqual(['green', 'red']);
+    expect(color?.definitions).toEqual(['{green, red}']);
+    expect(reasoning.classes.find((entry) => entry.id === 'Warm')?.definitions).toEqual(['{red}']);
+    expect(reasoning.classes.find((entry) => entry.id === 'Shape')?.oneOf).toBeUndefined();
+  });
+
+  it('reaches a cardinality restriction through a nested class operand', () => {
+    const reasoning = reasonOntology({
+      id: 'nested-cardinality',
+      classes: [{ id: 'A' }, { id: 'Box', equivalentClass: ['RN'] }],
+      properties: [
+        { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+        { id: 'q', kind: 'object', domain: 'A', range: 'A' },
+      ],
+      restrictions: [
+        {
+          id: 'RN',
+          kind: 'maxQualifiedCardinality',
+          onProperty: 'p',
+          onClass: 'R2',
+          cardinality: 1,
+        },
+        { id: 'R2', kind: 'someValuesFrom', onProperty: 'q', onClass: 'A' },
+      ],
+    });
+    expect(reasoning.restrictionCount).toBe(2);
+    expect(reasoning.undeclared).toEqual([]);
+    expect(reasoning.classes.find((entry) => entry.id === 'Box')?.definitions).toEqual([
+      '≤1 p.∃q.A',
+    ]);
+  });
+
+  it('refuses malformed cardinality restrictions and enumerations by name', () => {
+    const base = {
+      id: 'refusals',
+      classes: [{ id: 'A' }],
+      properties: [{ id: 'p', kind: 'object', domain: 'A', range: 'A' }],
+      individuals: [{ id: 'a' }],
+    };
+    const withExtra = (extra: Record<string, unknown>) => () =>
+      reasonOntology({ ...base, ...extra });
+    expect(
+      withExtra({
+        restrictions: [{ id: 'R', kind: 'maxCardinality', onProperty: 'p', cardinality: 2 }],
+      }),
+    ).toThrow(
+      'reasonOntology needs a maxCardinality or maxQualifiedCardinality restriction to carry a cardinality of 0 or 1',
+    );
+    expect(
+      withExtra({
+        restrictions: [
+          { id: 'R', kind: 'maxQualifiedCardinality', onProperty: 'p', cardinality: 1 },
+        ],
+      }),
+    ).toThrow(
+      'reasonOntology needs a maxQualifiedCardinality restriction to carry a non-blank onClass',
+    );
+    expect(withExtra({ classes: [{ id: 'A', oneOf: ['a', 'ghost'] }] })).toThrow(
+      'reasonOntology needs the oneOf of class "A" to name declared individuals, not "ghost"',
+    );
+    expect(withExtra({ classes: [{ id: 'A', oneOf: 'a' }] })).toThrow(
+      'reasonOntology needs oneOf to be an array of non-blank individual ids',
+    );
   });
 });

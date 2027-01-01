@@ -43,11 +43,15 @@
  *    disjoint pair and is carried only for the `definitions` text; the reading never claims an
  *    inference it did not make.
  *
- * 6. Named `hasValue`, `someValuesFrom` and `allValuesFrom` restrictions (`restrictions`) are
- *    anonymous classes over a declared object property; the rules of OWL 2 RL Table 6 derive types
- *    from facts (`cls-hv2`, `cls-svf1`, `cls-svf2`, `cls-avf`) and facts from types (`cls-hv1`),
- *    closed together with the fact store. Their ids are class terms like expression ids and render
- *    as `∃p.C`, `∀p.C` and `∃p.{a}` in `definitions`.
+ * 6. Named `hasValue`, `someValuesFrom`, `allValuesFrom`, `maxCardinality` and
+ *    `maxQualifiedCardinality` restrictions (`restrictions`) are anonymous classes over a declared
+ *    object property; the rules of OWL 2 RL Table 6 derive types from facts (`cls-hv2`, `cls-svf1`,
+ *    `cls-svf2`, `cls-avf`) and facts from types (`cls-hv1`), closed together with the fact store,
+ *    derive equality from a one-cardinality restriction (`cls-maxc2`, `cls-maxqc3`, `cls-maxqc4`)
+ *    and refuse a zero-cardinality one (`cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`). Their ids are
+ *    class terms like expression ids and render as `∃p.C`, `∀p.C`, `∃p.{a}`, `≤n p` and `≤n p.C`
+ *    in `definitions`. A class may also enumerate its members (`oneOf`), which types every member
+ *    with the class (`cls-oo`).
  *
  * A class whose `equivalentClass` list names an expression carries the rendered expression in
  * `definitions` (`A ⊓ B`, `A ⊔ B`, `¬A`), so a reader sees why the inferred ancestors are there.
@@ -197,9 +201,30 @@
  * `cls-hv1` fact, and a fact gained anywhere can satisfy another restriction. Derived types and
  * facts appear in `types`, `inferredTypes`, `facts` and `inferredFacts` like any other inference,
  * and feed the contradictions, functional and key equalities and negative-assertion checks.
- * Cardinality restrictions (`cls-maxc1`, `cls-maxc2`, `cls-maxqc1`–`cls-maxqc4`) and `owl:oneOf`
- * (`cls-oo`) are not read in this document shape: they conclude a contradiction or an equality
- * rather than a type or a fact, and are left to a later round.
+ *
+ * ## Cardinality restrictions and class enumerations
+ *
+ * Two more restriction kinds complete OWL 2 RL Table 6 ("The Semantics of Classes").
+ * `maxCardinality` carries a `cardinality` of 0 or 1 and no `onClass`; `maxQualifiedCardinality`
+ * carries a `cardinality` of 0 or 1 and an `onClass` (the top class `owl:Thing` is allowed and
+ * makes the two forms agree: `cls-maxc1` is `cls-maxqc2` and `cls-maxc2` is `cls-maxqc4`).
+ *
+ * - A zero-cardinality restriction refuses every value: a member `(u, rdf:type, R)` with a `p`
+ *   value `y` is reported in `cardinalityClashes` under `cls-maxc1` (unqualified),
+ *   `cls-maxqc1` (qualified, `y` belongs to the filler) or `cls-maxqc2` (`owl:Thing`). Each
+ *   clash names the restriction, the rule, the property, the individual and the value, sorted by
+ *   restriction, individual then value; the closed fact store is read after all other rules.
+ * - A one-cardinality restriction equates its values (`cls-maxc2`, `cls-maxqc3` when both values
+ *   belong to the filler, `cls-maxqc4` for `owl:Thing`): two values of one member are the same
+ *   individual. The merge joins the same outer `sameAs` fixpoint as the functional, inverse
+ *   functional and key rules, so a merged value completes a chain, key or restriction in the next
+ *   round, and a derived equality that clashes with a stated `differentFrom` lands in
+ *   `equalityClashes` like a stated one. Each merge is reported in `inferredEqualities` with the
+ *   rule and the restriction id as `via`.
+ * - A class's `oneOf` list enumerates its members (`owl:oneOf`); `cls-oo` types every listed
+ *   individual with the class, so an enumerated member joins the class's disjointness, domain and
+ *   range, restriction and equality rules like any asserted member. The list is sorted by code
+ *   point in the reading and renders as `{a, b}` in `definitions`.
  *
  * ## What the document refuses by name
  *
@@ -213,8 +238,11 @@
  * whose object is not a declared individual, a `sameAs` or `differentFrom` entry that names no
  * declared individual, a negative assertion whose property is not a declared object property or
  * whose ends name no declared individuals, a restriction whose `onProperty` names no declared
- * object property, a `hasValue` restriction whose `value` names no declared individual and a
- * restriction id that is also a class or class expression id are each a named error. A type or an
+ * object property, a `hasValue` restriction whose `value` names no declared individual, a
+ * cardinality restriction whose `cardinality` is not 0 or 1, a `maxQualifiedCardinality`
+ * restriction without a non-blank `onClass`, a `oneOf` member that names no declared individual
+ * and a restriction id that is also a class or class expression id are each a named error. A type
+ * or an
  * object that names a class the document
  * does not declare stays legal: the model is open there, and the name is reported in `undeclared`
  * instead of being refused.
@@ -244,7 +272,8 @@
  * sorts operands by code point for the same reason. Inverse and disjoint property links are
  * symmetric and sorted by code point, equivalent property links are symmetric and sorted the same
  * way, property clashes are sorted by properties then subject then object, negative assertions by
- * source, property then target, and property violations by property, rule then pair. Individuals are sorted by id, their
+ * source, property then target, property violations by property, rule then pair and cardinality
+ * clashes by restriction, individual then value. Individuals are sorted by id, their
  * types and
  * inferred types by code point, their facts by property then object, and their `sameAs` and
  * `differentFrom` lists by code point; an equality group takes its smallest id as its root, so a
@@ -272,6 +301,8 @@ export type ReasoningClass = {
   readonly definitions?: readonly string[];
   /** Object property ids whose values identify a member (`owl:hasKey`), sorted by code point. */
   readonly hasKey?: readonly string[];
+  /** Individuals the class enumerates (`owl:oneOf`, cls-oo), sorted by code point. */
+  readonly oneOf?: readonly string[];
 };
 
 /** One property as the reasoning reading carries it, with its transitive super-properties. */
@@ -349,13 +380,16 @@ export type ReasoningIndividualContradiction = {
   readonly disjoint: readonly [string, string];
 };
 
-/** One equality the property rules derived: two individuals merged by prp-fp, prp-ifp or prp-key. */
+/** One equality the property or cardinality rules derived: two individuals merged by a rule. */
 export type ReasoningInferredEquality = {
-  /** The OWL 2 RL rule that fired: functional property, inverse functional property or a key. */
-  readonly rule: 'prp-fp' | 'prp-ifp' | 'prp-key';
+  /**
+   * The OWL 2 RL rule that fired: functional property, inverse functional property, a key or a
+   * one-cardinality restriction (unqualified, qualified on a class, qualified on `owl:Thing`).
+   */
+  readonly rule: 'prp-fp' | 'prp-ifp' | 'prp-key' | 'cls-maxc2' | 'cls-maxqc3' | 'cls-maxqc4';
   /** The two individuals the rule merged, sorted by code point. */
   readonly individuals: readonly [string, string];
-  /** The property (prp-fp, prp-ifp) or class (prp-key) the rule fired on. */
+  /** The property (prp-fp, prp-ifp), class (prp-key) or restriction (cls-maxc*) the rule fired on. */
   readonly via: string;
 };
 
@@ -397,6 +431,23 @@ export type ReasoningPropertyViolation = {
   readonly individuals: readonly [string, string];
 };
 
+/**
+ * One value a zero-cardinality restriction refuses: a member of the restriction has the value by
+ * the restricted property (cls-maxc1, cls-maxqc1 or cls-maxqc2).
+ */
+export type ReasoningCardinalityClash = {
+  /** The zero-cardinality restriction the individual belongs to. */
+  readonly restriction: string;
+  /** The OWL 2 RL rule the value violates. */
+  readonly rule: 'cls-maxc1' | 'cls-maxqc1' | 'cls-maxqc2';
+  /** The object property the restriction is on. */
+  readonly property: string;
+  /** The individual the restriction types, as a `sameAs` group root. */
+  readonly individual: string;
+  /** The value the individual has, as a `sameAs` group root. */
+  readonly value: string;
+};
+
 /** One unsatisfiable class: both ends of a `disjointWith` pair lie inside its closure. */
 export type ReasoningContradiction = {
   readonly class: string;
@@ -433,9 +484,11 @@ export type OntologyReasoning = {
   readonly propertyClashes: readonly ReasoningPropertyClash[];
   /** Assertions violating an asymmetric, irreflexive or denied property, by property, rule, pair. */
   readonly propertyViolations: readonly ReasoningPropertyViolation[];
+  /** Values a zero-cardinality restriction refuses, by restriction, individual then value. */
+  readonly cardinalityClashes: readonly ReasoningCardinalityClash[];
   /** The stated negative assertions, sorted by source, property then target. */
   readonly negativeAssertions: readonly ReasoningNegativeAssertion[];
-  /** Equalities derived by prp-fp, prp-ifp and prp-key, sorted by rule, via then pair. */
+  /** Equalities derived by the functional, key and cardinality rules, by rule, via then pair. */
   readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
 
@@ -462,6 +515,7 @@ type CheckedClass = {
   readonly equivalents: readonly string[];
   readonly disjoint: readonly string[];
   readonly hasKey: readonly string[];
+  readonly oneOf: readonly string[];
 };
 
 function checkClass(raw: unknown, anonymousIds: ReadonlySet<string>): CheckedClass {
@@ -473,12 +527,16 @@ function checkClass(raw: unknown, anonymousIds: ReadonlySet<string>): CheckedCla
     throw new Error('reasonOntology needs disjointWith to name classes, not class expressions');
   }
   const hasKey = [...checkIdList(raw['hasKey'], 'hasKey', 'property')].sort(codePointCompare);
+  const oneOf = [...new Set(checkIdList(raw['oneOf'], 'oneOf', 'individual'))].sort(
+    codePointCompare,
+  );
   return {
     id: raw['id'],
     parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
     equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
     disjoint,
     hasKey,
+    oneOf,
   };
 }
 
@@ -701,14 +759,21 @@ function checkExpression(raw: unknown): CheckedExpression {
   };
 }
 
-type RestrictionKind = 'hasValue' | 'someValuesFrom' | 'allValuesFrom';
+type RestrictionKind =
+  'hasValue' | 'someValuesFrom' | 'allValuesFrom' | 'maxCardinality' | 'maxQualifiedCardinality';
 
 type CheckedRestriction = {
   readonly id: string;
   readonly kind: RestrictionKind;
   readonly onProperty: string;
-  /** The individual id for hasValue, the class term for the other two kinds. */
+  /**
+   * The individual id for hasValue, the class term for someValuesFrom, allValuesFrom and
+   * maxQualifiedCardinality, and `owl:Thing` for the unqualified maxCardinality, whose rules read
+   * the top class as the filler.
+   */
   readonly operand: string;
+  /** 0 or 1 for the cardinality kinds; 0 for the other kinds, which never read it. */
+  readonly cardinality: 0 | 1;
   readonly parents: readonly string[];
   readonly equivalents: readonly string[];
 };
@@ -718,28 +783,50 @@ function checkRestriction(raw: unknown): CheckedRestriction {
     throw new Error('reasonOntology needs every restriction to carry a non-blank id');
   }
   const kind = raw['kind'];
-  if (kind !== 'hasValue' && kind !== 'someValuesFrom' && kind !== 'allValuesFrom') {
+  if (
+    kind !== 'hasValue' &&
+    kind !== 'someValuesFrom' &&
+    kind !== 'allValuesFrom' &&
+    kind !== 'maxCardinality' &&
+    kind !== 'maxQualifiedCardinality'
+  ) {
     throw new Error(
-      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom or allValuesFrom',
+      'reasonOntology needs every restriction kind to be hasValue, someValuesFrom, allValuesFrom, maxCardinality or maxQualifiedCardinality',
     );
   }
   const onProperty = raw['onProperty'];
   if (!isNonBlankString(onProperty)) {
     throw new Error('reasonOntology needs every restriction to carry a non-blank onProperty');
   }
-  const operand = kind === 'hasValue' ? raw['value'] : raw['onClass'];
-  if (!isNonBlankString(operand)) {
+  const cardinalityKind = kind === 'maxCardinality' || kind === 'maxQualifiedCardinality';
+  const cardinality = raw['cardinality'];
+  if (cardinalityKind && cardinality !== 0 && cardinality !== 1) {
     throw new Error(
-      kind === 'hasValue'
-        ? 'reasonOntology needs a hasValue restriction to carry a non-blank value'
-        : 'reasonOntology needs a someValuesFrom or allValuesFrom restriction to carry a non-blank onClass',
+      'reasonOntology needs a maxCardinality or maxQualifiedCardinality restriction to carry a cardinality of 0 or 1',
     );
+  }
+  let operand: string;
+  if (kind === 'maxCardinality') {
+    operand = OWL_THING;
+  } else {
+    const rawOperand = kind === 'hasValue' ? raw['value'] : raw['onClass'];
+    if (!isNonBlankString(rawOperand)) {
+      throw new Error(
+        kind === 'hasValue'
+          ? 'reasonOntology needs a hasValue restriction to carry a non-blank value'
+          : kind === 'maxQualifiedCardinality'
+            ? 'reasonOntology needs a maxQualifiedCardinality restriction to carry a non-blank onClass'
+            : 'reasonOntology needs a someValuesFrom or allValuesFrom restriction to carry a non-blank onClass',
+      );
+    }
+    operand = rawOperand;
   }
   return {
     id: raw['id'],
     kind,
     onProperty,
     operand,
+    cardinality: cardinalityKind ? (cardinality as 0 | 1) : 0,
     parents: checkIdList(raw['subClassOf'], 'subClassOf', 'class'),
     equivalents: checkIdList(raw['equivalentClass'], 'equivalentClass', 'class'),
   };
@@ -752,6 +839,7 @@ function renderExpression(
   restrictions: ReadonlyMap<string, CheckedRestriction>,
   seen: ReadonlySet<string>,
 ): string {
+  if (id === OWL_THING) return 'owl:Thing';
   const restriction = restrictions.get(id);
   if (restriction !== undefined) {
     if (seen.has(id)) return id;
@@ -760,10 +848,13 @@ function renderExpression(
     if (restriction.kind === 'hasValue') {
       return `∃${restriction.onProperty}.{${restriction.operand}}`;
     }
+    if (restriction.kind === 'maxCardinality') {
+      return `≤${restriction.cardinality} ${restriction.onProperty}`;
+    }
     const filler = renderExpression(restriction.operand, expressions, restrictions, next);
-    return restriction.kind === 'someValuesFrom'
-      ? `∃${restriction.onProperty}.${filler}`
-      : `∀${restriction.onProperty}.${filler}`;
+    if (restriction.kind === 'someValuesFrom') return `∃${restriction.onProperty}.${filler}`;
+    if (restriction.kind === 'allValuesFrom') return `∀${restriction.onProperty}.${filler}`;
+    return `≤${restriction.cardinality} ${restriction.onProperty}.${filler}`;
   }
   const expression = expressions.get(id);
   if (expression === undefined || seen.has(id)) return id;
@@ -1012,6 +1103,15 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       }
     }
   }
+  for (const entry of checkedClasses) {
+    for (const member of entry.oneOf) {
+      if (!individualIds.has(member)) {
+        throw new Error(
+          `reasonOntology needs the oneOf of class "${entry.id}" to name declared individuals, not "${member}"`,
+        );
+      }
+    }
+  }
 
   const rawNegatives = document['negativeAssertions'];
   const checkedNegatives: ReasoningNegativeAssertion[] = [];
@@ -1088,7 +1188,11 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     }
   }
   for (const restriction of checkedRestrictions) {
-    if (restriction.kind !== 'hasValue' && !anonymousIds.has(restriction.operand)) {
+    if (
+      restriction.kind !== 'hasValue' &&
+      restriction.operand !== OWL_THING &&
+      !anonymousIds.has(restriction.operand)
+    ) {
       namedIds.add(restriction.operand);
     }
     for (const parentId of restriction.parents) {
@@ -1364,11 +1468,11 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         });
       })
       .map((property) => property.id);
-    const definitions = [...definitionIdsOf(entry)]
-      .map((expressionId) =>
-        renderExpression(expressionId, expressionById, restrictionById, new Set()),
-      )
-      .sort(codePointCompare);
+    const definitionTexts = [...definitionIdsOf(entry)].map((expressionId) =>
+      renderExpression(expressionId, expressionById, restrictionById, new Set()),
+    );
+    if (entry.oneOf.length > 0) definitionTexts.push(`{${entry.oneOf.join(', ')}}`);
+    const definitions = definitionTexts.sort(codePointCompare);
     return Object.freeze({
       id: entry.id,
       ancestors: Object.freeze(ancestors),
@@ -1378,6 +1482,9 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       ...(entry.hasKey.length === 0
         ? {}
         : { hasKey: Object.freeze([...entry.hasKey]) as readonly string[] }),
+      ...(entry.oneOf.length === 0
+        ? {}
+        : { oneOf: Object.freeze([...entry.oneOf]) as readonly string[] }),
     });
   });
 
@@ -1407,6 +1514,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   for (const restriction of checkedRestrictions) {
     if (
       restriction.kind !== 'hasValue' &&
+      restriction.operand !== OWL_THING &&
       !declared.has(restriction.operand) &&
       !anonymousIds.has(restriction.operand)
     ) {
@@ -1478,7 +1586,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
 
   // Individuals: `sameAs` merges individuals into groups that share types and facts (eq-sym,
   // eq-trans, eq-rep-s, eq-rep-o). Functional properties (prp-fp), inverse functional properties
-  // (prp-ifp) and class keys (prp-key) derive further equalities, so the group table, the fact
+  // (prp-ifp), class keys (prp-key) and one-cardinality restrictions (cls-maxc2, cls-maxqc3,
+  // cls-maxqc4) derive further equalities, so the group table, the fact
   // store and the type closures are rebuilt until a round derives no new equality. Inside a
   // round, facts close under super-properties (prp-spo1), property chains (prp-spo2), inverse
   // properties (prp-inv1/prp-inv2), symmetric properties (prp-symp) and transitive properties
@@ -1562,6 +1671,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   let groupRoots: string[] = [];
   let factStore = new Map<string, Map<string, Set<string>>>();
   let typeClosures = new Map<string, Set<string>>();
+  /** Every class term each group root belongs to, rebuilt by `closeTypes` on each pass. */
+  let typeTerms = new Map<string, Set<string>>();
   let growing = true;
   while (growing) {
     growing = false;
@@ -1644,7 +1755,19 @@ export function reasonOntology(document: unknown): OntologyReasoning {
             }
           }
         }
+        // cls-oo: every member of an enumerated class belongs to the class.
+        for (const entry of sortedClasses) {
+          for (const member of entry.oneOf) {
+            if (addTerm(individualRoot(member), entry.id)) typeGrowth = true;
+          }
+        }
         for (const restriction of checkedRestrictions) {
+          if (
+            restriction.kind === 'maxCardinality' ||
+            restriction.kind === 'maxQualifiedCardinality'
+          ) {
+            continue;
+          }
           const edges = factStore.get(restriction.onProperty);
           if (restriction.kind === 'allValuesFrom') {
             if (restriction.operand === OWL_THING || edges === undefined) continue;
@@ -1681,8 +1804,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     };
 
     let rulesGrowth = true;
-    /** Every class term each group root belongs to, rebuilt by `closeTypes` on each pass. */
-    let typeTerms = new Map<string, Set<string>>();
+    typeTerms = new Map<string, Set<string>>();
     while (rulesGrowth) {
       rulesGrowth = false;
       let closureGrowth = true;
@@ -1868,7 +1990,85 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         }
       }
     }
+    // cls-maxc2, cls-maxqc3 and cls-maxqc4: a member of a one-cardinality restriction whose
+    // property has two permitted values makes those values the same individual. The unqualified
+    // form reads the top class as its filler, so cls-maxc2 is cls-maxqc4 and cls-maxqc3 is the
+    // qualified form with a named filler.
+    for (const restriction of checkedRestrictions) {
+      if (restriction.cardinality !== 1) continue;
+      const edges = factStore.get(restriction.onProperty);
+      if (edges === undefined) continue;
+      const filler = restriction.operand === OWL_THING ? undefined : nodeOf(restriction.operand);
+      const rule =
+        restriction.kind === 'maxCardinality'
+          ? 'cls-maxc2'
+          : filler === undefined
+            ? 'cls-maxqc4'
+            : 'cls-maxqc3';
+      for (const root of groupRoots) {
+        if (!(typeTerms.get(root) as Set<string>).has(restriction.id)) continue;
+        const values = edges.get(root);
+        if (values === undefined) continue;
+        const candidates = [...values]
+          .filter(
+            (value) => filler === undefined || (typeTerms.get(value) as Set<string>).has(filler),
+          )
+          .sort(codePointCompare);
+        if (candidates.length < 2) continue;
+        const first = candidates[0] as string;
+        for (const other of candidates.slice(1)) {
+          if (recordMerge(rule, restriction.id, first, other)) growing = true;
+        }
+      }
+    }
   }
+
+  // cls-maxc1, cls-maxqc1 and cls-maxqc2: a member of a zero-cardinality restriction has no
+  // permitted value, so every value the closed fact store gives it contradicts the restriction.
+  // The qualified forms report only values that belong to the filler class; the owl:Thing filler
+  // and the unqualified form refuse every value.
+  const cardinalityClashes: ReasoningCardinalityClash[] = [];
+  for (const restriction of checkedRestrictions) {
+    if (restriction.kind !== 'maxCardinality' && restriction.kind !== 'maxQualifiedCardinality') {
+      continue;
+    }
+    if (restriction.cardinality !== 0) continue;
+    const edges = factStore.get(restriction.onProperty);
+    if (edges === undefined) continue;
+    const filler =
+      restriction.kind === 'maxQualifiedCardinality' && restriction.operand !== OWL_THING
+        ? nodeOf(restriction.operand)
+        : undefined;
+    const rule: ReasoningCardinalityClash['rule'] =
+      restriction.kind === 'maxCardinality'
+        ? 'cls-maxc1'
+        : filler === undefined
+          ? 'cls-maxqc2'
+          : 'cls-maxqc1';
+    for (const root of groupRoots) {
+      if (!(typeTerms.get(root) as Set<string>).has(restriction.id)) continue;
+      const values = edges.get(root);
+      if (values === undefined) continue;
+      for (const value of [...values].sort(codePointCompare)) {
+        if (filler !== undefined && !(typeTerms.get(value) as Set<string>).has(filler)) continue;
+        cardinalityClashes.push(
+          Object.freeze({
+            restriction: restriction.id,
+            rule,
+            property: restriction.onProperty,
+            individual: root,
+            value,
+          }),
+        );
+      }
+    }
+  }
+  cardinalityClashes.sort(
+    (left, right) =>
+      codePointCompare(left.restriction, right.restriction) ||
+      codePointCompare(left.individual, right.individual) ||
+      codePointCompare(left.value, right.value),
+  );
 
   const equalityClashes: ReasoningEqualityClash[] = [];
   /** Pairs of different group roots, sorted by first then second. */
@@ -2083,6 +2283,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     equalityClashes: Object.freeze(equalityClashes),
     propertyClashes: Object.freeze(propertyClashes),
     propertyViolations: Object.freeze(propertyViolations),
+    cardinalityClashes: Object.freeze(cardinalityClashes),
     negativeAssertions: Object.freeze(negativeAssertions),
     inferredEqualities: Object.freeze(
       [...inferredEqualities].sort(

@@ -878,4 +878,44 @@ ex:carol a ex:Fixed .
     );
     expect(html).not.toContain('<script');
   });
+
+  it('imports cardinality restrictions and enumerations and prints their clashes', async () => {
+    const server = await serve();
+    const turtle = `@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:Person a owl:Class .
+ex:Color a owl:Class ; owl:oneOf ( ex:red ex:green ) .
+ex:hasFriend a owl:ObjectProperty ; rdfs:domain ex:Person ; rdfs:range ex:Person .
+ex:Only a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:hasFriend ; owl:maxCardinality 1 ] .
+ex:None a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:hasFriend ; owl:maxCardinality 0 ] .
+ex:ann a ex:Person, ex:Only ; ex:hasFriend ex:bob, ex:carol .
+ex:solo a ex:None ; ex:hasFriend ex:bob .
+ex:bob a ex:Person .
+ex:carol a ex:Person .
+`;
+    const response = await postRaw(
+      `${server.url}/reasoning`,
+      rawForm(rawPart('ontology', turtle, 'cardinality.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(
+      '<span class="pg-metric-label">restrictions</span><strong class="pg-metric-value">2</strong>',
+    );
+    expect(html).toContain(
+      '<span class="pg-metric-label">cardinality clashes</span><strong class="pg-metric-value">1</strong>',
+    );
+    expect(html).toContain('<span class="pg-definition">≤0 http://example.org/hasFriend</span>');
+    expect(html).toContain(
+      '<span class="pg-definition">{http://example.org/green, http://example.org/red}</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-cardinality-clash"><code>http://example.org/solo</code> belongs to <code>expr:maxCardinality(http://example.org/hasFriend, 0)</code>, which allows no <code>http://example.org/hasFriend</code> value, yet has <code>http://example.org/bob</code></li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-inferred-equality"><code>http://example.org/bob</code> and <code>http://example.org/carol</code> are the same by <code>cls-maxc2</code> on <code>expr:maxCardinality(http://example.org/hasFriend, 1)</code></li>',
+    );
+    expect(html).not.toContain('<script');
+  });
 });

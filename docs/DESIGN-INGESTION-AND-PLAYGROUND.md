@@ -4853,3 +4853,84 @@ orphan, and no paid run was dispatched; round cost ¥0.
   documents; `format` passes. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR`
   89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost
   ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 56. Status after round 251
+
+- **Document shape.** `restrictions[].kind` now reads all five property-restriction kinds:
+  `hasValue`, `someValuesFrom`, `allValuesFrom`, `maxCardinality` and
+  `maxQualifiedCardinality`. The two cardinality kinds carry `cardinality: 0 | 1`;
+  `maxCardinality` takes no `onClass` (it reads the top class internally, the same semantics as
+  the qualified form with `owl:Thing`), while `maxQualifiedCardinality` requires a non-blank
+  `onClass` (a named class, an expression id, another restriction id or `owl:Thing`). A
+  cardinality missing or outside `0`/`1` and a qualified restriction without `onClass` are named
+  refusals, and the kind refusal names all five kinds. A class entry may carry `oneOf`, a list of
+  declared individual ids deduplicated and sorted by code point; a member naming no declared
+  individual is a named refusal. `renderExpression` renders `owl:Thing`, `≤0 p`, `≤1 p` and
+  `≤1 p.C`, and each class's definition text appends `{a, b}` for its enumeration.
+- **Rules.** The remaining seven rules of W3C OWL 2 Profiles §4.3 Table 6. `cls-maxc1`
+  (unqualified), `cls-maxqc1` (qualified, the value belongs to the filler) and `cls-maxqc2`
+  (`owl:Thing`) report every refused value in `cardinalityClashes` as `{ restriction, rule,
+  property, individual, value }`, sorted by restriction, individual then value; the reading is
+  always present and marks the model `contradicted`. `cls-maxc2`, `cls-maxqc3` and `cls-maxqc4`
+  equate the values of a one-cardinality restriction inside the outer `rulesGrowth` loop after
+  `prp-key`, through the same `recordMerge` path as the property equality rules, so the derived
+  pair lands in `inferredEqualities` with `rule` extended to these three names and `via` set to
+  the restriction id, and the merged groups rebuild facts and types until no further equality
+  appears; a derived equality that contradicts a stated `differentFrom` reaches `equalityClashes`.
+  `cls-oo` types every member of a class's `oneOf` with that class inside `closeTypes`, so the
+  derived type feeds domain/range, disjointness, keys, cardinalities and negative assertions like
+  any other type. The restriction loop skips the two cardinality kinds, and `owl:Thing` is never
+  written into reported `types`.
+- **Import.** New constants `OWL_MAX_CARDINALITY`, `OWL_MAX_QUALIFIED_CARDINALITY`,
+  `OWL_ON_CLASS` and `OWL_ONE_OF`. A restriction node carrying `owl:onProperty` beside
+  `owl:maxCardinality` or `owl:maxQualifiedCardinality` reads the cardinality literal as `0` or
+  `1` (structured as `objectKind: 'literal'`, literal-integer datatype in this registry), becoming
+  the structural id `expr:maxCardinality(p, 0)` or `expr:maxQualifiedCardinality(p, C, 1)`; a
+  literal or non-`0`/`1` cardinality, an `owl:onClass` beside `maxCardinality`, missing or doubled
+  `owl:onClass` beside `maxQualifiedCardinality`, and a class that resolves to a literal stay in
+  `ignored`. `owl:onClass` and the cardinality predicate count as read. The class-operand helper
+  accepts a named class, a blank nested expression or restriction, and `owl:Thing`. An
+  `owl:oneOf` RDF list on a declared named class whose resolved, non-empty list holds only named
+  non-entity resources becomes that class's `oneOf` (single candidate per class), declares every
+  member as an individual and counts the list triples as read; an undeclared or blank subject, a
+  second candidate, an empty/dangling/looping list and an entity member stay in `ignored`. The
+  individual-declaration block now runs before the classes are built so enumerated members exist
+  when classes are assembled. File-header documentation gained the restriction-and-enumeration
+  section.
+- **View.** `reasoning-view.ts` inserts the `cardinality clashes` metric between `property
+  violations` and `negative assertions`, and `contradicted` now also fires on a non-empty
+  `cardinalityClashes`. `portal.ts` carries `pg-cardinality-clashes` / `pg-cardinality-clash`
+  rows sorted like the reading, with the two sentences (`cls-maxqc1` names the filler class, the
+  other two name the property), after property violations and before negative assertions, and
+  renders definitions `≤n p`, `≤n p.C` and `{a, b}` escaped through `pg-definition`. The public
+  barrel exports `ReasoningCardinalityClash`.
+- **Tests.** `reasoning.test.ts` 78→83 (one-cardinality equality for `cls-maxc2`, `cls-maxqc3` and
+  `cls-maxqc4` with a same-property second restriction, a single-value holder and a holder with no
+  facts; zero-cardinality clashes `cls-maxc1`, `cls-maxqc1` and `cls-maxqc2` sorted; `cls-oo`
+  typing, contradiction, enumeration render and an undirected class; nested cardinality operand;
+  four named refusals), `ontology-source.test.ts` 34→36 (Turtle with two restrictions and a
+  `Color` enumeration, and a malformed fixture with blank/mixed/doubled cardinality nodes,
+  qualified-without-class, nested qualified restriction, enumerated classes, an entity member, a
+  duplicate candidate and an empty list, `ignored` exact), `reasoning-view.test.ts` 21→22 (both
+  metric positions and an escaped clash/equality/enumeration page) and `qa-reasoning-routes.test.ts`
+  25→26 (uploaded Turtle with two restrictions and an enumeration, clash and equality lines, no
+  raw `<script`). The package is 1,102 tests in 86 files (+9); the whole tree is 13,205 tests in
+  720 files. `reasoning.ts`, `ontology-source.ts` and `reasoning-view.ts` are 100/100/100/100 on
+  the package run (`portal.ts` 99.03 / 98.63 / 98.44 / 99.05).
+- **Gates.** Export census: 3,926 exports / 2,356 with a caller / 1,570 orphans in 36 groups
+  (`playground-surface` stays at 215 declaration sites; the new `ReasoningCardinalityClash` is
+  consumed by `portal.ts`), baseline rationale gains the round-251 sentence. Release candidate
+  re-emitted after prettier and build and matching: 8 packages, 31 gates, publishable;
+  `cortex-playground` 240 files / 3,318,354 B / `231dd5f76fe87eaf…`; `cortex-io` and `cortex-core`
+  unchanged. The portable root entry is 933,480 B inside the 919 KiB budget (941,056 B), so no
+  budget change. Full `pnpm check` exit 0 in 13m11s on the first run. Readings: `coverage:gate`
+  536 files × 4 dimensions, 31 exempt, 0 ratcheted (playground 77 files stat 99.82 / branch 99.52 /
+  func 99.61 / line 99.87); tools pytest 4,948 passed / 54 skipped / 331 subtests in 497.27s;
+  `guard:entry` all entries hold; `guard:bundle` every package `+0`; `guard:install` 8 packages,
+  1,725 files, 6,962 KiB; `guard:assemble` 46 fields, 40 forwarded, 6 explained, 0 open;
+  `guard:browser` 24 checks identical; `manual:check` 12 pages / 114 examples / 97/97 contract
+  options / 24 specifiers; `corpus:census` read 343.97 / assemble 2003.57 / stored 2161.02 ms /
+  ratio 0.17x; `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes. SOTA
+  position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947
+  vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative confirmed spend
+  ¥1,100.323819.
