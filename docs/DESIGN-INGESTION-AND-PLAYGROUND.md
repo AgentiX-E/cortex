@@ -2529,6 +2529,23 @@ on 127, with the disagreements clustering on RDF 1.2 features (`sh:condition`, `
 recorded rather than acted on: `cortex-io` matches the suite where the suite speaks, and the
 remaining gap is one of *version* of the SHACL language, not of decoding behaviour.
 
+Round 268 adds the third corpus to the same tool: `tools/competitor-acceptance.py` now emits a
+`sparqlResults` section over the 527 result documents under `w3c/rdf-tests`' `sparql/` directory
+(465 srx, 55 srj, 4 csv, 3 tsv — every one a positive instance), judged by each oracle's own native
+result parser: Jena's `ResultSetMgr.read(InputStream, ResultSetLang)` (`RS_XML`, `RS_JSON`,
+`RS_CSV`, `RS_TSV`, with a `readBoolean` fallback), RDF4J's `QueryResultIO` tuple and boolean
+parsers through the new `tools/competitor-oracle/RioResultsOracle.java`, and rdflib's
+`query.Result.parse(handle, format=...)` (`srx->xml`, `srj->json`, SELECT rows consumed to the
+end). `cortex-io` accepts **527/527** documents through the built registry
+(`createBuiltinRegistry().resolve(formatId, '1').decoder.decode`); Jena 6.4.0 also accepts 527/527;
+RDF4J 5.3.3 accepts 523/527, refusing the four `sparql12` JSON results carrying `its:dir`
+(`triple-on-str-literals.srj`, `lang-basedir/concat.srj`, `lang-basedir/langdir-literal.srj`,
+`lang-basedir/strlangdir.srj`, reported as `Unexpected field name: its:dir`); rdflib 7.6.0 accepts
+507/527, refusing the 18 JSON and 2 XML documents with RDF 1.2 triple terms (`unknown binding type
+... triple`). The oracle's exception text is normalised before it enters the evidence
+(`describe_error` strips ` at 0x...` lxml element addresses and clips to 200 characters) so the
+committed reading is reproducible byte for byte under the live rerun.
+
 ### 7.39 Batch validation merged report, as wired in round 214
 
 A validated batch leaves as one SHACL report through `mergedValidationReportOf(reading, format)`
@@ -3736,11 +3753,13 @@ question is the portal's floor until the LLM proposer path is wired.
   any other value is 400 `archive must be "zip"`, an all-refused batch is 422; the studio form
   carries the checkbox.
 - Competitor acceptance: `tools/competitor-acceptance.py` with `tools/competitor-oracle/`
-  (`JenaOracle.java`, `RioOracle.java`) and `tools/__tests__/test_competitor_acceptance.py`
-  (6 cases, one live under `CORTEX_COMPETITOR_LIVE=1`); `cortex-io` agrees with the W3C RDF 1.1
-  suite on 993/993 cases; agreement against suite expectation — rdflib 887/993, Jena 960/993,
-  RDF4J 960/993; SHACL Core 1.0 98/98 for both pySHACL and Jena, 1.2 Jena 149/173 and pySHACL
-  127/157 (16 declined); evidence in `cortex-docs/evidence/competitor-acceptance.json`.
+  (`JenaOracle.java`, `RioOracle.java`, `RioResultsOracle.java`) and
+  `tools/__tests__/test_competitor_acceptance.py` (9 cases, one live under
+  `CORTEX_COMPETITOR_LIVE=1`); `cortex-io` agrees with the W3C RDF 1.1 suite on 993/993 cases;
+  agreement against suite expectation — rdflib 887/993, Jena 960/993, RDF4J 960/993; SPARQL query
+  results corpus — cortex-io 527/527, Jena 527/527, RDF4J 523/527, rdflib 507/527; SHACL Core 1.0
+  98/98 for both pySHACL and Jena, 1.2 Jena 149/173 and pySHACL 127/157 (16 declined); evidence in
+  `cortex-docs/evidence/competitor-acceptance.json`.
 - Acceptance matrix: `U1` stays 22 portal GET pages (22/22 answer 200); `F1` stays 42 built-in
   input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
 - Gates: export census 3,712 exports / 2,196 with a non-test caller / 1,516 orphans in 34 groups
@@ -5846,3 +5865,42 @@ lives, and the gate readings that moved.
 - **Boundaries.** No model was called, no dependency was added, no npm package was published and
   the round cost ¥0. The replay shows what the pure cascade decides for the thresholds it is
   given; it is not an evaluation arm and reports no accuracy figure.
+
+## 73. Status after round 268
+
+- **SPARQL query results corpus, four-oracle acceptance.** `tools/competitor-acceptance.py` grows a
+  `sparqlResults` section over the 527 result documents of `w3c/rdf-tests`' `sparql/` directory (465
+  srx, 55 srj, 4 csv, 3 tsv), judged by each oracle's own native result parser: Jena
+  `ResultSetMgr.read` (`ResultSetLang` `RS_XML`/`RS_JSON`/`RS_CSV`/`RS_TSV` with a `readBoolean`
+  fallback), RDF4J `QueryResultIO` tuple and boolean parsers through the new
+  `tools/competitor-oracle/RioResultsOracle.java`, and rdflib `query.Result.parse`. `cortex-io`
+  accepts **527/527** through the built registry; Jena 6.4.0 accepts 527/527; RDF4J 5.3.3 accepts
+  523/527 (four `sparql12` JSON results carrying `its:dir` refused with `Unexpected field name:
+  its:dir`); rdflib 7.6.0 accepts 507/527 (18 JSON and 2 XML documents with RDF 1.2 triple terms
+  refused). Oracle exception text is normalised (`describe_error` strips ` at 0x...` lxml element
+  addresses, clips to 200 characters), so the live rerun reproduces the committed evidence byte for
+  byte; `tools/__tests__/test_competitor_acceptance.py` now carries 9 cases and asserts the
+  committed samples carry no object addresses.
+- **Portal session panel.** `packages/cortex-playground/src/session-panel.ts` adds
+  `readSessionPanel` (line parsing for `role | text` turns, `status | text` loops and
+  `session id | ordinal | score` evidence; named 1-based refusals returned as values;
+  `summarizeSession` recomputes the extractive summary and digest). `portal.ts` adds
+  `renderSessionsFormPage` and `renderSessionsPage` (session list panel, combined continuity view,
+  recomputed summary text with full digest; both rendered through `renderComponent`), and the
+  playground server wires `GET/POST /sessions` with 400s for every malformed input; the studio
+  navigation links to it. The route is the first caller of `sessionListComponent` and
+  `sessionViewComponent`, so those two names plus `SessionEvidenceView` and `SummaryTurn` left the
+  export ledger.
+- **Tests and gates.** `cortex-playground` carries 93 files / 1,185 tests (two new files, 10 new
+  cases); `session-panel.ts` is at 100% on all four dimensions; the workspace stands at 13,644 tests
+  in 751 files. The export census baseline was rebuilt: 4,157 exports, 2,459 with a caller, 1,698
+  orphans (1,446 local + 252 unreferenced) across 37 groups, the two new `SessionPanelInput` and
+  `SessionPanelResult` types recorded in `proactive-continuity-api`. `install-smoke` packs 8 packages
+  / 1,842 files / 7,193 KiB; the release candidate was re-emitted with `cortex-playground` 252 files
+  / 3,561,902 B (`295c9a884768…`) and `cortex-io` 360 files / 4,079,519 B
+  (`8a72c601f48c…`), the other six packages byte-identical. `tools/portal-coverage.mjs` now probes
+  `/sparql`, `/proactive` and `/sessions` as well: 25/25 portal GET pages answer 200 (`U1` reading
+  22 -> 25 against a threshold of 22).
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0. The session panel renders a recomputed summary; it is not an evaluation arm
+  and reports no accuracy figure.

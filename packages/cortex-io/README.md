@@ -755,7 +755,12 @@ error code, 16 positive syntax tests — measured through the built dist entry.
 (`evidence/w3c-sparql-results-suite.json`): **527/527** through the four decoders (`srx` 465,
 `srj` 55, `sparql-csv` 4, `sparql-tsv` 3), and rdflib 7.6's own result parsers agree with a
 third-party table on 472/472 documents they can parse (51 skipped: RDF 1.2 triple terms rdflib
-refuses), 0 diverged. `tools/rdfa-suite.py` reads the W3C RDFa 1.1 suite
+refuses), 0 diverged. The same corpus is judged on acceptance by `tools/competitor-acceptance.py`
+(`sparqlResults` in `evidence/competitor-acceptance.json`): **527/527** accepted through
+`createBuiltinRegistry().resolve(formatId, '1').decoder.decode`, beside Jena 6.4.0 527/527
+(`ResultSetMgr.read` with `RS_XML`/`RS_JSON`/`RS_CSV`/`RS_TSV`), RDF4J 5.3.3 523/527 (refusing the
+four `sparql12` JSON results that carry `its:dir`) and rdflib 7.6.0 507/527 (refusing 18 JSON and
+2 XML documents with RDF 1.2 triple terms). `tools/rdfa-suite.py` reads the W3C RDFa 1.1 suite
 (`evidence/rdfa-suite.json` in `cortex-docs`): **1,117/1,119** — 1,111 direct graph isomorphisms
 plus 6 ASK fallbacks for six suite defects, 1,157 instances in scope (388 optional RDFa 1.0,
 processor-graph and vocabulary-expansion instances excluded by name), 38 query-param variants

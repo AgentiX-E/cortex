@@ -46,6 +46,9 @@ export const PORTAL_PAGES = Object.freeze([
   '/graph-edit',
   '/cards',
   '/proposals',
+  '/sparql',
+  '/proactive',
+  '/sessions',
 ]);
 
 const TILE = {

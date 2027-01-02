@@ -676,6 +676,12 @@ injected port the host supplies, not a runtime dependency added to this package 
   result decoders (srx 465, srj 55, sparql-csv 4, sparql-tsv 3), rdflib 7.6 agreeing on 472/472
   documents of the 523 it can parse (51 skipped: RDF 1.2 triple terms), 0 diverged; the committed
   reading is `cortex-docs/evidence/w3c-sparql-results-suite.json`.
+- W3C SPARQL results acceptance (`tools/competitor-acceptance.py`, `sparqlResults` section):
+  **527/527** through the built registry (`createBuiltinRegistry().resolve(formatId, '1')`), beside
+  Jena 6.4.0 **527/527**, RDF4J 5.3.3 **523/527** (four `sparql12` JSON results carrying `its:dir`
+  refused with `Unexpected field name: its:dir`) and rdflib 7.6.0 **507/527** (18 JSON and 2 XML
+  triple-term documents refused); the committed reading is
+  `cortex-docs/evidence/competitor-acceptance.json`.
 - W3C RDFa 1.1 suite (`tools/rdfa-suite.py`): **1,117/1,119** (rdfa1.1 903/905, rdfa1.1-lite
   187/187, rdfa1.1-role 27/27; 1,111 direct + 6 ASK fallbacks for suite defects; 2 html5lib-tree
   limitations recorded), 388 optional instances excluded by name, 38 query-param variants excluded

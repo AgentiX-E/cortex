@@ -134,6 +134,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/graph-edit">Graph editor</a> · <a href="/cards">Memory cards</a> · ' +
     '<a href="/consolidate">Memory consolidation</a> · ' +
     '<a href="/sparql">SPARQL workbench</a> · <a href="/proactive">Proactive replay</a> · ' +
+    '<a href="/sessions">Sessions</a> · ' +
     '<a href="/openui">OpenUI view</a> · ' +
     '<a href="/proposals">Proposals</a> · <a href="/observability">Observability</a></p></nav>' +
     '</main>';

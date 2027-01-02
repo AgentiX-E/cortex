@@ -95,6 +95,8 @@ export {
   renderXtmPage,
   renderProactiveReplayFormPage,
   renderProactiveReplayPage,
+  renderSessionsFormPage,
+  renderSessionsPage,
 } from './portal.js';
 export type { CardWorkspaceOutcome, PortalPage } from './portal.js';
 export {
@@ -611,6 +613,8 @@ export {
 } from './session-view.js';
 export type { SessionEvidenceView, SessionViewInput } from './session-view.js';
 export { replayProactive } from './proactive-replay.js';
+export { readSessionPanel } from './session-panel.js';
+export type { SessionPanel, SessionPanelInput, SessionPanelResult } from './session-panel.js';
 export type {
   ProactiveReplay,
   ProactiveReplayInput,

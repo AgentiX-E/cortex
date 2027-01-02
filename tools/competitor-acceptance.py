@@ -7,11 +7,18 @@ valid (or invalid), or a shape graph conforms (or not), do the reference impleme
 
 Four oracles, each the one named in the acceptance rules:
 
-- **Apache Jena** `RDFParser` (batch JVM) for the five RDF 1.1 syntax suites, and Jena
-  `ShaclValidator` for the SHACL Core 1.0 and 1.2 suites;
-- **Eclipse RDF4J** `Rio` parsers (batch JVM) for the same five syntax suites;
-- **rdflib** (Python) for the same five syntax suites;
+- **Apache Jena** `RDFParser` (batch JVM) for the five RDF 1.1 syntax suites, Jena
+  `ShaclValidator` for the SHACL Core 1.0 and 1.2 suites, and Jena `ResultSetMgr` for the SPARQL
+  query result documents (`.srx`, `.srj`, `.csv`, `.tsv`);
+- **Eclipse RDF4J** `Rio` parsers (batch JVM) for the same five syntax suites, and RDF4J
+  `QueryResultIO` for the same SPARQL query result documents;
+- **rdflib** (Python) for the same five syntax suites and the same query result documents;
 - **pySHACL** (Python) for the SHACL Core 1.0 and 1.2 suites.
+
+The SPARQL query results corpus under `sparql/` is the W3C suite's own expected-result documents:
+every file is a well-formed result document by construction, so a refusal is the oracle refusing
+valid input. RDF 1.2 additions (triple terms, directional language tags) are where the reference
+implementations still differ, and the reading names how many each refuses.
 
 The tool is a measurement, not a compliance claim. It prints, per suite and per oracle, how
 many cases the oracle could be compared on, how many verdicts agree with `cortex-io`, and a
@@ -68,6 +75,8 @@ RDFLIB_FORMATS = {
     'trig': 'trig',
     'rdfxml': 'xml',
 }
+SPARQL_RESULT_FORMATS = {'srx': 'srx', 'srj': 'srj', 'csv': 'sparql-csv', 'tsv': 'sparql-tsv'}
+RDFLIB_RESULT_FORMATS = {'srx': 'xml', 'srj': 'json', 'csv': 'csv', 'tsv': 'tsv'}
 SHACL_FIXTURES = {
     'core': REPO / 'tools' / 'fixtures' / 'shacl-core',
     'core12': REPO / 'tools' / 'fixtures' / 'shacl12-core',
@@ -76,7 +85,7 @@ SAMPLE_LIMIT = 12
 
 NODE_DRIVER = r"""
 import { readFileSync } from 'node:fs';
-import { nquadsAdapter, ntriplesAdapter, rdfxmlAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
+import { createBuiltinRegistry, nquadsAdapter, ntriplesAdapter, rdfxmlAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
 import { readConformanceSuite, readShapesGraph, validateShapes } from './packages/cortex-core/dist/ontology/index.js';
 
 const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter, rdfxml: rdfxmlAdapter };
@@ -110,7 +119,18 @@ const shacl = (jobs.shacl ?? []).map((job) => {
   }
   return { suite: job.suite, cases };
 });
-process.stdout.write(JSON.stringify({ decode, shacl }));
+const registry = createBuiltinRegistry();
+const results = (jobs.results ?? []).map((job) => {
+  const resolved = registry.resolve(job.formatId, '1');
+  if (!resolved.ok) return { id: job.id, resolveFailure: resolved.refusal };
+  const bytes = new Uint8Array(readFileSync(job.path));
+  const outcome = resolved.value.decoder.decode(
+    { ref: { uri: job.uri, tenant: 'T', workspace: 'W' }, bytes },
+    { sourceHash: 'h', graph: 'g' },
+  );
+  return { id: job.id, refusals: outcome.refusals.map((refusal) => refusal.reason) };
+});
+process.stdout.write(JSON.stringify({ decode, shacl, results }));
 """
 
 
@@ -307,6 +327,15 @@ def run_node(jobs: dict) -> dict:
     return json.loads(done.stdout)
 
 
+def describe_error(error: Exception) -> str:
+    """The error message with object addresses removed, so evidence is reproducible.
+
+    lxml embeds `at 0x...` in element reprs, which would change on every run and turn a
+    stable measurement into a diff.
+    """
+    return re.sub(r' at 0x[0-9a-fA-F]+', '', str(error))[:200]
+
+
 def rdflib_accepts(path: str, fmt: str, base: str) -> tuple[bool, str]:
     """Parse one file with rdflib; accepted when rdflib raises nothing.
 
@@ -321,7 +350,26 @@ def rdflib_accepts(path: str, fmt: str, base: str) -> tuple[bool, str]:
             Graph().parse(path, format=RDFLIB_FORMATS[fmt], publicID=base)
         return True, ''
     except Exception as error:  # the oracle's verdict is the exception
-        return False, str(error)[:200]
+        return False, describe_error(error)
+
+
+def rdflib_accepts_result(path: str, ext: str) -> tuple[bool, str]:
+    """Parse one SPARQL query result document with rdflib; accepted when nothing raises.
+
+    A SELECT result is consumed to the end so a parser lazily rejecting a term is judged on the
+    whole document; an ASK result has no rows to walk. rdflib 7.6 does not read RDF 1.2 triple
+    terms or directional language tags, so those documents are refusals by the oracle, not by the
+    corpus.
+    """
+    try:
+        with open(path, 'rb') as handle:
+            result = rdflib.query.Result.parse(handle, format=RDFLIB_RESULT_FORMATS[ext])
+        if result.type == 'SELECT':
+            for _ in result:
+                pass
+        return True, ''
+    except Exception as error:  # the oracle's verdict is the exception
+        return False, describe_error(error)
 
 
 def oracle_versions(java: str | None) -> dict:
@@ -435,6 +483,119 @@ def run_rdf(root: Path, oracle_state: dict) -> dict:
             'oracles': {oracle: agreement(rows) for oracle, rows in suite_rows.items()},
         }
     return {'suites': suites}
+
+
+def collect_result_files(root: Path) -> list[Path]:
+    """Every SPARQL query result document under `sparql/`, in path order."""
+    sparql = root / 'sparql'
+    if not sparql.is_dir():
+        return []
+    return [
+        path for path in sorted(sparql.rglob('*'))
+        if path.is_file() and path.suffix.lstrip('.').lower() in SPARQL_RESULT_FORMATS
+    ]
+
+
+def run_sparql_results(root: Path, oracle_state: dict) -> dict:
+    """The W3C SPARQL query result corpus through cortex-io and every available result parser.
+
+    Every file is a positive case: the suite ships the result documents themselves, so the
+    expected verdict is `accepted` and a refusal is that implementation refusing valid input.
+    """
+    files = collect_result_files(root)
+    jobs = []
+    keys: dict[str, Path] = {}
+    for path in files:
+        ext = path.suffix.lstrip('.').lower()
+        key = str(path.relative_to(root))
+        keys[key] = path
+        jobs.append({
+            'id': key, 'path': str(path), 'formatId': SPARQL_RESULT_FORMATS[ext], 'uri': path.as_uri(),
+        })
+    answers = {row['id']: row for row in run_node({'results': jobs})['results']} if jobs else {}
+
+    accepted: dict[str, dict[str, dict]] = {'rdflib': {}, 'jena': {}, 'rdf4j': {}}
+    for key, path in keys.items():
+        ext = path.suffix.lstrip('.').lower()
+        verdict, detail = rdflib_accepts_result(str(path), ext)
+        accepted['rdflib'][key] = {'accepted': verdict, 'detail': detail}
+
+    java = oracle_state.get('java')
+    states = oracle_state['versions']
+    jena_ok = bool(states.get('jena', {}).get('available'))
+    rdf4j_ok = bool(oracle_state.get('rdf4j_results')) and bool(states.get('rdf4j', {}).get('available'))
+    batch = [
+        (key, f'results-{path.suffix.lstrip(".").lower()}', str(path), '-')
+        for key, path in keys.items()
+    ]
+    if jena_ok and java and batch:
+        jena_answers = run_java_oracle(java, oracle_state['jena_classpath'], 'JenaOracle', batch)
+        for key in keys:
+            answer = jena_answers.get(key)
+            accepted['jena'][key] = (
+                {'accepted': answer['ok'], 'detail': answer['detail']} if answer is not None
+                else {'accepted': None, 'detail': 'no answer'}
+            )
+    if rdf4j_ok and java and batch:
+        rdf4j_answers = run_java_oracle(
+            java, oracle_state['rdf4j_results_classpath'], 'RioResultsOracle', batch)
+        for key in keys:
+            answer = rdf4j_answers.get(key)
+            accepted['rdf4j'][key] = (
+                {'accepted': answer['ok'], 'detail': answer['detail']} if answer is not None
+                else {'accepted': None, 'detail': 'no answer'}
+            )
+
+    available = {
+        'rdflib': {'available': True, 'version': rdflib.__version__},
+        'jena': {'available': jena_ok},
+        'rdf4j': {'available': rdf4j_ok},
+    }
+    if not rdf4j_ok:
+        available['rdf4j']['reason'] = (
+            'rdf4j-queryresultio jars are not in the RDF4J classpath'
+            if states.get('rdf4j', {}).get('available') else 'RDF4J or a JDK is missing'
+        )
+    if not jena_ok:
+        available['jena']['reason'] = 'JENA_HOME or a JDK is missing'
+
+    suites: dict[str, dict] = {}
+    for ext in ('srx', 'srj', 'csv', 'tsv'):
+        members = [key for key, path in keys.items() if path.suffix.lstrip('.').lower() == ext]
+        if not members:
+            continue
+        cortex: dict[str, bool] = {}
+        for key in members:
+            entry = answers.get(key)
+            cortex[key] = (
+                entry is not None and 'resolveFailure' not in entry
+                and verdict_from_refusals(entry['refusals'])
+            )
+        oracle_names = [name for name in ('rdflib', 'jena', 'rdf4j') if available[name]['available']]
+        suite_oracles: dict[str, dict] = {}
+        for name in oracle_names:
+            rows = []
+            for key in members:
+                answer = accepted[name].get(key, {'accepted': None, 'detail': 'no answer'})
+                rows.append({
+                    'id': key, 'kind': 'positive', 'expected': True,
+                    'cortex': cortex[key], 'oracle': answer['accepted'],
+                    'detail': answer['detail'],
+                })
+            suite_oracles[name] = agreement(rows)
+        suites[ext] = {
+            'format': SPARQL_RESULT_FORMATS[ext],
+            'cases': len(members),
+            'cortexAccepted': sum(1 for key in members if cortex[key]),
+            'cortexSuiteAgree': sum(1 for key in members if cortex[key]),
+            'oracles': suite_oracles,
+        }
+    return {
+        'source': str(root / 'sparql'),
+        'reference': 'https://github.com/w3c/rdf-tests/tree/main/sparql',
+        'oracles': available,
+        'suites': suites,
+    }
 
 
 def shacl_case_graphs(fixture: Path, base: str, case_id: str) -> tuple[Path, Path]:
@@ -555,6 +716,12 @@ def oracle_state() -> dict:
             compiled = compile_oracle('RioOracle', java, javac, f'{rdf4j}/*', classes)
             if compiled:
                 state['java_oracles'].append(('rdf4j', True, java, classpath, 'RioOracle'))
+            results_classpath = f'{classes / "RioResultsOracle"}:{rdf4j}/*'
+            results_compiled = compile_oracle(
+                'RioResultsOracle', java, javac, f'{rdf4j}/*', classes)
+            if results_compiled:
+                state['rdf4j_results'] = True
+                state['rdf4j_results_classpath'] = results_classpath
     return state
 
 
@@ -567,6 +734,7 @@ def build(root: Path | None) -> dict:
     }
     if root is not None:
         document['rdf'] = {'source': str(root), **run_rdf(root, state)}
+        document['sparqlResults'] = run_sparql_results(root, state)
     document['shacl'] = run_shacl(state)
     return document
 
@@ -583,6 +751,11 @@ def summarise(document: dict) -> str:
         for oracle, counts in suite['oracles'].items():
             parts.append(f'{oracle} {counts["agree"]}/{counts["compared"]}')
         lines.append(f'  {name:<14} cases {suite["cases"]:>3}  ' + '  '.join(parts))
+    for name, suite in document.get('sparqlResults', {}).get('suites', {}).items():
+        parts = []
+        for oracle, counts in suite['oracles'].items():
+            parts.append(f'{oracle} {counts["agree"]}/{counts["compared"]}')
+        lines.append(f'  results-{name:<6} cases {suite["cases"]:>3}  ' + '  '.join(parts))
     for name, suite in document.get('shacl', {}).items():
         parts = []
         for oracle, counts in suite['oracles'].items():

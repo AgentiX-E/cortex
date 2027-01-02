@@ -13,6 +13,8 @@ import type { QueryOutcome, Term } from '@agentix-e/cortex-core/ontology';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
 import type { ProactiveReplay, ProactiveReplayStep } from './proactive-replay.js';
+import type { SessionPanel } from './session-panel.js';
+import { sessionListComponent, sessionViewComponent } from './session-view.js';
 import type { CardConflict, CardProblem, CardReplica, MergeOutcome, MemoryCard } from './cards.js';
 import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
@@ -3343,4 +3345,88 @@ export function renderProactiveReplayPage(replay: ProactiveReplay): string {
     '<nav class="pg-export"><p><a href="/proactive">Replay another script</a> · ' +
     '<a href="/studio">Back to the studio</a></p></nav></main>';
   return documentOf('Cortex playground — proactive replay result', body);
+}
+
+const SESSION_PANEL_TURNS =
+  'user | Please send the quarterly report by Friday.\n' +
+  'assistant | I will send the quarterly report.\n' +
+  'user | Remember to book the flight, not yet done.';
+const SESSION_PANEL_LOOPS = 'open | send the quarterly report\narmed | book the flight';
+const SESSION_PANEL_EVIDENCE = 'session-1 | 2 | 0.82\nsession-0 | 1 | 0.64';
+
+/**
+ * Render the session panel form: one multipart post to `/sessions` carrying a transcript, optional
+ * open loops and recalled evidence, and the degraded badge toggle.
+ */
+export function renderSessionsFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Sessions and proactive memory</h1>' +
+    '<p class="pg-notes">Recompute a session summary from a transcript and read the read-only ' +
+    'continuity view: the summary panel, the open-loop status counts and the recalled evidence ' +
+    'totals. The summary is extracted and hashed deterministically; no store is read, no model ' +
+    'is called and nothing leaves this request.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/sessions" enctype="multipart/form-data">' +
+    '<p><label>Session id <input name="session" type="text" value="session-1" size="24"></label></p>' +
+    '<p><label>Turns (one per line, <code>role | text</code>) ' +
+    '<textarea name="turns" rows="5" cols="80" required>' +
+    escapeHtml(SESSION_PANEL_TURNS) +
+    '</textarea></label></p>' +
+    '<p><label>Open loops (optional, one per line, <code>status | text</code>) ' +
+    '<textarea name="loops" rows="3" cols="80">' +
+    escapeHtml(SESSION_PANEL_LOOPS) +
+    '</textarea></label></p>' +
+    '<p><label>Recalled evidence (optional, one per line, ' +
+    '<code>session id | ordinal | score</code>) ' +
+    '<textarea name="evidence" rows="3" cols="80">' +
+    escapeHtml(SESSION_PANEL_EVIDENCE) +
+    '</textarea></label></p>' +
+    '<p><label><input name="degraded" type="checkbox" value="1"> Show the degraded badge</label></p>' +
+    '<p><button type="submit">Read the session panel</button></p>' +
+    '</form></section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — sessions', body);
+}
+
+/**
+ * Render one session panel: the session list, the combined read-only continuity view and the
+ * recomputed summary with its full hex digest. The summary text is escaped because it is posted
+ * content; the component tree itself carries counts and bounded identifiers only.
+ */
+export function renderSessionsPage(panel: SessionPanel): string {
+  const listView = renderComponent(sessionListComponent([panel.summary]));
+  if (!listView.ok) {
+    throw new Error(
+      `portal refused the session list: ${listView.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const view = renderComponent(
+    sessionViewComponent({
+      summary: panel.summary,
+      openLoops: panel.loops,
+      evidence: panel.evidence,
+      degraded: panel.degraded,
+    }),
+  );
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the session view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const body =
+    '<main class="pg-portal"><h1>Session panel</h1>' +
+    `<p class="pg-notes">Session <code>${escapeHtml(panel.sessionId)}</code> recomputed from ` +
+    `${String(panel.summary.turns)} turn(s); the digest covers the turns and the 1,200-character ` +
+    'budget, so the same transcript always yields the same digest.</p>' +
+    `<section class="pg-panel">${listView.html}</section>` +
+    `<section class="pg-panel">${view.html}</section>` +
+    '<h2>Recomputed summary</h2>' +
+    `<section class="pg-panel"><p class="pg-summary">${escapeHtml(panel.summary.text)}</p>` +
+    `<p class="pg-notes">digest <code>${escapeHtml(panel.summary.digest)}</code> · ` +
+    `${String(panel.summary.text.length)} character(s)</p></section>` +
+    '<nav class="pg-export"><p><a href="/sessions">Read another transcript</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf('Cortex playground — session panel', body);
 }

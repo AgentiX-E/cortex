@@ -1759,6 +1759,17 @@ consume stored summaries, recalled evidence and open loops and carry counts, clo
 and bounded identifiers only; a missing dataset becomes a gap badge, and no decision logic or store
 access lives in the portal. Every tree produced from any input passes `validateComponent`.
 
+`readSessionPanel` and the `/sessions` route put that view in the browser over a posted transcript.
+`GET /sessions` renders a no-script multipart form: session id, turns as `role | text`, optional
+open loops as `status | text` and recalled evidence as `session id | ordinal | score`, plus a
+checkbox for the degraded badge. `POST /sessions` parses each line (1-based line numbers in every
+refusal), recomputes the summary with `summarizeSession` — extractive text under the 1,200-character
+budget and a deterministic SHA-256 digest over the turns — and renders the session list panel, the
+combined continuity view and the recomputed summary text with its full digest. Malformed turn, loop
+or evidence lines and a refused session id (blank, email-shaped or credential-shaped) are 400 with
+the reason named; the reader returns `{ ok, panel | reason }` rather than throwing. The studio
+navigation links to the page. Nothing is stored and no model is called.
+
 ## Proactive replay
 
 `replayProactive` runs the pure proactive decision cascade over a script of open loops and

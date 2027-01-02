@@ -114,9 +114,13 @@ import {
   renderSparqlPage,
   renderProactiveReplayFormPage,
   renderProactiveReplayPage,
+  renderSessionsFormPage,
+  renderSessionsPage,
 } from '../portal.js';
 import { replayProactive } from '../proactive-replay.js';
 import type { ProactiveReplay } from '../proactive-replay.js';
+import { readSessionPanel } from '../session-panel.js';
+import type { SessionPanel } from '../session-panel.js';
 import type { CardWorkspaceOutcome } from '../portal.js';
 import { renderOpenUi } from '../openui.js';
 import {
@@ -926,6 +930,18 @@ function proactiveReplayOf(fields: Readonly<Record<string, string>>): ProactiveR
     threshold: replayThreshold(fields['threshold'], 0.5, 'threshold'),
     overlapThreshold: replayThreshold(fields['overlap'], 0.4, 'overlap'),
   });
+}
+
+function sessionPanelOf(fields: Readonly<Record<string, string>>): SessionPanel {
+  const result = readSessionPanel({
+    sessionId: fields['session'] ?? '',
+    turnsText: fields['turns'] ?? '',
+    loopsText: fields['loops'] ?? '',
+    evidenceText: fields['evidence'] ?? '',
+    degraded: fields['degraded'] === '1',
+  });
+  if (!result.ok) throw new HttpProblem(400, result.reason);
+  return result.panel;
 }
 
 function sparqlFormOf(fields: Readonly<Record<string, string>>): {
@@ -1817,6 +1833,15 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/proactive') {
       const form = await readStudioForm(req);
       sendHtml(res, renderProactiveReplayPage(proactiveReplayOf(form.fields)));
+      return;
+    }
+    if (method === 'GET' && path === '/sessions') {
+      sendHtml(res, renderSessionsFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/sessions') {
+      const form = await readStudioForm(req);
+      sendHtml(res, renderSessionsPage(sessionPanelOf(form.fields)));
       return;
     }
     if (method === 'GET' && path === '/openui') {

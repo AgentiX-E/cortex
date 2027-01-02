@@ -525,6 +525,7 @@ def category(orphan: str) -> str:
         or "cortex-eval/src/adapters/" in path
         or path.endswith("cortex-playground/src/session-view.ts")
         or path.endswith("cortex-playground/src/proactive-replay.ts")
+        or path.endswith("cortex-playground/src/session-panel.ts")
     ):
         return "proactive-continuity-api"
     if "cortex-io/src/export/" in path:
