@@ -1,0 +1,152 @@
+{
+  "schema": "cortex.e2e.registry/1",
+  "entries": [
+    {
+      "id": "L0-proactive-types",
+      "feature": "proactive type contract",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/proactive-types.test.ts",
+      "asserts": ["closed status and reason sets", "decision and loop schema strings", "table constants"]
+    },
+    {
+      "id": "L0-session-types",
+      "feature": "session continuity type contract",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/session-types.test.ts",
+      "asserts": ["scope set", "skill provenance kinds", "environment key shape"]
+    },
+    {
+      "id": "L0-proactive-lifecycle",
+      "feature": "open loop lifecycle",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/proactive-lifecycle.test.ts",
+      "asserts": ["legal transition table", "terminal refusals", "observe always accepted"]
+    },
+    {
+      "id": "L0-proactive-gate",
+      "feature": "switch resolution and overlap gate",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/proactive-gate.test.ts",
+      "asserts": ["four layer switch precedence", "ten env spellings", "overlap scoring boundaries"]
+    },
+    {
+      "id": "L0-proactive-decision",
+      "feature": "proactive decision cascade",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/proactive-decision.test.ts",
+      "asserts": ["seven silence reasons in order", "spoken ledger matching", "tie break by loop id"]
+    },
+    {
+      "id": "L0-session-summary",
+      "feature": "extractive session summary",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/session-summary.test.ts",
+      "asserts": ["deterministic digest recomputation", "first and last sentence retention", "budget clipping"]
+    },
+    {
+      "id": "L0-session-scope",
+      "feature": "session scope degradation",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/session-scope.test.ts",
+      "asserts": ["three scopes", "owner and device degradation", "unknown scope error"]
+    },
+    {
+      "id": "L0-proactive-boundary",
+      "feature": "zero IO boundary of core modules",
+      "layer": "L0",
+      "command": "pnpm --filter @agentix-e/cortex-core exec vitest run src/__tests__/proactive-boundary.test.ts",
+      "asserts": ["no node imports", "no process env or clock reads", "no storage reference"]
+    },
+    {
+      "id": "L1-proactive-store",
+      "feature": "proactive tables over injected storage",
+      "layer": "L1",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-store.test.ts",
+      "asserts": ["schema markers and missing table refusal", "open loop merge and ordering", "observation dedup and spoken ledger idempotence"]
+    },
+    {
+      "id": "L1-session-registry",
+      "feature": "session registry and turn rows",
+      "layer": "L1",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/session-registry.test.ts",
+      "asserts": ["session touch idempotence and owner filter", "ordinal conflict refusal", "summary round trip"]
+    },
+    {
+      "id": "L2-proactive-memory",
+      "feature": "proactive memory view",
+      "layer": "L2",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-memory.test.ts",
+      "asserts": ["switch off touches no storage", "echo suppression and write behind order", "ledger retention and census"]
+    },
+    {
+      "id": "L2-proactive-session-provider",
+      "feature": "proactive session provider",
+      "layer": "L2",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-session-provider.test.ts",
+      "asserts": ["same shape as existing provider", "identical search results", "ingest report parity"]
+    },
+    {
+      "id": "L2-session-window",
+      "feature": "same session multi turn window",
+      "layer": "L2",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/session-window.test.ts",
+      "asserts": ["monotonic ordinal and conflict refusal", "window compression writes summary", "budgeted context uses existing selector"]
+    },
+    {
+      "id": "L2-cross-session",
+      "feature": "cross session recall and carry over",
+      "layer": "L2",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/cross-session.test.ts",
+      "asserts": ["three scopes", "owner and device constraint with degradation", "summary screening and carry over"]
+    },
+    {
+      "id": "L2-skill-provenance",
+      "feature": "skill provenance and outcomes",
+      "layer": "L2",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/skill-provenance.test.ts",
+      "asserts": ["environment key both states", "skill traces per session", "no lockfile or package manager reference"]
+    },
+    {
+      "id": "L3-session-view",
+      "feature": "playground read only session view",
+      "layer": "L3",
+      "command": "pnpm --filter @agentix-e/cortex-playground exec vitest run src/__tests__/session-view.test.ts",
+      "asserts": ["read only panels validate against the catalogue", "missing data degrades to gap badges", "no decision logic"]
+    },
+    {
+      "id": "L4-proactive-arms",
+      "feature": "proactive evaluation arms",
+      "layer": "L4",
+      "command": "pnpm --filter @agentix-e/cortex-eval exec vitest run src/__tests__/proactive-arms.test.ts",
+      "asserts": ["six verdict classes exhaustive", "hand computed statistics", "deterministic report bytes"]
+    },
+    {
+      "id": "L4-session-arms",
+      "feature": "session evaluation arms and adapters",
+      "layer": "L4",
+      "command": "pnpm --filter @agentix-e/cortex-eval exec vitest run src/__tests__/session-arms.test.ts",
+      "asserts": ["three session arms", "adapter fixtures for six benchmarks", "paired report determinism"]
+    },
+    {
+      "id": "L5-host-two-turn",
+      "feature": "two rounds in one session",
+      "layer": "L5",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-host-scenario.test.ts",
+      "asserts": ["second round sees first round turns", "current round never enters the context", "window compression keeps ends"]
+    },
+    {
+      "id": "L5-host-cross-session",
+      "feature": "cross session carry over",
+      "layer": "L5",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-host-scenario.test.ts",
+      "asserts": ["unresolved open loop survives into the next session", "missing device degrades to session scope"]
+    },
+    {
+      "id": "L5-host-provenance",
+      "feature": "skill provenance retrieval and environment key round trip",
+      "layer": "L5",
+      "command": "pnpm --filter @agentix-e/cortex-memory exec vitest run src/__tests__/proactive-host-scenario.test.ts",
+      "asserts": ["environment key round trips unchanged", "absent key keeps baseline shape", "outcome traces aggregate per session"]
+    }
+  ]
+}

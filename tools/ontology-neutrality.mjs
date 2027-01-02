@@ -54,6 +54,18 @@ export const LEXICON = Object.freeze([
   },
 ]);
 
+/**
+ * Contract tokens that carry the consumer prefix by contract (issue #9 fixes the three
+ * cross-provider schema identifiers verbatim). The scan treats these exact tokens as allowed while
+ * the same word anywhere else still fires; the tokens are assembled from fragments for the same
+ * reason the lexicon is.
+ */
+export const CONTRACT_TOKENS = Object.freeze([
+  `${['o', 'per', 'on'].join('')}.proactive.decision/1`,
+  `${['o', 'per', 'on'].join('')}.proactive.open-loop/1`,
+  `${['o', 'per', 'on'].join('')}.proactive.observation/1`,
+]);
+
 function isSkippedDir(name) {
   return SKIP_DIRS.has(name);
 }
@@ -92,8 +104,12 @@ function walkScan(root, base, files, out) {
   const lines = text.split('\n');
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
+    let masked = line;
+    for (const token of CONTRACT_TOKENS) {
+      if (masked.includes(token)) masked = masked.split(token).join(' '.repeat(token.length));
+    }
     for (const term of LEXICON) {
-      const match = term.regex.exec(line);
+      const match = term.regex.exec(masked);
       if (match === null) continue;
       out.push({
         path: relative(base, root),
@@ -153,8 +169,17 @@ function selfTest() {
     for (const [label, sample] of samples) {
       writeFileSync(join(root, 'docs', `${label}.md`), `line one\nuses ${sample} here\n`);
     }
+    const contract = ['o', 'per', 'on'].join('');
+    writeFileSync(
+      join(root, 'docs', 'contract.md'),
+      `schemas ${contract}.proactive.decision/1 and ${contract}.proactive.open-loop/1 and ${contract}.proactive.observation/1\n`,
+    );
     const dirty = scanOntologyNeutrality(root, ['docs', 'tools']);
     check('each lexicon entry fires', dirty.hits.length === samples.length, `${dirty.hits.length} hit(s)`);
+    check(
+      'the three contract schemas stay allowed while the bare word still fires',
+      dirty.hits.every((hit) => hit.path !== 'docs/contract.md'),
+    );
     for (const [label] of samples) {
       check(`hit for ${label} is reported`, dirty.hits.some((hit) => hit.term === label));
     }

@@ -1750,3 +1750,11 @@ prints the summary, the figure, one block per step (the counts line, the memory 
 rows) and the survivor list, or the refusal list. `POST /consolidate` sends an upload with `steps`
 to the schedule reading (HTML page, or a `consolidate-schedule.json` attachment with `format=json`)
 and `POST /api/consolidate?name=` answers `{ schedule }`.
+
+## Session and proactive view
+
+`sessionListComponent`, `sessionSummaryComponent`, `proactiveStateComponent` and
+`sessionViewComponent` render the read-only session continuity view as closed component trees. They
+consume stored summaries, recalled evidence and open loops and carry counts, closed status names
+and bounded identifiers only; a missing dataset becomes a gap badge, and no decision logic or store
+access lives in the portal. Every tree produced from any input passes `validateComponent`.

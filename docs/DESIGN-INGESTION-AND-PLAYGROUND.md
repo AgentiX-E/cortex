@@ -5718,3 +5718,90 @@ from 146,407 to 432,398 bytes because `readChunks` pulls in the built-in decoder
   dependencies, zero spend. The release candidate was re-emitted: `cortex-playground` 243 files /
   3,388,810 → 3,472,234 B (`54e3556369bb…` → `d15754a7c1b2…`), the other seven packages
   byte-identical.
+
+## 71. Status after round 266
+
+Issue #9 (`Proactive memory profile and session continuity`) landed as C1–C9. The contract design
+lives in `docs/DESIGN-PROACTIVE-MEMORY.md`; this section records the delivered surface, where it
+lives, and the gate readings that moved.
+
+- **Pure half (`cortex-core`, zero I/O).** `src/proactive/types.ts` closes the intention statuses
+  (`open/armed/spoken/dismissed/resolved/expired/superseded`), the silence reasons
+  (`switch-off/no-open-loop/expired/not-due/already-spoken/low-overlap/low-confidence`), the three
+  schema strings (`operon.proactive.decision/1`, `operon.proactive.open-loop/1`,
+  `operon.proactive.observation/1`), the six table-name constants and the value types.
+  `src/proactive/digest.ts` gives `normalizeProactiveText`/`textDigest`/`proactiveDigest`;
+  `src/proactive/lifecycle.ts` gives `initialState`/`transition`/`transitionOutcome`/`isTerminal`
+  (an illegal transition keeps the state and reports why); `src/proactive/gate.ts` gives the
+  four-level switch (`resolveProactiveSwitch`, `CORTEX_PROACTIVE`/`CORTEX_SESSION`, ten spellings,
+  `ProactiveConfigError` on anything else) and `scoreOverlap`/`proactiveOverlap` (stopword filtering,
+  whole-word Latin matches, substring matches for CJK, default threshold 0.4);
+  `src/proactive/decision.ts` gives `decideProactive` in the fixed cascade
+  `switch-off → no-open-loop → expired → not-due → already-spoken → low-overlap → low-confidence →
+  speak`, sorting by id so ties and replays are byte-identical. `src/session/types.ts` adds
+  `SessionScope`, the `cortex.session.summary/1` and `cortex.skill.provenance/1` schemas,
+  `ENVIRONMENT_KEY_PATTERN` (`/^[0-9a-f]{64}$/`), `SessionScopeError`;
+  `src/session/session-summary.ts` adds the recomputable extractive `summarizeSession` (digest over
+  the turns, opening/latest-closing/promise-cue sentences, bounded by `summaryChars` with the two
+  ends kept on overflow); `src/session/session-scope.ts` adds `scopeFilter`/`scopeDegrade`; `src/session/types.ts` also adds
+  `normalizeSessionId` (trim, then refuse a blank, email-shaped or credential-shaped id so a session
+  key never carries an address or a token), applied at the session and proactive store boundaries. Every
+  new module is scanned by a source test that refuses `node:*`, `process.env`, `Date.now` and
+  `Math.random`.
+- **Stores (`cortex-memory`).** `src/proactive/` adds `open-loop-store` (dedupe by session and
+  digest, order-preserving target union, earlier `dueAt`, lifecycle-checked `resolve`/`supersede`),
+  `observation-log` (digest dedupe, window pruning), `spoken-ledger` (echo suppression keys),
+  `proactive-store`/`proactive-memory` (write-behind view: `consult`/`speak`/`resolve`/`addOpenLoop`/
+  `census`, zero reads when the switch is off, `speak` promotes through `admitTurns`),
+  `session-provider`; `src/session/` adds `session-registry` (`session.registry`, `session.turn`
+  keyed by `turnId`, `session.summary`), `turns` (`admittedTurnsOf`), `session-window`
+  (`ingest` strictly increasing ordinals with named conflict errors, compression past `recentTurns`,
+  budgeted `context` over `selectTurnsWithinBudget`, `beforeTurn`), `cross-session`
+  (`recall` over the three scopes with named degradation, `carryOver`), and `skill-provenance`
+  (`rememberArtifact` validating `environmentKey`, `recordSkillOutcome`, `skillTraces`, `artifacts`
+  filtered by skill and environment). `ProactiveStoreError`/`SessionStoreError` are closed error
+  types; missing tables raise before any read or write; `ensureTables` writes the schema marker.
+- **Playground view.** `src/session-view.ts` adds the read-only session and proactive panel
+  (`sessionListComponent`, `sessionSummaryComponent`, `proactiveStateComponent`,
+  `sessionViewComponent`) built from the existing `metric`/`badge` catalogue, with safe ids and
+  digests, closed status counts, a degraded badge and evidence metrics; it holds no decision logic.
+- **Evaluation (`cortex-eval`).** `src/proactive/` adds `verdict.ts` (the closed six verdicts:
+  `perfect/hit/early/late/missed/over-trigger`), `stats.ts` (`mcnemarExact`, `wilsonInterval`,
+  `cohenKappa` over the existing exact statistics), `arms.ts` (the `off`/`on` arms and
+  `cortex.proactive.dataset/1`), `run.ts` (`parseProactiveDataset` with named errors,
+  `runProactiveEvaluation` producing `cortex.proactive.report/1` with per-arm Wilson intervals,
+  per-case records and the paired comparison, plus deterministic read/serialise/write helpers).
+  `src/session/arms.ts` adds `session-off`/`session-on`/`cross-session-on` and their report;
+  `src/adapters/` adds six format converters (`locomo`, `longmemeval`, `membench`, `memorybench`,
+  `memoryagentbench`, `beam`) that only translate a dataset and delegate answering to the injected
+  port. `src/e2e-registry.json` records 22 entries across L0–L5 and
+  `tools/audit-e2e-registry.mjs` audits schema, uniqueness, layer coverage, the command shape and
+  on-disk package/test paths.
+- **Tests and gates.** 20 new test files bring the four touched packages to `cortex-core` 137 files
+  / 3,164 tests, `cortex-memory` 197 / 2,724, `cortex-eval` 201 / 4,711, `cortex-playground` 89 /
+  1,166; every new source file clears 95% on statements, branches, functions and lines, and
+  `coverage:gate` reports 572 files gated on four dimensions, 32 exempt, 0 ratcheted (the four
+  nested barrel files were folded into their package roots rather than exempted). The export census
+  baseline was rebuilt with a new `proactive-continuity-api` group and a rationale paragraph:
+  4,145 exports, 2,446 with a caller, 1,699 orphans (1,445 local + 254 unreferenced) across 37
+  groups. `bundle-guard` re-baselined the `cortex-core` root barrel 62,943 → 66,245 B gzip
+  (+3,302, +5.25%) and `./ontology` 107,837 → 108,081 (+244), with the reason recorded in the tool;
+  `entry-guard` raised the `cortex-memory` entry budget 1,643 → 1,786 KiB for 83 files /
+  1,695,520 B and measured `cortex-playground` at 68 files / 971,300 B inside its 1,016 KiB budget;
+  `install-smoke` packs 8 packages, 1,836 files, 7,176 KiB; `manual:check` stays at 12 pages / 115
+  examples / 97 of 97 / 24; `docs:crosscheck` 84 of 85 markers over 417 documents. The release
+  candidate was re-emitted: `cortex-core` 423 files / 5,600,399 B (`363a448a4c57…`),
+  `cortex-eval` 390 / 8,007,100 (`f01115a15fe9…`), `cortex-memory` 258 / 4,390,454
+  (`1987af2497de…`), `cortex-playground` 246 / 3,495,149 (`0217979a839e…`); `otel`, `storage`,
+  `ai` and `io` are byte-identical.
+- **Neutrality gate.** The contributor lexicon forbids a consumer product name in this repository,
+  while issue #9 fixes the three provider-boundary schema strings with that prefix. The gate
+  therefore masks exactly those three contract tokens before scanning (built from fragments like
+  the lexicon itself) and still fires on the bare word anywhere else; its self-test asserts both
+  directions.
+- **Boundaries.** No public memory benchmark was run in this round; the adapters translate
+  datasets and the report is only exercised on fixtures, so no accuracy claim is made here. The
+  `dueAt` reading (a loop is `expired` once `now >= dueAt`, `not-due` only for a future `dueAt`)
+  follows the issue text and is recorded in `docs/DESIGN-PROACTIVE-MEMORY.md` as an open contract
+  question rather than silently reinterpreted. No model was called, no dependency was added, no
+  npm package was published, and the round cost ¥0.

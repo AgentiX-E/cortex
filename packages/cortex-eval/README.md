@@ -35,6 +35,19 @@ path.
 - [User manual](https://github.com/AgentiX-E/cortex/blob/master/docs/USER-MANUAL.md)
 - [Source and issues](https://github.com/AgentiX-E/cortex)
 
+
+## Proactive and session evaluation
+
+The evaluation harness exposes the proactive and session continuity arms: `runProactiveArm` (off
+and on, injectable thresholds), `verdictOf` (six verdict classes), `mcnemarExact`,
+`wilsonInterval` and `cohenKappa`, and `runProactiveEvaluation`, which writes a deterministic
+report whose timestamp is an input. Session arms (`session-off`, `session-on`,
+`cross-session-on`) run through `runSessionEvaluation`. Six benchmark adapters (`locomo`,
+`longmemeval`, `membench`, `memorybench`, `memoryagentbench`, `beam`) convert fixed JSON
+projections and compute metrics through injected answerer and judge ports without calling a model.
+`src/e2e-registry.json` registers every layer L0-L5 and is audited by
+`tools/audit-e2e-registry.mjs`.
+
 ## License
 
 MIT

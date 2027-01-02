@@ -66,6 +66,21 @@ and `idb` subpaths. A deployment that needs a fourth profile composes `CortexMem
 - [Architecture](https://github.com/AgentiX-E/cortex/blob/master/ARCHITECTURE.md)
 - [Source and issues](https://github.com/AgentiX-E/cortex)
 
+
+## Proactive profile and session continuity
+
+Two opt-in profiles sit beside `CortexMemory` without changing its default path. The proactive
+profile (`createProactiveMemory`, `createProactiveStore`) stores open loops, an observation log and
+a spoken ledger, decides through `cortex-core`, suppresses echoes by digest and promotes a spoken
+observation through `admitTurns`; with the switch off it reads and writes nothing.
+`SessionWindow` (`createSessionWindow`, `createSessionRegistry`) keeps monotonic turn ordinals,
+compresses earlier turns into `session.summary` and budgets context through
+`selectTurnsWithinBudget`; `createCrossSessionView` recalls across an owner's sessions within the
+`owner` + `deviceId` boundary and carries unresolved loops over; `createSkillProvenanceStore`
+records artifacts, opaque `environmentKey` strings and outcomes. Tables are created only by an
+explicit `ensureTables()` call and a missing table raises `ProactiveStoreError` or
+`SessionStoreError`.
+
 ## License
 
 MIT

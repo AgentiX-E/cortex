@@ -600,3 +600,11 @@ export {
   consolidationScheduleDiagramOf,
 } from './consolidation-schedule-svg.js';
 export type { ConsolidationScheduleDiagramView } from './consolidation-schedule-svg.js';
+
+export {
+  proactiveStateComponent,
+  sessionListComponent,
+  sessionSummaryComponent,
+  sessionViewComponent,
+} from './session-view.js';
+export type { SessionEvidenceView, SessionViewInput } from './session-view.js';

@@ -518,3 +518,74 @@ export {
   type StreamConsistencyOptions,
   type StreamConsistencyReading,
 } from './archive/index.js';
+
+// The proactive memory profile: open loops, observations, the spoken ledger and the decision
+// cascade. Opt-in; nothing on the default path constructs any of it.
+export {
+  PROACTIVE_DECISION_SCHEMA,
+  PROACTIVE_INTENTION_STATUSES,
+  PROACTIVE_OBSERVATION_SCHEMA,
+  PROACTIVE_OPEN_LOOP_SCHEMA,
+  PROACTIVE_SILENCE_REASONS,
+  PROACTIVE_TABLES,
+} from './proactive/types.js';
+export type {
+  OpenLoop,
+  ProactiveDecision,
+  ProactiveIntentionStatus,
+  ProactiveObservation,
+  ProactiveSilenceReason,
+  ProactiveSwitch,
+  ProactiveSwitchInput,
+  ProactiveTableName,
+  SpokenEntry,
+} from './proactive/types.js';
+export { normalizeProactiveText, proactiveDigest, textDigest } from './proactive/digest.js';
+export {
+  LIFECYCLE_EVENTS,
+  initialState,
+  isTerminal,
+  transition,
+  transitionOutcome,
+} from './proactive/lifecycle.js';
+export type {
+  LifecycleEvent,
+  LifecycleRefusal,
+  OpenLoopSeed,
+  TransitionOutcome,
+} from './proactive/lifecycle.js';
+export {
+  DEFAULT_OVERLAP_THRESHOLD,
+  PROACTIVE_ENV,
+  ProactiveConfigError,
+  SESSION_ENV,
+  proactiveOverlap,
+  resolveProactiveSwitch,
+  scoreOverlap,
+} from './proactive/gate.js';
+export { decideProactive } from './proactive/decision.js';
+export type { ProactiveDecisionInput } from './proactive/decision.js';
+
+// The session continuity profile: recomputable summaries, scope degradation and skill provenance.
+export {
+  ENVIRONMENT_KEY_PATTERN,
+  SESSION_SCOPES,
+  SESSION_SUMMARY_SCHEMA,
+  SKILL_PROVENANCE_KINDS,
+  SKILL_PROVENANCE_SCHEMA,
+  SessionScopeError,
+  isEnvironmentKey,
+  isSessionScope,
+  normalizeSessionId,
+} from './session/types.js';
+export type {
+  SessionScope,
+  SessionSummary,
+  SessionWindow,
+  SkillProvenance,
+  SkillProvenanceKind,
+} from './session/types.js';
+export { DEFAULT_SUMMARY_CHARS, summarizeSession } from './session/session-summary.js';
+export type { SummarizeOptions, SummaryTurn } from './session/session-summary.js';
+export { scopeDegrade, scopeFilter } from './session/session-scope.js';
+export type { ScopeResolution } from './session/session-scope.js';

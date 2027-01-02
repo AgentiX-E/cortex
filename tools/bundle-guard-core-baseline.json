@@ -3,8 +3,8 @@
   "esbuild": "0.28.2",
   "entries": {
     ".": {
-      "gzip": 62943,
-      "bytes": 199229
+      "gzip": 66245,
+      "bytes": 207991
     },
     "./isolation": {
       "gzip": 694,
@@ -15,8 +15,8 @@
       "bytes": 9166
     },
     "./ontology": {
-      "gzip": 107837,
-      "bytes": 368418
+      "gzip": 108081,
+      "bytes": 369322
     }
   }
 }

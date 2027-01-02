@@ -829,3 +829,75 @@ export {
   type AugmentRequest,
   type ContextAugmenter,
 } from './augment.js';
+
+// The proactive memory profile: open-loop, observation and spoken-ledger stores, the consult entry
+// and the session-shaped provider. Opt-in; a profile that is not constructed creates no table.
+export { ProactiveStoreError } from './proactive/errors.js';
+export {
+  PROACTIVE_STORE_SCHEMA,
+  SCHEMA_MARKER_KEY,
+  SCHEMA_MARKER_KIND,
+  SESSION_STORE_SCHEMA,
+  compareText,
+  ensureTable,
+  isSchemaMarker,
+  readRows,
+  requireTable,
+} from './proactive/table.js';
+export type { SchemaMarker } from './proactive/table.js';
+export { createOpenLoopStore } from './proactive/open-loop-store.js';
+export type { OpenLoopListInput, OpenLoopStore } from './proactive/open-loop-store.js';
+export { createObservationLog } from './proactive/observation-log.js';
+export type { ObservationLog } from './proactive/observation-log.js';
+export { spokenKey, createSpokenLedger } from './proactive/spoken-ledger.js';
+export type { SpokenLedger } from './proactive/spoken-ledger.js';
+export { createProactiveStore } from './proactive/proactive-store.js';
+export type { ProactiveStore } from './proactive/proactive-store.js';
+export {
+  PROACTIVE_DEFAULT_OVERLAP_THRESHOLD,
+  PROACTIVE_DEFAULT_THRESHOLD,
+  PROACTIVE_PROMOTION_THRESHOLD,
+  createProactiveMemory,
+} from './proactive/proactive-memory.js';
+export type {
+  ProactiveMemory,
+  ProactiveMemoryCensus,
+  ProactiveObservationInput,
+} from './proactive/proactive-memory.js';
+export { createProactiveSessionProvider } from './proactive/session-provider.js';
+export type { ProactiveSessionProvider } from './proactive/session-provider.js';
+
+// The session continuity profile: registry, window, cross-session view, skill provenance.
+export { SessionStoreError } from './session/errors.js';
+export { createSessionRegistry } from './session/session-registry.js';
+export type {
+  SessionRegistry,
+  SessionRow,
+  SessionStore,
+  SessionTurnRow,
+} from './session/session-registry.js';
+export { admittedTurnsOf } from './session/turns.js';
+export { createSessionWindow } from './session/session-window.js';
+export type {
+  SessionSearchPort,
+  SessionWindow,
+  SessionWindowMemory,
+  SessionWindowRole,
+} from './session/session-window.js';
+export { createCrossSessionView } from './session/cross-session.js';
+export type {
+  CrossSessionMemory,
+  CrossSessionView,
+  RecallInput,
+  RecallResult,
+  SessionEvidence,
+} from './session/cross-session.js';
+export { SKILL_OUTCOMES, createSkillProvenanceStore } from './session/skill-provenance.js';
+export type {
+  SkillArtifactInput,
+  SkillArtifactRecord,
+  SkillOutcome,
+  SkillOutcomeRecord,
+  SkillProvenanceStore,
+  SkillTrace,
+} from './session/skill-provenance.js';

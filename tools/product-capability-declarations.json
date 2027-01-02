@@ -492,9 +492,8 @@
     },
     {
       "category": "competitor-bridge",
-      "rationale": "The adapter that presents the product as a `MemorySystem` for a competitor's harness, and the distillation hook the review page reads. Instrument by design; recorded so that 'instrument-only' is a decision on the record rather than an accident of where the file was created.",
+      "rationale": "The distillation hook the review page reads: instrument by design, recorded so that 'instrument-only' stays a decision on the record. `CortexSessionProvider` left this group when the proactive session provider began constructing it from the product path, so the record shrinks rather than the code.",
       "symbols": [
-        "CortexSessionProvider",
         "distillationOf"
       ]
     },
@@ -549,6 +548,14 @@
         "applyCertification",
         "attestCertification",
         "startCertification"
+      ]
+    },
+    {
+      "category": "proactive-continuity-contract-exports",
+      "rationale": "Two contract exports of the issue #9 proactive profile are reached by the suites and documented for hosts rather than by `memory.ts`: `transition` is the single-event lifecycle step whose product path runs through `transitionOutcome`, and `DEFAULT_OVERLAP_THRESHOLD` is the documented default callers may pass explicitly to the gate. The profile is opt-in and deliberately not wired into the default path, so these two stay boundary exports until a host calls them; recording them names the capability they serve instead of deleting an export a host is meant to read.",
+      "symbols": [
+        "DEFAULT_OVERLAP_THRESHOLD",
+        "transition"
       ]
     }
   ]

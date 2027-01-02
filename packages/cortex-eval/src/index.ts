@@ -897,3 +897,80 @@ export {
   type JudgeAuditBar,
   type JudgeAudit,
 } from './citation-quality.js';
+
+export { PROACTIVE_VERDICTS, verdictOf } from './proactive/verdict.js';
+export type { ProactiveVerdict, VerdictCase, VerdictOutcome } from './proactive/verdict.js';
+export { cohenKappa, mcnemarExact, wilsonInterval } from './proactive/stats.js';
+export type { Interval } from './proactive/stats.js';
+export {
+  PROACTIVE_ARM_NAMES,
+  PROACTIVE_DATASET_SCHEMA,
+  runProactiveArm,
+  runProactiveArms,
+} from './proactive/arms.js';
+export type {
+  ProactiveArmName,
+  ProactiveArmOptions,
+  ProactiveArmOutcome,
+  ProactiveDataset,
+  ProactiveDatasetCase,
+  ProactiveDatasetLoop,
+} from './proactive/arms.js';
+export {
+  PROACTIVE_REPORT_SCHEMA,
+  parseProactiveDataset,
+  readProactiveDataset,
+  runProactiveEvaluation,
+  serialiseProactiveReport,
+  writeProactiveReport,
+} from './proactive/run.js';
+export type {
+  ProactiveArmSummary,
+  ProactiveCaseRecord,
+  ProactivePairing,
+  ProactiveReport,
+} from './proactive/run.js';
+export {
+  SESSION_ARM_NAMES,
+  SESSION_DATASET_SCHEMA,
+  SESSION_REPORT_SCHEMA,
+  exactSessionJudge,
+  runSessionArm,
+  runSessionEvaluation,
+} from './session/arms.js';
+export type {
+  SessionArmAnswerer,
+  SessionArmCase,
+  SessionArmContext,
+  SessionArmDataset,
+  SessionArmJudge,
+  SessionArmName,
+  SessionArmOutcome,
+  SessionArmSummary,
+  SessionArmSummaryInput,
+  SessionArmTurn,
+  SessionCaseRecord,
+  SessionPairing,
+  SessionReport,
+} from './session/arms.js';
+export {
+  AdapterError,
+  evaluateAdapter,
+  exactJudge,
+  normalizeAdapterAnswer,
+} from './adapters/common.js';
+export type {
+  AdapterAnswerer,
+  AdapterDataset,
+  AdapterGroupSummary,
+  AdapterJudge,
+  AdapterQuestion,
+  AdapterQuestionResult,
+  AdapterReport,
+} from './adapters/common.js';
+export { parseLocomo, runLocomo } from './adapters/locomo.js';
+export { parseLongMemEval, runLongMemEval } from './adapters/longmemeval.js';
+export { parseMemBench, runMemBench } from './adapters/membench.js';
+export { parseMemoryBench, runMemoryBench } from './adapters/memorybench.js';
+export { parseMemoryAgentBench, runMemoryAgentBench } from './adapters/memoryagentbench.js';
+export { parseBeam, runBeam } from './adapters/beam.js';

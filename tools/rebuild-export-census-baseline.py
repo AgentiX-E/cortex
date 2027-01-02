@@ -365,6 +365,23 @@ RATIONALE = {
 
 }
 
+
+RATIONALE["proactive-continuity-api"] = (
+    "The proactive memory and session continuity surface of issue #9: proactive types, lifecycle, "
+    "gate, decision, session summary and scope in `cortex-core`; observation log, open loop store, "
+    "spoken ledger, proactive memory, session provider, session registry, session window, "
+    "cross-session view and skill provenance in `cortex-memory`; the two evaluation arms, their "
+    "verdict and statistics and the six benchmark adapters in `cortex-eval`; and the read-only "
+    "session view in `cortex-playground`. These are host-facing contracts: the consumer is a host "
+    "application (and the provider integration outside this repository), while in-tree readers are "
+    "the unit suites, the e2e registry audit and the package barrels. The census counts lexical "
+    "references from non-test, non-barrel source files, so a type or factory that is named by a "
+    "host and exercised by the suites has no counted caller -- the same position the layering and "
+    "host integration groups occupy. Recorded as debt rather than deleted because the issue #9 "
+    "deliverable is the public contract itself; the day a host wires the proactive profile or the "
+    "session window into the product, this group shrinks."
+)
+
 GROUP_ORDER = [
     "census-tool-public-api",
     "observability-and-hooks-api",
@@ -400,6 +417,7 @@ GROUP_ORDER = [
     "multi-step-citation-quality-api",
     "optin-research-components-api",
     "layered-memory-api",
+    "proactive-continuity-api",
     "host-integration-api",
     "ingestion-spi-surface",
     "ingestion-assembly-surface",
@@ -497,6 +515,17 @@ def category(orphan: str) -> str:
         or "cortex-playground/src/observability" in path
     ):
         return "observability-and-hooks-api"
+    if (
+        "cortex-core/src/proactive/" in path
+        or "cortex-core/src/session/" in path
+        or "cortex-memory/src/proactive/" in path
+        or "cortex-memory/src/session/" in path
+        or "cortex-eval/src/proactive/" in path
+        or "cortex-eval/src/session/" in path
+        or "cortex-eval/src/adapters/" in path
+        or path.endswith("cortex-playground/src/session-view.ts")
+    ):
+        return "proactive-continuity-api"
     if "cortex-io/src/export/" in path:
         return "export-surface"
     if "cortex-io/src/ingestion/assembly/" in path:

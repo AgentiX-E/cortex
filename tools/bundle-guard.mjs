@@ -182,6 +182,18 @@ const REPO = resolve(HERE, '..');
  * `ReadContext.visiting` guard that turns a self-nesting blank node into the problem
  * `the node expression <termKey> is recursive` instead of a stack overflow. No new AST kind and
  * no new dependency; a graph that writes neither spelling pays 288 B and no behaviour change.
+ *
+ * ## The twelfth move: proactive memory and session continuity, round 266
+ *
+ * The `cortex-core` root barrel 62,943 -> 66,245 B gzip (+3,302, +5.25%). The root re-exports the
+ * pure half of issue #9: the proactive intention types, lifecycle transitions, the switch and
+ * overlap gate, the ordered decision cascade, and the session summary, scope and provenance
+ * contracts. Those modules are pure (no `node:*`, no clock, no `process.env`) and are the contract
+ * the storage adapters in `cortex-memory` compile against, so they belong to the root entry rather
+ * than a new subpath; a browser consumer that imports the root pays the bytes, and one that never
+ * calls `decideProactive` or `summarizeSession` pays no behaviour change. The `./ontology` subpath
+ * moved +244 B gzip (107,837 -> 108,081, +0.23%), the shared digest helper it now shares with the
+ * session summary. No new dependency and no JavaScript runtime enter either bundle.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

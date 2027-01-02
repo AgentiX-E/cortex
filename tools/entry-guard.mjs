@@ -128,7 +128,14 @@ const PLAN = {
       // as 1,643 so the number stays under its own arithmetic. The tripwire remains two orders of
       // magnitude above an ONNX runtime or native driver, and the portable walk still refuses a
       // `node:` builtin before size is consulted.
-      budget: 1643 * 1024,
+      // Round 266 added the proactive profile and session continuity stores (`src/proactive/`
+      // open-loop, observation, spoken-ledger, memory view and provider; `src/session/` registry,
+      // turns, window, cross-session recall and skill provenance): 83 files, **1,694,311 B
+      // (1,654.6 KiB)**, 134,671 B over the prior reading. The rule is the same one used four times
+      // above: 1,654.6 x 1.08 = 1,787.0 KiB, recorded as 1,786 so the budget stays under its own
+      // arithmetic. The tripwire remains two orders of magnitude above an ONNX runtime or native
+      // driver, and the portable walk still refuses a `node:` builtin before size is consulted.
+      budget: 1786 * 1024,
     },
   ],
   // The ontology subpath is the third projection of a downstream consumer (NovaDB), which loads it

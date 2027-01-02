@@ -51,6 +51,18 @@ declared in `package.json`, and every published file is inside `dist`.
 - [Architecture](https://github.com/AgentiX-E/cortex/blob/master/ARCHITECTURE.md)
 - [Source and issues](https://github.com/AgentiX-E/cortex)
 
+
+## Proactive and session contracts
+
+The proactive profile and session continuity share one contract layer in this package, with no
+I/O, no clock reads and no model calls. `resolveProactiveSwitch` resolves the opt-in switch across
+four layers and raises `ProactiveConfigError` for an unknown spelling; `transition` and
+`decideProactive` implement the loop lifecycle and the ordered decision cascade;
+`summarizeSession` produces the deterministic extractive session summary; `scopeFilter` narrows a
+cross-session read when `owner` or `deviceId` is missing; and `textDigest`, `scoreOverlap` and the
+schema and table constants name the shared vocabulary. All of these are re-exported from the
+package root.
+
 ## License
 
 MIT
