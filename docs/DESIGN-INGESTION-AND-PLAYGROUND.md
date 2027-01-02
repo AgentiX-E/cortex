@@ -2546,6 +2546,21 @@ RDF4J 5.3.3 accepts 523/527, refusing the four `sparql12` JSON results carrying 
 (`describe_error` strips ` at 0x...` lxml element addresses and clips to 200 characters) so the
 committed reading is reproducible byte for byte under the live rerun.
 
+Round 269 adds the RDF 1.2 syntax suites to the same tool. `tools/competitor-acceptance.py` now
+emits an `rdf12` section over the positive and negative syntax cases of `rdf-turtle` (77),
+`rdf-trig` (38), `rdf-n-triples` (34) and `rdf-n-quads` (31) under `w3c/rdf-tests`' `rdf/rdf12`
+directory — 180 cases whose top manifest hangs off `mf:include` and carries `mf:Manifest` on a
+named node rather than `<>`. `cortex-io` reads 180/180 as the suite expects (accept every
+positive, refuse every negative). The reference parsers are behind: Jena 6.4.0 agrees on 166/180
+(it accepts five malformed `@lang--dir` tags and two malformed IRIs), RDF4J 5.3.3 on 102/180 (it
+does not read triple terms) and rdflib 7.6.0 on 80/180 (neither triple terms nor directions).
+`tools/w3c-rdf12-suite.py` reads the full 238 cases of the same four suites (adding the eval
+cases): 238/238, with triple terms, reified triples, annotations and directional tags decoded
+into chunks (`objectKind: "triple"`, `objectTriple`, `objectDirection`) and the expected `.nt`/`.nq`
+results compared through a small N-Triples/N-Quads 1.2 reader and a blank-node isomorphism that
+sees triple terms and blank graph names. The `c14n` manifests and the `rdf-xml` suite are recorded
+as skipped, not scored.
+
 ### 7.39 Batch validation merged report, as wired in round 214
 
 A validated batch leaves as one SHACL report through `mergedValidationReportOf(reading, format)`
@@ -5904,3 +5919,60 @@ lives, and the gate readings that moved.
 - **Boundaries.** No model was called, no dependency was added, no npm package was published and
   the round cost ¥0. The session panel renders a recomputed summary; it is not an evaluation arm
   and reports no accuracy figure.
+
+## 74. Status after round 269
+
+- **RDF 1.2 surface syntax.** The shared Turtle/TriG reader (`src/ingestion/rdf/turtle.ts`) and the
+  N-Triples/N-Quads reader (`src/ingestion/adapters/structured/rdf.ts`) accept triple terms
+  `<<( s p o )>>` (object position only in N-Triples/N-Quads, nested terms allowed),
+  reified triples `<< s p o ~ r >>` and annotation blocks `{| po |}` (Turtle/TriG only; rejected
+  with named messages elsewhere), directional language tags `@en--ltr` / `@en--rtl`, and the
+  `VERSION "1.2"` / `@version "1.2" .` declarations (case-sensitive `@version`, single-line
+  double-quoted specifier; a malformed VERSION line is refused on its own line).
+  `src/ingestion/rdf/term-label.ts` is the one spelling module: `formatTermText` (canonical
+  `<<( s p o )>>`, literal with tag/direction/datatype), `readLanguageTag` (subtag length <= 8,
+  first subtag alphabetic, `--` only `ltr`/`rtl`) and `tripleLabelJson`. A chunk whose object is a
+  triple term carries `objectKind: "triple"`, `object` as the canonical spelling and `objectTriple`
+  as the JSON label `{subject, predicate, object}` (each term `{kind, text, datatype?, language?,
+  direction?, triple?}`); a directional literal carries `objectDirection` with datatype
+  `rdf:dirLangString`. `rdf:langString` and `rdf:dirLangString` are refused after `^^`; unpaired
+  surrogates are refused in the tokenizer.
+- **Suites.** New `tools/w3c-rdf12-suite.py` reads the four `rdf/rdf12` syntax suites the readers
+  cover: **238/238** — rdf-turtle 109/109 (positive 41, negative 36, eval 32), rdf-trig 64/64
+  (24, 14, 26), rdf-n-triples 34/34 (8, 26), rdf-n-quads 31/31 (7, 24). Expected `.nt`/`.nq`
+  results use RDF 1.2 syntax, which rdflib 7.6 cannot parse, so the tool carries a small
+  N-Triples/N-Quads 1.2 result reader and a blank-node isomorphism search (monotone colour
+  refinement, interchangeable-first ordering, mapped-quad consistency pruning) that sees blank
+  nodes inside triple terms and blank graph names; graphs are compared as sets. `c14n` and
+  `rdf-xml` are recorded as skipped, not scored. Evidence `cortex-docs/evidence/w3c-rdf12-suite.json`;
+  `tools/__tests__/test_w3c_rdf12.py` carries 9 cases.
+- **Competitor acceptance.** `tools/competitor-acceptance.py` gains an `rdf12` section over the 180
+  positive and negative syntax cases of the same four suites (77 + 38 + 34 + 31):
+  `cortex-io` **180/180**, Jena 6.4.0 **166/180** (all 14 disagreements are negative cases it
+  accepts: malformed `@lang--dir` tags and malformed IRIs), RDF4J 5.3.3 **102/180** (no triple
+  term/direction reading before 6.0.0) and rdflib 7.6.0 **80/180**. `test_competitor_acceptance.py`
+  adds the committed-reading and manifest helper cases.
+- **Playground.** `src/transfer.ts` rebuilds RDF 1.2 labels into core `Term`s: nested triple terms
+  via `termFromLabelRecord`/`tripleTermFrom`, directional literals with the `rdf:dirLangString`
+  datatype, explicit datatypes kept even beside a tag; malformed JSON, a non-IRI predicate, an
+  invalid direction or a direction without a language is `not-representable`. `transfer.test.ts`
+  adds three cases including an end-to-end Turtle 1.2 upload.
+- **Side effect.** The ten SHACL 1.2 fixture files that use RDF 1.2 triple terms now parse:
+  `skos-shacl-suite.py` reads 197/197 parsed, 174 with shapes, 552 chunks, 174 detected, 0
+  violations; rdflib 7.6 skips those 10 files and still compares 301 shapes / 553 values with 0
+  mismatches. Evidence and tests updated.
+- **Gates.** `cortex-io` 79 files / 1,155 tests (+32); `cortex-playground` 93 / 1,188 (+3); the
+  workspace stands at 13,679 tests in 753 files; `tools` pytest 4,965 passed / 54 skipped / 331
+  subtests; `coverage:gate` 575 files over four dimensions (32 exempt, 0 ratcheted; io
+  99.84/99.55/100.00/99.90, playground 99.70/99.17/99.43/99.83); export census 4,162 exports /
+  2,462 with a caller / 1,700 orphans (1,448 local + 252 unreferenced) across 37 groups, the two
+  new type names `RdfTermLabel` and `RdfTripleLabel` recorded in `ingestion-spi-surface`;
+  `entry-guard` io ingestion closure 1,208,624 B (1,180.3 KiB), budget re-derived 1,176 -> 1,274
+  KiB by the 1.08 rule; `install-smoke` 8 packages / 1,845 files / 7,209 KiB; release candidate
+  re-emitted and matching (`cortex-io` 363 files / 4,149,616 B / `1dc48d4c6483…`,
+  `cortex-playground` 252 / 3,571,129 / `bac82678e024…`, six packages byte-identical);
+  `manual:check` 12 pages / 115 examples; `docs:crosscheck` 84 of 85 (1 skipped, 417 documents).
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0. RDF 1.2 export is deliberately out of scope: the RDF 1.1 writers still
+  refuse triple terms and directional literals rather than dropping them.
+

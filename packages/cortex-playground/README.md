@@ -269,9 +269,11 @@ console.log(graph.quads.length);
 `convertUpload(fileName, bytes)` runs an uploaded file through the same `ingest` the upload reading
 uses, then `toExportInput(chunks)` maps the decoded chunks onto the `cortex-io` export input: row
 chunks with cells become a `TableInput` (columns in first-seen order); symbol chunks carrying
-`subject`, `predicate` and `object` labels become a `GraphInput`, rebuilding blank nodes and
-typed/tagged literals as core `Term`s and keeping a `graph` label as a named graph; any other mix
-is refused with `not-representable`. `POST /api/convert?name=` applies that conversion and
+`subject`, `predicate` and `object` labels become a `GraphInput`, rebuilding blank nodes,
+typed/tagged literals, RDF 1.2 directional language tags (`objectDirection` with the
+`rdf:dirLangString` datatype) and triple terms (`objectKind: "triple"` with the `objectTriple` JSON
+label, nested triple terms included) as core `Term`s and keeping a `graph` label as a named graph;
+any other mix is refused with `not-representable`. `POST /api/convert?name=` applies that conversion and
 negotiates the output from `?format=` or the `Accept` header, answering the exported artifact with
 `content-type`, `content-disposition: inline; filename="converted.<ext>"`,
 `x-cortex-export-format`, `x-cortex-export-variant` and `x-cortex-export-source`. A bad name,

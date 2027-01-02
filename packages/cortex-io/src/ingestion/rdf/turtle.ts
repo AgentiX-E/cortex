@@ -24,23 +24,38 @@
  * no later offset can be trusted; a statement failure is reported by message and the reader
  * resumes after its terminating `.`.
  *
+ * ## RDF 1.2 surface syntax
+ *
+ * The same reader accepts the RDF 1.2 additions the W3C suite exercises: triple terms
+ * `<<( s p o )>>` (nested, object position only), reified triples `<< s p o >>` with an optional
+ * `~ iri` or `~ _:label` reifier (object or statement-subject position), annotation blocks
+ * `{| predicateObjectList |}` and reifiers `~` after an object, directional language tags
+ * `"text"@lang--ltr` / `@lang--rtl`, and `VERSION`/`@version` directives. Each reified triple and
+ * annotation expands into the `rdf:reifies` triple the abstract syntax defines: a fresh blank node
+ * (or the named reifier) with the triple term as object. The `rdf:langString` and
+ * `rdf:dirLangString` datatypes are refused with `^^` because the language tag and direction must
+ * be written. Unpaired surrogates, an invalid direction, a language subtag longer than eight
+ * characters and an empty annotation block are refusals by name.
+ *
  * ## What the reader does not do
  *
  * It does not assign meaning to triples, resolve blank node identity across documents, normalise
  * language tags, or validate datatypes — those belong to `cortex-core` and to each adapter's
- * projection. RDF 1.2 surface syntax (direction markers, reifiers, triple terms) is outside the
- * tokenizer and is refused as a stray character.
+ * projection.
  */
 
+import { formatTermText, readLanguageTag } from './term-label.js';
 import { isAbsoluteIri, resolveIriReference } from '../text/iri.js';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const RDF_FIRST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#first';
 const RDF_REST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest';
 const RDF_NIL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#nil';
+const RDF_REIFIES = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies';
+const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const RDF_DIR_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const HEX_ESCAPE = /^[0-9A-Fa-f]+$/;
-const LANGUAGE_TAG = /^[A-Za-z]+(?:-[A-Za-z0-9]+)*$/;
 const SHORT_ESCAPES: Readonly<Record<string, string>> = {
   t: '\t',
   b: '\b',
@@ -129,7 +144,7 @@ function isNameTail(ch: string): boolean {
 /** Raised by the tokenizer or parser; caught and turned into a named `decode-failed` refusal. */
 export class TurtleFailure extends Error {}
 
-type Keyword = '@prefix' | '@base' | 'PREFIX' | 'BASE' | 'a' | 'GRAPH';
+type Keyword = '@prefix' | '@base' | '@version' | 'PREFIX' | 'BASE' | 'VERSION' | 'a' | 'GRAPH';
 
 export type Token =
   | { readonly kind: 'iri'; readonly value: string; readonly start: number; readonly end: number }
@@ -144,6 +159,7 @@ export type Token =
   | {
       readonly kind: 'string';
       readonly value: string;
+      readonly long: boolean;
       readonly start: number;
       readonly end: number;
     }
@@ -160,7 +176,13 @@ export type Token =
       readonly start: number;
       readonly end: number;
     }
-  | { readonly kind: 'lang'; readonly value: string; readonly start: number; readonly end: number }
+  | {
+      readonly kind: 'lang';
+      readonly value: string;
+      readonly direction?: 'ltr' | 'rtl';
+      readonly start: number;
+      readonly end: number;
+    }
   | {
       readonly kind: 'keyword';
       readonly value: Keyword;
@@ -341,7 +363,7 @@ function prefixedOrWord(chars: readonly string[], at: number, tokens: Token[]): 
   }
   const word = chars.slice(at, prefixEnd).join('');
   const upper = word.toUpperCase();
-  if (upper === 'PREFIX' || upper === 'BASE') {
+  if (upper === 'PREFIX' || upper === 'BASE' || upper === 'VERSION') {
     tokens.push({ kind: 'keyword', value: upper, start: at, end: prefixEnd });
   } else if (upper === 'GRAPH') {
     tokens.push({ kind: 'keyword', value: 'GRAPH', start: at, end: prefixEnd });
@@ -361,6 +383,10 @@ export function tokenize(chars: readonly string[]): Token[] {
   let at = 0;
   while (at < chars.length) {
     const ch = chars[at] as string;
+    const chCode = ch.codePointAt(0) as number;
+    if (chCode >= 0xd800 && chCode <= 0xdfff) {
+      throw new TurtleFailure(`unpaired surrogate at code point ${at}`);
+    }
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
       at += 1;
       continue;
@@ -370,6 +396,16 @@ export function tokenize(chars: readonly string[]): Token[] {
       continue;
     }
     if (ch === '<') {
+      if (chars[at + 1] === '<') {
+        if (chars[at + 2] === '(') {
+          tokens.push({ kind: 'punct', value: '<<(', start: at, end: at + 3 });
+          at += 3;
+          continue;
+        }
+        tokens.push({ kind: 'punct', value: '<<', start: at, end: at + 2 });
+        at += 2;
+        continue;
+      }
       const start = at;
       let end = at + 1;
       let value = '';
@@ -412,6 +448,10 @@ export function tokenize(chars: readonly string[]): Token[] {
             throw new TurtleFailure(`unterminated long string at code point ${start}`);
           }
           const current = chars[end] as string;
+          const currentCode = current.codePointAt(0) as number;
+          if (currentCode >= 0xd800 && currentCode <= 0xdfff) {
+            throw new TurtleFailure(`unpaired surrogate at code point ${end}`);
+          }
           if (current === '\\') {
             const escape = readEscape(chars, end, true);
             value += escape.text;
@@ -433,7 +473,7 @@ export function tokenize(chars: readonly string[]): Token[] {
           value += current;
           end += 1;
         }
-        tokens.push({ kind: 'string', value, start, end });
+        tokens.push({ kind: 'string', value, long: true, start, end });
         at = end;
         continue;
       }
@@ -444,6 +484,10 @@ export function tokenize(chars: readonly string[]): Token[] {
           throw new TurtleFailure(`unterminated string at code point ${start}`);
         }
         const current = chars[end] as string;
+        const currentCode = current.codePointAt(0) as number;
+        if (currentCode >= 0xd800 && currentCode <= 0xdfff) {
+          throw new TurtleFailure(`unpaired surrogate at code point ${end}`);
+        }
         if (current === quote) {
           end += 1;
           break;
@@ -460,7 +504,7 @@ export function tokenize(chars: readonly string[]): Token[] {
         value += current;
         end += 1;
       }
-      tokens.push({ kind: 'string', value, start, end });
+      tokens.push({ kind: 'string', value, long: false, start, end });
       at = end;
       continue;
     }
@@ -468,12 +512,18 @@ export function tokenize(chars: readonly string[]): Token[] {
       let end = at + 1;
       while (end < chars.length && /[A-Za-z0-9-]/.test(chars[end] as string)) end += 1;
       const tag = chars.slice(at + 1, end).join('');
-      if (tag === 'prefix' || tag === 'base') {
+      if (tag === 'prefix' || tag === 'base' || tag === 'version') {
         tokens.push({ kind: 'keyword', value: `@${tag}`, start: at, end });
-      } else if (LANGUAGE_TAG.test(tag)) {
-        tokens.push({ kind: 'lang', value: tag, start: at, end });
       } else {
-        throw new TurtleFailure(`invalid @ token at code point ${at}`);
+        const parsed = readLanguageTag(tag);
+        if (parsed === undefined) throw new TurtleFailure(`invalid @ token at code point ${at}`);
+        tokens.push({
+          kind: 'lang',
+          value: parsed.language,
+          ...(parsed.direction === undefined ? {} : { direction: parsed.direction }),
+          start: at,
+          end,
+        });
       }
       at = end;
       continue;
@@ -530,6 +580,38 @@ export function tokenize(chars: readonly string[]): Token[] {
       at = numeric.end;
       continue;
     }
+    if (ch === ')') {
+      if (chars[at + 1] === '>' && chars[at + 2] === '>') {
+        tokens.push({ kind: 'punct', value: ')>>', start: at, end: at + 3 });
+        at += 3;
+        continue;
+      }
+      tokens.push({ kind: 'punct', value: ')', start: at, end: at + 1 });
+      at += 1;
+      continue;
+    }
+    if (ch === '>') {
+      if (chars[at + 1] !== '>') throw new TurtleFailure(`stray ">" at code point ${at}`);
+      tokens.push({ kind: 'punct', value: '>>', start: at, end: at + 2 });
+      at += 2;
+      continue;
+    }
+    if (ch === '{' && chars[at + 1] === '|') {
+      tokens.push({ kind: 'punct', value: '{|', start: at, end: at + 2 });
+      at += 2;
+      continue;
+    }
+    if (ch === '|') {
+      if (chars[at + 1] !== '}') throw new TurtleFailure(`stray "|" at code point ${at}`);
+      tokens.push({ kind: 'punct', value: '|}', start: at, end: at + 2 });
+      at += 2;
+      continue;
+    }
+    if (ch === '~') {
+      tokens.push({ kind: 'punct', value: '~', start: at, end: at + 1 });
+      at += 1;
+      continue;
+    }
     if (PUNCTUATION.has(ch)) {
       tokens.push({ kind: 'punct', value: ch, start: at, end: at + 1 });
       at += 1;
@@ -547,11 +629,26 @@ export function tokenize(chars: readonly string[]): Token[] {
 }
 
 export type Term = {
-  readonly kind: 'iri' | 'blank' | 'literal';
+  readonly kind: 'iri' | 'blank' | 'literal' | 'triple';
   readonly text: string;
   readonly datatype?: string;
   readonly language?: string;
+  readonly direction?: 'ltr' | 'rtl';
+  readonly triple?: ParsedTripleTerm;
 };
+
+/** The three terms of a triple term, each a term in its own right. */
+type ParsedTripleTerm = {
+  readonly subject: Term;
+  readonly predicate: Term;
+  readonly object: Term;
+};
+
+/** Build a triple-term term whose text is its canonical `<<( s p o )>>` spelling. */
+function tripleTermOf(subject: Term, predicate: Term, object: Term): Term {
+  const triple: ParsedTripleTerm = { subject, predicate, object };
+  return { kind: 'triple', text: formatTermText({ kind: 'triple', text: '', triple }), triple };
+}
 
 export type ParsedTriple = {
   readonly spanStart: number;
@@ -735,20 +832,25 @@ function parseStringObject(p: Parser, token: StringToken): Resolved {
   const next = p.tokens[p.at];
   if (next?.kind === 'lang') {
     p.at += 1;
-    return {
-      term: { kind: 'literal', text: token.value, language: next.value },
-      start: token.start,
-      end: next.end,
-      extra: [],
-    };
+    const term: Term =
+      next.direction === undefined
+        ? { kind: 'literal', text: token.value, language: next.value }
+        : { kind: 'literal', text: token.value, language: next.value, direction: next.direction };
+    return { term, start: token.start, end: next.end, extra: [] };
   }
   if (next?.kind === 'punct' && next.value === '^^') {
     p.at += 1;
     const datatypeToken = p.tokens[p.at];
     if (datatypeToken === undefined) fail(`expected a datatype after ^^ at end of source`);
     p.at += 1;
+    const datatype = iriTerm(p, datatypeToken).text;
+    if (datatype === RDF_LANG_STRING || datatype === RDF_DIR_LANG_STRING) {
+      fail(
+        `the datatype "${datatype}" cannot be written with ^^ at code point ${datatypeToken.start}`,
+      );
+    }
     return {
-      term: { kind: 'literal', text: token.value, datatype: iriTerm(p, datatypeToken).text },
+      term: { kind: 'literal', text: token.value, datatype },
       start: token.start,
       end: datatypeToken.end,
       extra: [],
@@ -762,9 +864,40 @@ function parseStringObject(p: Parser, token: StringToken): Resolved {
   };
 }
 
-function parseObject(p: Parser): Resolved {
+/** Parse a bare term: an IRI, prefixed name or blank node label, with no brackets or lists. */
+function parseAtomicTerm(p: Parser, role: string): Resolved {
   const token = p.tokens[p.at];
-  if (token === undefined) fail(`expected an object at end of source`);
+  if (token === undefined) fail(`expected ${role} at end of source`);
+  if (token.kind === 'iri' || token.kind === 'pname') {
+    p.at += 1;
+    return { term: iriTerm(p, token), start: token.start, end: token.end, extra: [] };
+  }
+  if (token.kind === 'blank') {
+    p.at += 1;
+    return {
+      term: { kind: 'blank', text: `_:${token.label}` },
+      start: token.start,
+      end: token.end,
+      extra: [],
+    };
+  }
+  if (token.kind === 'punct' && token.value === '[') {
+    const close = p.tokens[p.at + 1];
+    if (close?.kind === 'punct' && close.value === ']') {
+      p.at += 2;
+      return {
+        term: { kind: 'blank', text: `_:${p.anonymous()}` },
+        start: token.start,
+        end: close.end,
+        extra: [],
+      };
+    }
+  }
+  return fail(`expected ${role} at code point ${token.start}`);
+}
+
+/** Parse one literal object: string with optional tag/datatype, number or boolean. */
+function parseLiteralObject(p: Parser, token: Token): Resolved | undefined {
   if (token.kind === 'string') {
     p.at += 1;
     return parseStringObject(p, token);
@@ -787,6 +920,173 @@ function parseObject(p: Parser): Resolved {
       extra: [],
     };
   }
+  return undefined;
+}
+
+/** Parse `<<( ttSubject verb ttObject )>>` and return the triple term as a value. */
+function parseTripleTerm(p: Parser, open: Token): Resolved {
+  p.at += 1;
+  const subject = parseAtomicTerm(p, 'a blank node or IRI');
+  const predicate = parseVerb(p);
+  const token = p.tokens[p.at];
+  if (token === undefined) fail('expected an object at end of source');
+  let object = parseLiteralObject(p, token);
+  if (object === undefined) {
+    if (token.kind === 'punct' && token.value === '<<(') object = parseTripleTerm(p, token);
+    else if (
+      token.kind === 'iri' ||
+      token.kind === 'pname' ||
+      token.kind === 'blank' ||
+      (token.kind === 'punct' && token.value === '[')
+    ) {
+      object = parseAtomicTerm(p, 'an object');
+    } else {
+      fail(`expected an object at code point ${token.start}`);
+    }
+  }
+  const close = p.tokens[p.at];
+  if (close?.kind !== 'punct' || close.value !== ')>>') {
+    const where = close === undefined ? 'at end of source' : `at code point ${close.start}`;
+    fail(`expected ")>>" after a triple term ${where}`);
+  }
+  p.at += 1;
+  const term = tripleTermOf(subject.term, predicate.term, object.term);
+  return { term, start: open.start, end: close.end, extra: [] };
+}
+
+/** The reifier of a `~ iri`, `~ _:label` or bare `~`; `undefined` when no `~` is present. */
+function parseReifier(p: Parser): Term | undefined {
+  const marker = p.tokens[p.at];
+  if (marker?.kind !== 'punct' || marker.value !== '~') return undefined;
+  p.at += 1;
+  const id = p.tokens[p.at];
+  if (id?.kind === 'iri' || id?.kind === 'pname') {
+    p.at += 1;
+    return iriTerm(p, id);
+  }
+  if (id?.kind === 'blank') {
+    p.at += 1;
+    return { kind: 'blank', text: `_:${id.label}` };
+  }
+  return { kind: 'blank', text: `_:${p.anonymous()}` };
+}
+
+/**
+ * Parse `<< rtSubject verb rtObject reifier? >>`, the reified-triple shorthand. The value of the
+ * production is its reifier; the returned `extra` carries the `rdf:reifies` triple (and anything
+ * nested terms expanded to) under that reifier.
+ */
+function parseReifiedTriple(p: Parser, open: Token): Resolved {
+  p.at += 1;
+  const first = p.tokens[p.at];
+  let subject: Resolved;
+  if (first?.kind === 'punct' && first.value === '<<') subject = parseReifiedTriple(p, first);
+  else subject = parseAtomicTerm(p, 'a blank node or IRI');
+  const predicate = parseVerb(p);
+  const token = p.tokens[p.at];
+  if (token === undefined) fail('expected an object at end of source');
+  let object = parseLiteralObject(p, token);
+  if (object === undefined) {
+    if (token.kind === 'punct' && token.value === '<<(') object = parseTripleTerm(p, token);
+    else if (token.kind === 'punct' && token.value === '<<') {
+      object = parseReifiedTriple(p, token);
+    } else if (
+      token.kind === 'iri' ||
+      token.kind === 'pname' ||
+      token.kind === 'blank' ||
+      (token.kind === 'punct' && token.value === '[')
+    ) {
+      object = parseAtomicTerm(p, 'an object');
+    } else {
+      fail(`expected an object at code point ${token.start}`);
+    }
+  }
+  const reifier = parseReifier(p);
+  const close = p.tokens[p.at];
+  if (close?.kind !== 'punct' || close.value !== '>>') {
+    const where = close === undefined ? 'at end of source' : `at code point ${close.start}`;
+    fail(`expected ">>" after a reified triple ${where}`);
+  }
+  p.at += 1;
+  const identifier = reifier ?? { kind: 'blank', text: `_:${p.anonymous()}` };
+  const extra: ParsedTriple[] = [
+    ...subject.extra,
+    ...object.extra,
+    {
+      spanStart: open.start,
+      spanEnd: close.end,
+      subject: identifier,
+      predicate: { kind: 'iri', text: RDF_REIFIES },
+      object: tripleTermOf(subject.term, predicate.term, object.term),
+    },
+  ];
+  return { term: identifier, start: open.start, end: close.end, extra };
+}
+
+/**
+ * Parse the annotation suffix after an object: any run of `~ reifier` and `{| predicateObjectList |}`
+ * items. A `{| |}` block attaches to the reifier named immediately before it, or allocates a fresh
+ * blank node when none precedes it; every `~` states one `rdf:reifies` triple.
+ */
+function parseAnnotations(
+  p: Parser,
+  subject: Term,
+  predicate: Term,
+  object: Term,
+  sink: ParsedTriple[],
+): void {
+  let pending: Term | undefined;
+  while (true) {
+    const marker = p.tokens[p.at];
+    if (marker?.kind === 'punct' && marker.value === '~') {
+      const reifier = parseReifier(p) as Term;
+      sink.push({
+        spanStart: marker.start,
+        spanEnd: marker.end,
+        subject: reifier,
+        predicate: { kind: 'iri', text: RDF_REIFIES },
+        object: tripleTermOf(subject, predicate, object),
+      });
+      pending = reifier;
+      continue;
+    }
+    if (marker?.kind === 'punct' && marker.value === '{|') {
+      p.at += 1;
+      const first = p.tokens[p.at];
+      if (first?.kind === 'punct' && first.value === '|}') {
+        fail(`empty annotation at code point ${marker.start}`);
+      }
+      const target = pending ?? { kind: 'blank', text: `_:${p.anonymous()}` };
+      if (pending === undefined) {
+        sink.push({
+          spanStart: marker.start,
+          spanEnd: marker.end,
+          subject: target,
+          predicate: { kind: 'iri', text: RDF_REIFIES },
+          object: tripleTermOf(subject, predicate, object),
+        });
+      }
+      parsePredicateObjectList(p, target, marker.start, sink);
+      const close = p.tokens[p.at];
+      if (close?.kind !== 'punct' || close.value !== '|}') {
+        const where = close === undefined ? 'at end of source' : `at code point ${close.start}`;
+        fail(`expected "|}" after an annotation ${where}`);
+      }
+      p.at += 1;
+      pending = undefined;
+      continue;
+    }
+    return;
+  }
+}
+
+function parseObject(p: Parser): Resolved {
+  const token = p.tokens[p.at];
+  if (token === undefined) fail(`expected an object at end of source`);
+  const literal = parseLiteralObject(p, token);
+  if (literal !== undefined) return literal;
+  if (token.kind === 'punct' && token.value === '<<(') return parseTripleTerm(p, token);
+  if (token.kind === 'punct' && token.value === '<<') return parseReifiedTriple(p, token);
   return parseResource(p, 'an object');
 }
 
@@ -815,6 +1115,17 @@ function expectDot(p: Parser, directive: string): void {
 
 export function parseDirective(p: Parser, keyword: KeywordToken): void {
   p.at += 1;
+  if (keyword.value === '@version' || keyword.value === 'VERSION') {
+    const spec = p.tokens[p.at];
+    if (spec === undefined)
+      fail(`expected a version string after ${keyword.value} at end of source`);
+    if (spec.kind !== 'string' || spec.long) {
+      fail(`expected a single-line string after ${keyword.value} at code point ${spec.start}`);
+    }
+    p.at += 1;
+    if (keyword.value === '@version') expectDot(p, '@version');
+    return;
+  }
   if (keyword.value === '@prefix' || keyword.value === 'PREFIX') {
     const name = p.tokens[p.at];
     if (name === undefined) fail(`expected a prefix name after ${keyword.value} at end of source`);
@@ -868,6 +1179,7 @@ function parsePredicateObjectList(
         predicate: verb.term,
         object: object.term,
       });
+      parseAnnotations(p, subject, verb.term, object.term, sink);
       blockFirst = false;
       firstObject = false;
       const separator = p.tokens[p.at];
@@ -886,7 +1198,11 @@ function parsePredicateObjectList(
     const next = p.tokens[p.at];
     if (
       next?.kind === 'punct' &&
-      (next.value === ';' || next.value === '.' || next.value === '}' || next.value === ']')
+      (next.value === ';' ||
+        next.value === '.' ||
+        next.value === '}' ||
+        next.value === ']' ||
+        next.value === '|}')
     ) {
       continue;
     }
@@ -895,11 +1211,15 @@ function parsePredicateObjectList(
 }
 
 export function parseStatement(p: Parser, dotRequired = true): ParsedTriple[] {
-  const subject = parseResource(p, 'a subject');
+  const first = p.tokens[p.at];
+  const reifiedSubject = first?.kind === 'punct' && first.value === '<<';
+  const subject = reifiedSubject
+    ? parseReifiedTriple(p, first as Token)
+    : parseResource(p, 'a subject');
   const triples: ParsedTriple[] = [...subject.extra];
   const afterSubject = p.tokens[p.at];
   const bareList =
-    subject.standalone === true &&
+    (subject.standalone === true || reifiedSubject) &&
     (afterSubject === undefined ||
       (afterSubject.kind === 'punct' &&
         (afterSubject.value === '.' || afterSubject.value === '}')));

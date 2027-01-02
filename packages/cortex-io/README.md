@@ -747,7 +747,24 @@ export round trip over 414 eval inputs × six syntaxes passes 413 per format for
 Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 395 for RDF/XML (19 refused:
 18 literals carrying XML 1.0 C0 controls and one empty graph), 0 failed. Predicate IRIs split at the
 last `#`, `/` or `:` whose suffix is an NCName, so URN predicates such as `urn:ex:p` are written as
-a generated prefix plus local name instead of being refused. `tools/w3c-jsonld-suite.py` reads
+a generated prefix plus local name instead of being refused. The Turtle/TriG and
+N-Triples/N-Quads readers also accept the RDF 1.2 surface syntax: triple terms `<<( s p o )>>`,
+reified triples `<< s p o ~ r >>`, annotation blocks `{| po |}`, directional language tags
+`@en--ltr`, and the `VERSION "1.2"` / `@version` declarations (triple terms and directions only as
+objects in N-Triples/N-Quads; reified triples and annotations only in Turtle/TriG). A chunk whose
+object is a triple term carries `objectKind: "triple"` with `objectTriple` holding the JSON label of
+the three positions (`{subject, predicate, object}`, each `{kind, text, datatype?, language?,
+direction?, triple?}`) and `object` holding its canonical `<<( s p o )>>` spelling; a directional
+literal carries `objectDirection: "ltr" | "rtl"` beside `objectDatatype`
+`http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString`. `tools/w3c-rdf12-suite.py` reads the
+W3C `rdf/rdf12` suites (`evidence/w3c-rdf12-suite.json`): **238/238** — rdf-turtle 109/109
+(positive 41, negative 36, eval 32), rdf-trig 64/64 (24, 14, 26), rdf-n-triples 34/34 (8, 26),
+rdf-n-quads 31/31 (7, 24); the expected results are parsed by the tool's own N-Triples/N-Quads 1.2
+reader (rdflib 7.6 cannot read triple terms) and compared by blank-node isomorphism over triple
+terms and blank graph names. The four syntax suites are also judged on acceptance by
+`tools/competitor-acceptance.py` (`rdf12` in `evidence/competitor-acceptance.json`): **180/180**
+syntax cases match the suite's expectation, beside Jena 6.4.0 166/180, RDF4J 5.3.3 102/180 and
+rdflib 7.6.0 80/180. `tools/w3c-jsonld-suite.py` reads
 `w3c/json-ld-api`'s `toRdf-manifest.jsonld` (`evidence/w3c-jsonld-suite.json`): the `jsonld` decoder
 passes **468/468** — 346 positive evaluations, 106 negative evaluations matched by specification
 error code, 16 positive syntax tests — measured through the built dist entry.
@@ -787,8 +804,9 @@ collections, 0 span-contract violations, 8/8 detected**, with statement counts a
 label checked against `rdflib` (`evidence/skos-shacl.json`); the W3C `data-shapes` SHACL suites
 decode core at **121 files / 99 with shapes / 355 chunks / 99 detected / 0 violations** with
 `rdflib` agreeing on 176 named shapes and 328 values (0 mismatches), and SHACL 1.2 core at **197
-files / 187 parsed / 164 with shapes / 524 chunks / 164 detected / 0 violations** (301 named
-shapes / 553 values / 0 mismatches; 10 RDF 1.2 syntax files unparsed). `tools/obographs-suite.py`
+files / 197 parsed / 174 with shapes / 552 chunks / 174 detected / 0 violations** (301 named
+shapes / 553 values / 0 mismatches; the 10 RDF 1.2 triple-term files parse since round 269 and
+rdflib 7.6 skips them). `tools/obographs-suite.py`
 reads the seven official geneontology/obographs JSON/YAML example pairs: **14 files, 3,076 chunks,
 0 refusals, 0 span-contract violations**, labels equal to an independent Python projection
 (3,076/3,076; 1,538 anchored JSON objects parse back to their source objects), 7/7 pairs

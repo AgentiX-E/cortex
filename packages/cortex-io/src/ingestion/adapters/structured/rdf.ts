@@ -23,6 +23,15 @@
  * `nquads` differs from `ntriples` only by the optional graph label before the dot; an N-Triples
  * document that carries a fourth term is refused by name rather than silently accepted.
  *
+ * ## RDF 1.2 statements
+ *
+ * The line grammar also accepts the RDF 1.2 additions N-Triples and N-Quads define: a triple-term
+ * object `<<( s p o )>>` (nested), a directional language tag `"text"@lang--ltr` / `@lang--rtl`,
+ * and one `VERSION "1.2"` announcement line before the statements. The reified-triple shorthand
+ * `<< s p o >>`, annotation blocks `{| ... |}` and triple terms in subject, predicate or graph
+ * position stay outside these line formats and are refused by name; `rdf:langString` and
+ * `rdf:dirLangString` cannot be written with `^^`.
+ *
  * ## What is refused by name
  *
  * A relative IRI (no base exists in this syntax), a single-quoted or long string, an unterminated
@@ -41,13 +50,15 @@ import type {
   Refusal,
 } from '../../spi/contracts.js';
 import { sliceCodePoints, splitLines, utf8Text } from '../../text/codepoints.js';
+import { formatTermText, readLanguageTag, tripleLabelJson } from '../../rdf/term-label.js';
 import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
 
 const VERSION = '1';
 
 const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const HEX_ESCAPE = /^[0-9A-Fa-f]+$/;
-const LANGUAGE_TAG = /^[A-Za-z]+(?:-[A-Za-z0-9]+)*$/;
+const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const RDF_DIR_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString';
 const BLANK_START = /[A-Za-z0-9_]/;
 const BLANK_PART = /[A-Za-z0-9_-]/;
 const IRI_FORBIDDEN = new Set(['<', '>', '"', '{', '}', '|', '^', '`']);
@@ -66,10 +77,18 @@ const SHORT_ESCAPES: Readonly<Record<string, string>> = {
 class RdfLineFailure extends Error {}
 
 type RdfTerm = {
-  readonly kind: 'iri' | 'blank' | 'literal';
+  readonly kind: 'iri' | 'blank' | 'literal' | 'triple';
   readonly text: string;
   readonly datatype?: string;
   readonly language?: string;
+  readonly direction?: 'ltr' | 'rtl';
+  readonly triple?: ParsedTripleTerm;
+};
+
+type ParsedTripleTerm = {
+  readonly subject: RdfTerm;
+  readonly predicate: RdfTerm;
+  readonly object: RdfTerm;
 };
 
 type ParsedLine = {
@@ -214,11 +233,17 @@ function readLiteral(
   }
   if (index < end && chars[index] === '@') {
     let tagEnd = index + 1;
-    while (tagEnd < end && chars[tagEnd] !== ' ' && chars[tagEnd] !== '\t') tagEnd += 1;
-    const tag = chars.slice(index + 1, tagEnd).join('');
-    if (!LANGUAGE_TAG.test(tag)) fail(`invalid language tag "@${tag}" at code point ${index}`);
+    while (tagEnd < end && /[A-Za-z0-9-]/.test(chars[tagEnd] as string)) tagEnd += 1;
+    const raw = chars.slice(index + 1, tagEnd).join('');
+    const tag = readLanguageTag(raw);
+    if (tag === undefined) fail(`invalid language tag "@${raw}" at code point ${index}`);
     return {
-      term: { kind: 'literal', text: value, language: tag },
+      term: {
+        kind: 'literal',
+        text: value,
+        language: tag.language,
+        ...(tag.direction === undefined ? {} : { direction: tag.direction }),
+      },
       next: tagEnd,
     };
   }
@@ -228,12 +253,49 @@ function readLiteral(
       fail(`expected a datatype IRI after ^^ at code point ${index}`);
     }
     const datatype = readIri(chars, datatypeAt, end);
+    if (datatype.term.text === RDF_LANG_STRING || datatype.term.text === RDF_DIR_LANG_STRING) {
+      fail(`the datatype "${datatype.term.text}" cannot be written with ^^ at code point ${index}`);
+    }
     return {
       term: { kind: 'literal', text: value, datatype: datatype.term.text },
       next: datatype.next,
     };
   }
   return { term: { kind: 'literal', text: value }, next: index };
+}
+
+/**
+ * Read `<<( subject predicate object )>>` starting at `at` and return the triple term. Whitespace
+ * between the terms and around the parentheses is optional; nesting is allowed in object position.
+ */
+function readTripleTerm(
+  chars: readonly string[],
+  at: number,
+  end: number,
+): { readonly term: RdfTerm; readonly next: number } {
+  let index = skipSpace(chars, at + 3, end);
+  const subject = readTerm(chars, index, end, 'subject');
+  index = skipSpace(chars, subject.next, end);
+  const predicate = readTerm(chars, index, end, 'predicate');
+  index = skipSpace(chars, predicate.next, end);
+  const object = readTerm(chars, index, end, 'object');
+  index = skipSpace(chars, object.next, end);
+  if (chars[index] !== ')' || chars[index + 1] !== '>' || chars[index + 2] !== '>') {
+    fail(`expected ")>>" after a triple term at code point ${at}`);
+  }
+  const triple: ParsedTripleTerm = {
+    subject: subject.term,
+    predicate: predicate.term,
+    object: object.term,
+  };
+  return {
+    term: {
+      kind: 'triple',
+      text: formatTermText({ kind: 'triple', text: '', triple }),
+      triple,
+    },
+    next: index + 3,
+  };
 }
 
 function readTerm(
@@ -245,6 +307,15 @@ function readTerm(
   if (at >= end) fail(`expected ${role} at end of line`);
   const ch = chars[at] as string;
   if (ch === '<') {
+    if (chars[at + 1] === '<') {
+      if (chars[at + 2] === '(') {
+        if (role !== 'object') {
+          fail(`a triple term is not allowed as a ${role} at code point ${at}`);
+        }
+        return readTripleTerm(chars, at, end);
+      }
+      fail(`reified triples are not allowed in this syntax at code point ${at}`);
+    }
     const read = readIri(chars, at, end);
     return read;
   }
@@ -252,6 +323,33 @@ function readTerm(
   if (ch === '_') return readBlank(chars, at, end);
   if (role === 'object' && ch === '"') return readLiteral(chars, at, end);
   fail(`unexpected character "${ch}" where a ${role} was expected at code point ${at}`);
+}
+
+/** Parse one `VERSION "1.2"` line (case-sensitive) when the line starts with the keyword. */
+function parseVersionLine(
+  chars: readonly string[],
+  start: number,
+  end: number,
+): { readonly ok: true } | { readonly ok: false; readonly message: string } | undefined {
+  const keyword = chars.slice(start, start + 7).join('');
+  if (keyword !== 'VERSION') return undefined;
+  const after = chars[start + 7];
+  if (after !== undefined && after !== ' ' && after !== '\t') return undefined;
+  let index = skipSpace(chars, start + 7, end);
+  if (chars[index] !== '"') {
+    return { ok: false, message: 'VERSION needs a single-line double-quoted string' };
+  }
+  index += 1;
+  while (index < end && chars[index] !== '"') {
+    if (chars[index] === '\\') index += 1;
+    index += 1;
+  }
+  if (index >= end) return { ok: false, message: 'unterminated VERSION string' };
+  index = skipSpace(chars, index + 1, end);
+  if (index < end && chars[index] !== '#') {
+    return { ok: false, message: `unexpected content after VERSION at code point ${index}` };
+  }
+  return { ok: true };
 }
 
 /** Parse one substantive line (no leading comment) into a statement or a named failure. */
@@ -268,6 +366,9 @@ function parseStatementLine(
   const object = readTerm(chars, at, end, 'object');
   at = skipSpace(chars, object.next, end);
   let graph: RdfTerm | undefined;
+  if (at < end && chars[at] === '{' && chars[at + 1] === '|') {
+    fail(`annotation syntax is not allowed in this syntax at code point ${at}`);
+  }
   if (at < end && chars[at] !== '.') {
     if (!allowGraph) {
       fail(`a fourth term appears at code point ${at}, which N-Triples does not allow`);
@@ -320,6 +421,11 @@ function sniff(text: string, allowGraph: boolean): Sniff {
   for (const line of splitLines(text)) {
     const start = firstContentIndex(chars, line.startCp, line.endCp);
     if (start === undefined) continue;
+    const version = parseVersionLine(chars, start, line.endCp);
+    if (version !== undefined) {
+      if (version.ok) continue;
+      return { ok: false };
+    }
     try {
       const parsed = parseStatementLine(chars, start, line.endCp, allowGraph);
       return { ok: true, withGraph: parsed.graph !== undefined };
@@ -342,6 +448,12 @@ function labelsOf(statement: ParsedLine): Record<string, string> {
     ...(statement.object.language === undefined
       ? {}
       : { objectLanguage: statement.object.language }),
+    ...(statement.object.direction === undefined
+      ? {}
+      : { objectDirection: statement.object.direction }),
+    ...(statement.object.triple === undefined
+      ? {}
+      : { objectTriple: tripleLabelJson(statement.object.triple) }),
     ...(statement.graph === undefined
       ? {}
       : { graph: statement.graph.text, graphKind: statement.graph.kind }),
@@ -382,6 +494,15 @@ function makeAdapter(formatId: 'ntriples' | 'nquads'): AdapterEntry {
       for (const line of splitLines(text)) {
         const start = firstContentIndex(chars, line.startCp, line.endCp);
         if (start === undefined) continue;
+        const version = parseVersionLine(chars, start, line.endCp);
+        if (version !== undefined) {
+          if (!version.ok) {
+            refusals.push(
+              refuse('decode-failed', `${formatId}: ${version.message} at line ${line.index + 1}`),
+            );
+          }
+          continue;
+        }
         try {
           const parsed = parseStatementLine(chars, start, line.endCp, allowGraph);
           ordinal += 1;

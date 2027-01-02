@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The competitor acceptance reading: the W3C corpora through Jena, RDF4J, rdflib and pySHACL.
 
-`tools/competitor-acceptance.py` runs the five W3C RDF 1.1 syntax suites, the W3C SPARQL query
-results corpus and the SHACL Core 1.0 and 1.2 fixtures through `cortex-io` / `cortex-core` and
+`tools/competitor-acceptance.py` runs the five W3C RDF 1.1 syntax suites, the four W3C RDF 1.2
+syntax suites, the W3C SPARQL query results corpus and the SHACL Core 1.0 and 1.2 fixtures through
+`cortex-io` / `cortex-core` and
 through the reference implementations, then records how many verdicts agree. The committed reading in
 `cortex-docs/evidence/competitor-acceptance.json` is the denominator a reader checks; these
 tests pin the helpers that produce it, the committed totals, and the per-case graph resolution
@@ -160,6 +161,69 @@ def test_committed_competitor_reading(tool):
     # The 1.0 suite is the bar every reference implementation is expected to clear.
     assert shacl['core']['oracles']['pyshacl']['agree'] == 98
     assert shacl['core']['oracles']['jena']['agree'] == 98
+
+
+def test_read_rdf12_syntax_reads_included_manifest(tool, tmp_path):
+    """The RDF 1.2 manifest hangs off `mf:include`; syntax cases map to kinds and test-base URIs."""
+    suite = tmp_path / 'rdf' / 'rdf12' / 'rdf-turtle'
+    (suite / 'syntax').mkdir(parents=True)
+    (suite / 'syntax' / 'pos.ttl').write_text(':s :p :o .', encoding='utf-8')
+    (suite / 'syntax' / 'manifest.ttl').write_text(
+        '@prefix mf: <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .\n'
+        '@prefix rdft: <http://www.w3.org/ns/rdftest#> .\n'
+        '@prefix trs: <https://w3c.github.io/rdf-tests/rdf/rdf12/rdf-turtle/syntax#> .\n'
+        'trs:manifest a mf:Manifest ;\n'
+        '  mf:assumedTestBase <https://w3c.example/rdf12/rdf-turtle/syntax/> ;\n'
+        '  mf:entries ( <#pos> <#neg> <#eval> ) .\n'
+        '<#pos> a rdft:TestTurtlePositiveSyntax ; mf:action <pos.ttl> .\n'
+        '<#neg> a rdft:TestTurtleNegativeSyntax ; mf:action <neg.ttl> .\n'
+        '<#eval> a rdft:TestTurtleEval ; mf:action <eval.ttl> ; mf:result <eval.nt> .\n',
+        encoding='utf-8',
+    )
+    (suite / 'manifest.ttl').write_text(
+        '@prefix mf: <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .\n'
+        '@prefix trs: <https://w3c.github.io/rdf-tests/rdf/rdf12/rdf-turtle#> .\n'
+        'trs:manifest a mf:Manifest ; mf:include ( <syntax/manifest.ttl> ) .\n',
+        encoding='utf-8',
+    )
+    cases = {case['id']: case for case in tool.read_rdf12_syntax(tmp_path, 'rdf-turtle')}
+    assert set(cases) == {'pos', 'neg'}
+    assert cases['pos']['kind'] == 'positive'
+    assert cases['pos']['uri'] == 'https://w3c.example/rdf12/rdf-turtle/syntax/pos.ttl'
+    assert cases['neg']['kind'] == 'negative'
+    assert Path(cases['neg']['path']) == suite / 'syntax' / 'neg.ttl'
+
+
+def test_committed_rdf12_reading(tool):
+    """RDF 1.2 syntax acceptance: cortex reads every case and each oracle's distance is recorded."""
+    document = json.loads(COMMITTED.read_text(encoding='utf-8'))
+    section = document['rdf12']
+    assert section['oracles']['rdflib']['available'] is True
+    suites = section['suites']
+    expected_cases = {
+        'rdf-turtle': 77, 'rdf-trig': 38, 'rdf-n-triples': 34, 'rdf-n-quads': 31,
+    }
+    assert {name: suite['cases'] for name, suite in suites.items()} == expected_cases
+    assert sum(suite['cases'] for suite in suites.values()) == 180
+    assert all(suite['cortexSuiteAgree'] == suite['cases'] for suite in suites.values())
+    for name, suite in suites.items():
+        for oracle in ('rdflib', 'jena', 'rdf4j'):
+            counts = suite['oracles'][oracle]
+            assert counts['compared'] + counts['declined'] == suite['cases'], (name, oracle)
+            assert counts['agree'] + counts['disagree'] == counts['compared'], (name, oracle)
+    # cortex-io reads every positive and refuses every negative syntax case of the four RDF 1.2
+    # suites. Jena 6.4 is closest and still accepts five malformed language tags and two malformed
+    # IRIs across the four; RDF4J 5.3.3 does not read triple terms; rdflib 7.6 reads neither
+    # triple terms nor direction tags.
+    totals = {
+        oracle: sum(suite['oracles'][oracle]['agree'] for suite in suites.values())
+        for oracle in ('rdflib', 'jena', 'rdf4j')
+    }
+    assert totals == {'rdflib': 80, 'jena': 166, 'rdf4j': 102}
+    assert suites['rdf-turtle']['oracles']['jena']['agree'] == 74
+    assert suites['rdf-trig']['oracles']['jena']['agree'] == 35
+    assert suites['rdf-n-triples']['oracles']['jena']['agree'] == 30
+    assert suites['rdf-n-quads']['oracles']['jena']['agree'] == 27
 
 
 def test_committed_sparql_results_reading(tool):

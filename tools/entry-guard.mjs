@@ -329,9 +329,13 @@ const PLAN = {
       // its adapter: 93 files, 1,115,508 B (1,089 KiB); 1089 x 1.08 = 1,176.12 KiB, recorded as
       // 1176. Round 203 added the wikitext and DSN readers and their adapters: 97 files,
       // 1,166,206 B (1,138 KiB), within the 1,176 KiB ceiling.
+      // Round 269 added the RDF 1.2 surface syntax (triple terms, reified triples, annotations,
+      // directional language tags and VERSION) to the shared Turtle parser and its term spelling
+      // module: the closure measures 1,208,624 B (1,180.3 KiB); 1,180.3 x 1.08 = 1,274.7 KiB,
+      // recorded as 1274 so the budget stays under its own arithmetic.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 1176 * 1024,
+      budget: 1274 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

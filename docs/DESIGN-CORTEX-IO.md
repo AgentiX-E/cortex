@@ -45,9 +45,9 @@ concept `symbol`, with SKOS-XL labels, `memberList` membership and `member`/`inS
 entailments), and every SHACL shape becomes one anchored `symbol` chunk carrying its kind and
 constraint parameters with list expansion. Acceptance reads W3C `data-shapes` SHACL core fixtures
 (**121 files, 99 with shapes, 355 chunks, 0 violations, 99/99 detected, rdflib 176 named shapes /
-328 values / 0 mismatches**) and SHACL 1.2 core fixtures (**197 files, 187 parsed, 164 with shapes,
-524 chunks, 0 violations, 164/164 detected, rdflib 301/553 / 0 mismatches**; 10 RDF 1.2 syntax
-files unparsed and recorded), plus 8 Skosmos test vocabularies (**351 chunks, 336 concepts,
+328 values / 0 mismatches**) and SHACL 1.2 core fixtures (**197 files, 197 parsed, 174 with shapes,
+552 chunks, 0 violations, 174/174 detected, rdflib 301/553 / 0 mismatches**; the 10 RDF 1.2
+triple-term files parse since round 269 and rdflib 7.6 skips them), plus 8 Skosmos test vocabularies (**351 chunks, 336 concepts,
 10 schemes, 5 collections, 0 violations, 8/8 detected, exact statement counts against rdflib**) —
 `tools/skos-shacl-suite.py`, `evidence/skos-shacl.json`. Round 194 adds the thirty-second built-in
 decoder, `obo-graphs` (OBO Graphs JSON and YAML): a block-subset YAML reader
@@ -344,8 +344,9 @@ score 0.97, content 0.96, and `shacl` wins an equal-confidence tie by registrati
 counts exact**, including `yso.ttl` 284 chunks / 14,087 statements) and SHACL against W3C
 `data-shapes` fixtures cross-checked with rdflib and the Turtle-decoder projection (core 121 files
 / 99 with shapes / 355 chunks / 99 detected / 0 violations / 176 named shapes / 328 values / 0
-mismatches; SHACL 1.2 core 197 files / 187 parsed / 164 with shapes / 524 chunks / 164 detected /
-0 violations / 301 named shapes / 553 values / 0 mismatches, 10 RDF 1.2 syntax files unparsed);
+mismatches; SHACL 1.2 core 197 files / 197 parsed / 174 with shapes / 552 chunks / 174 detected /
+0 violations / 301 named shapes / 553 values / 0 mismatches, rdflib 7.6 skipping the 10 RDF 1.2
+triple-term files);
 the reading is `cortex-docs/evidence/skos-shacl.json`.
 
 **OBO Graphs input.** `obo-graphs` reads the OBO Graphs JSON serialization and its YAML projection
@@ -670,6 +671,17 @@ injected port the host supplies, not a runtime dependency added to this package 
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,460/2,484 with zero
   failures (every remaining refusal is XML 1.0 input it cannot carry: 18 C0-control literals and
   the one empty graph the portal refuses as an upload).
+- W3C RDF 1.2 suite (`tools/w3c-rdf12-suite.py`): **238/238** across the four syntax suites the
+  readers accept the 1.2 surface of (rdf-turtle 109/109, rdf-trig 64/64, rdf-n-triples 34/34,
+  rdf-n-quads 31/31; every positive, negative and eval case under `rdf/rdf12`), with the expected
+  `.nt`/`.nq` results read by a small N-Triples/N-Quads 1.2 reader and compared by blank-node
+  isomorphism that sees triple terms and blank graph names; the `c14n` manifests and the `rdf-xml`
+  suite are recorded as skipped, not scored; the committed reading is
+  `cortex-docs/evidence/w3c-rdf12-suite.json`.
+- W3C RDF 1.2 syntax acceptance (`tools/competitor-acceptance.py`, `rdf12` section): **180/180**
+  positive and negative syntax cases accepted/refused as the suite expects through the built
+  decoders, beside Jena 6.4.0 **166/180**, RDF4J 5.3.3 **102/180** and rdflib 7.6.0 **80/180**;
+  the committed reading is `cortex-docs/evidence/competitor-acceptance.json`.
 - W3C JSON-LD 1.1 `toRdf` suite (`tools/w3c-jsonld-suite.py`): 468/468 (346 positive, 106
   negative, 16 syntax); the committed reading is `cortex-docs/evidence/w3c-jsonld-suite.json`.
 - W3C SPARQL results suite (`tools/w3c-sparql-results-suite.py`): **527/527** across the four
@@ -703,9 +715,10 @@ injected port the host supplies, not a runtime dependency added to this package 
   100% (`yso.ttl` 14,087/14,087), detected 8/8 at 0.96 over `turtle` 0.95; **SHACL** — W3C
   `data-shapes` core **121/121** parsed (99 with shapes, 22 empty, 355 chunks, 0 refusals,
   0 violations, 0 missed, 0 empty-after-detection, rdflib 176/176 shapes, 328 values, 0 mismatches)
-  and the 1.2 core **187/197** parsed (10 RDF 1.2 triple-term files unparsed, 164 with shapes,
-  23 empty, 524 chunks, 0 refusals, 0 violations, 0 missed, 0 empty-after-detection, rdflib
-  301/301 shapes, 553 values, 0 mismatches). `test_skos_shacl_suite.py` (15 tests) pins the
+  and the 1.2 core **197/197** parsed (174 with shapes, 23 empty, 552 chunks, 0 refusals,
+  0 violations, 0 missed, 0 empty-after-detection; rdflib 7.6 skips the 10 RDF 1.2 triple-term
+  files, leaving 301/301 shapes and 553 values compared with 0 mismatches).
+  `test_skos_shacl_suite.py` (15 tests) pins the
   helpers and the reading.
 - OBO Graphs read-back (`tools/obographs-suite.py`, committed as `evidence/obographs.json` in
   `cortex-docs`): 7 official geneontology/obographs example pairs (14 files) decode with **3,076

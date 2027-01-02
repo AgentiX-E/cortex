@@ -7,12 +7,13 @@ valid (or invalid), or a shape graph conforms (or not), do the reference impleme
 
 Four oracles, each the one named in the acceptance rules:
 
-- **Apache Jena** `RDFParser` (batch JVM) for the five RDF 1.1 syntax suites, Jena
-  `ShaclValidator` for the SHACL Core 1.0 and 1.2 suites, and Jena `ResultSetMgr` for the SPARQL
-  query result documents (`.srx`, `.srj`, `.csv`, `.tsv`);
-- **Eclipse RDF4J** `Rio` parsers (batch JVM) for the same five syntax suites, and RDF4J
+- **Apache Jena** `RDFParser` (batch JVM) for the five RDF 1.1 syntax suites and the four RDF 1.2
+  syntax suites, Jena `ShaclValidator` for the SHACL Core 1.0 and 1.2 suites, and Jena
+  `ResultSetMgr` for the SPARQL query result documents (`.srx`, `.srj`, `.csv`, `.tsv`);
+- **Eclipse RDF4J** `Rio` parsers (batch JVM) for the same RDF 1.1 and RDF 1.2 syntax suites, and RDF4J
   `QueryResultIO` for the same SPARQL query result documents;
-- **rdflib** (Python) for the same five syntax suites and the same query result documents;
+- **rdflib** (Python) for the same RDF 1.1 and RDF 1.2 syntax suites and the same query result
+  documents;
 - **pySHACL** (Python) for the SHACL Core 1.0 and 1.2 suites.
 
 The SPARQL query results corpus under `sparql/` is the W3C suite's own expected-result documents:
@@ -67,6 +68,12 @@ SUITES = (
     ('rdf-n-quads', 'nquads'),
     ('rdf-trig', 'trig'),
     ('rdf-xml', 'rdfxml'),
+)
+RDF12_SUITES = (
+    ('rdf-turtle', 'turtle'),
+    ('rdf-trig', 'trig'),
+    ('rdf-n-triples', 'ntriples'),
+    ('rdf-n-quads', 'nquads'),
 )
 RDFLIB_FORMATS = {
     'turtle': 'turtle',
@@ -485,6 +492,125 @@ def run_rdf(root: Path, oracle_state: dict) -> dict:
     return {'suites': suites}
 
 
+def read_rdf12_syntax(root: Path, suite: str) -> list[dict]:
+    """The positive and negative syntax cases of one RDF 1.2 suite's `syntax/` manifest.
+
+    The RDF 1.2 top manifest names its parts through `mf:include` and hangs the entries off a
+    manifest node that carries `rdf:type mf:Manifest` without being `<>`; the syntax manifest is
+    the part acceptance compares, because a positive case must parse and a negative case must not.
+    """
+    mf = rdflib.namespace.Namespace('http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#')
+    top_path = root / 'rdf' / 'rdf12' / suite / 'manifest.ttl'
+    top = Graph().parse(top_path, format='turtle')
+    manifest = next(top.subjects(rdflib.RDF.type, mf.Manifest), None)
+    parts: list[Path] = []
+    node = None if manifest is None else top.value(manifest, mf.include)
+    while node is not None and node != rdflib.RDF.nil:
+        part = top.value(node, rdflib.RDF.first)
+        if part is not None:
+            path = uri_path(part)
+            if path.is_file() and path.parent.name == 'syntax':
+                parts.append(path)
+        node = top.value(node, rdflib.RDF.rest)
+    cases: list[dict] = []
+    for path in sorted(parts):
+        graph = Graph().parse(path, format='turtle')
+        manifest = next(graph.subjects(rdflib.RDF.type, mf.Manifest), None)
+        if manifest is None:
+            continue
+        assumed = graph.value(manifest, mf.assumedTestBase)
+        base = str(assumed) if assumed is not None else f'{MANIFEST_BASE}{suite}/syntax/'
+        entries = graph.value(manifest, mf.entries)
+        while entries is not None and entries != rdflib.RDF.nil:
+            entry = graph.value(entries, rdflib.RDF.first)
+            if entry is not None:
+                type_name = str(graph.value(entry, rdflib.RDF.type) or '').rsplit('#', 1)[-1]
+                if type_name.endswith('PositiveSyntax'):
+                    kind = 'positive'
+                elif type_name.endswith('NegativeSyntax'):
+                    kind = 'negative'
+                else:
+                    entries = graph.value(entries, rdflib.RDF.rest)
+                    continue
+                action = graph.value(entry, mf.action)
+                action_path = uri_path(action)
+                relative = action_path.relative_to(path.parent).as_posix()
+                cases.append({
+                    'id': str(entry).rsplit('#', 1)[-1],
+                    'kind': kind,
+                    'type': type_name,
+                    'path': str(action_path),
+                    'uri': f'{base}{relative}',
+                })
+            entries = graph.value(entries, rdflib.RDF.rest)
+    return cases
+
+
+def run_rdf12(root: Path, oracle_state: dict) -> dict:
+    """The four RDF 1.2 syntax suites through cortex-io and every available parser oracle.
+
+    Only acceptance is compared: cortex-io reads every positive case and refuses every negative
+    case, and each oracle's verdict is set against the suite's expected verdict as well as against
+    cortex-io, so the reading shows both implementations' distance from RDF 1.2.
+    """
+    jobs = []
+    index: dict[str, dict] = {}
+    cases_by_suite: dict[str, list[dict]] = {}
+    for suite, fmt in RDF12_SUITES:
+        cases = read_rdf12_syntax(root, suite)
+        cases_by_suite[suite] = cases
+        for case in cases:
+            key = f'{suite}:{case["id"]}'
+            index[key] = case
+            jobs.append({'id': key, 'format': fmt, 'path': case['path'], 'base': case['uri']})
+    decode = {row['id']: row for row in run_node({'decode': jobs})['decode']}
+
+    oracle_rows: dict[str, dict[str, dict]] = {'rdflib': {}, 'jena': {}, 'rdf4j': {}}
+    suite_fmt = {suite: fmt for suite, fmt in RDF12_SUITES}
+    for key, case in index.items():
+        suite = key.split(':', 1)[0]
+        accepted, detail = rdflib_accepts(case['path'], suite_fmt[suite], case['uri'])
+        oracle_rows['rdflib'][key] = {'accepted': accepted, 'detail': detail}
+    batch = [(key, suite_fmt[key.split(':', 1)[0]], case['path'], case['uri'])
+             for key, case in index.items()]
+    for oracle, available, java, classpath, klass in oracle_state['java_oracles']:
+        if not available:
+            continue
+        answers = run_java_oracle(java, classpath, klass, batch)
+        for key in index:
+            answer = answers.get(key)
+            oracle_rows[oracle][key] = (
+                {'accepted': answer['ok'], 'detail': answer['detail']} if answer is not None
+                else {'accepted': None, 'detail': 'no answer'}
+            )
+
+    suites: dict[str, dict] = {}
+    for suite, fmt in RDF12_SUITES:
+        suite_rows: dict[str, list[dict]] = {name: [] for name in ('rdflib', 'jena', 'rdf4j')}
+        for case in cases_by_suite[suite]:
+            key = f'{suite}:{case["id"]}'
+            cortex = verdict_from_refusals(decode[key]['refusals'])
+            for name in suite_rows:
+                answer = oracle_rows[name][key]
+                suite_rows[name].append({
+                    'id': case['id'], 'kind': case['kind'],
+                    'expected': case['kind'] != 'negative',
+                    'cortex': cortex, 'oracle': answer['accepted'],
+                    'detail': answer['detail'],
+                })
+        suites[suite] = {
+            'format': fmt,
+            'cases': len(cases_by_suite[suite]),
+            'cortexSuiteAgree': sum(
+                1 for case in cases_by_suite[suite]
+                if verdict_from_refusals(decode[f'{suite}:{case["id"]}']['refusals'])
+                == (case['kind'] != 'negative')
+            ),
+            'oracles': {name: agreement(rows) for name, rows in suite_rows.items()},
+        }
+    return {'source': f'{root}/rdf/rdf12', 'oracles': {'rdflib': {'available': True, 'version': rdflib.__version__}}, 'suites': suites}
+
+
 def collect_result_files(root: Path) -> list[Path]:
     """Every SPARQL query result document under `sparql/`, in path order."""
     sparql = root / 'sparql'
@@ -734,6 +860,7 @@ def build(root: Path | None) -> dict:
     }
     if root is not None:
         document['rdf'] = {'source': str(root), **run_rdf(root, state)}
+        document['rdf12'] = run_rdf12(root, state)
         document['sparqlResults'] = run_sparql_results(root, state)
     document['shacl'] = run_shacl(state)
     return document
@@ -751,6 +878,13 @@ def summarise(document: dict) -> str:
         for oracle, counts in suite['oracles'].items():
             parts.append(f'{oracle} {counts["agree"]}/{counts["compared"]}')
         lines.append(f'  {name:<14} cases {suite["cases"]:>3}  ' + '  '.join(parts))
+    for name, suite in document.get('rdf12', {}).get('suites', {}).items():
+        parts = []
+        for oracle, counts in suite['oracles'].items():
+            parts.append(f'{oracle} {counts["agree"]}/{counts["compared"]}')
+        lines.append(
+            f'  rdf12/{name:<12} cases {suite["cases"]:>3}  cortex {suite["cortexSuiteAgree"]}  ' + '  '.join(parts)
+        )
     for name, suite in document.get('sparqlResults', {}).get('suites', {}).items():
         parts = []
         for oracle, counts in suite['oracles'].items():

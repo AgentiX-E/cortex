@@ -66,6 +66,7 @@ import {
   type Term,
   type Token,
 } from '../../rdf/turtle.js';
+import { tripleLabelJson } from '../../rdf/term-label.js';
 
 const FORMAT_ID = 'turtle';
 const VERSION = '1';
@@ -98,6 +99,10 @@ function labelsOf(triple: ParsedTriple): Record<string, string> {
     objectKind: triple.object.kind,
     ...(triple.object.datatype === undefined ? {} : { objectDatatype: triple.object.datatype }),
     ...(triple.object.language === undefined ? {} : { objectLanguage: triple.object.language }),
+    ...(triple.object.direction === undefined ? {} : { objectDirection: triple.object.direction }),
+    ...(triple.object.triple === undefined
+      ? {}
+      : { objectTriple: tripleLabelJson(triple.object.triple) }),
   };
 }
 

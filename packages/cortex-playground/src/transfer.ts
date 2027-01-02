@@ -9,8 +9,9 @@
  *
  * - row chunks that carry cells become a `TableInput` (columns in first-seen order);
  * - symbol chunks whose labels name a subject, a predicate and an object become a `GraphInput`,
- *   with blank nodes and typed/tagged literals rebuilt as core `Term`s and a `graph` label kept
- *   as a named graph (which is how a TriG upload round-trips its graph names);
+ *   with blank nodes, typed/tagged literals, RDF 1.2 directional language tags and triple terms
+ *   rebuilt as core `Term`s and a `graph` label kept as a named graph (which is how a TriG upload
+ *   round-trips its graph names);
  * - anything else is refused with `not-representable` rather than guessed into a shape it is not.
  *
  * Pure value mapping apart from the `ingest` call, so every branch is asserted with hand-built
@@ -25,6 +26,7 @@ import { portalTenant } from './tenant.js';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const RDF_DIR_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString';
 
 /** One refusal from a conversion: an ingestion reason or the portal's own `not-representable`. */
 export type ConvertRefusal = {
@@ -50,6 +52,63 @@ function termFromLabel(text: string): Term {
     : { kind: 'iri', value: text };
 }
 
+type LabelRecord = Readonly<Record<string, unknown>>;
+
+function directionOf(raw: unknown): 'ltr' | 'rtl' | undefined | null {
+  if (raw === undefined) return undefined;
+  return raw === 'ltr' || raw === 'rtl' ? raw : null;
+}
+
+/** Rebuild one labelled term, including a triple term's recursive `{subject, predicate, object}`. */
+function termFromLabelRecord(label: LabelRecord): Term | undefined {
+  const kind = label['kind'];
+  const text = label['text'];
+  if (typeof kind !== 'string' || typeof text !== 'string') return undefined;
+  if (kind === 'iri') return { kind: 'iri', value: text };
+  if (kind === 'blank') {
+    return text.startsWith('_:') && text.length > 2
+      ? { kind: 'blank', label: text.slice(2) }
+      : undefined;
+  }
+  if (kind === 'literal') {
+    const language = label['language'];
+    const direction = directionOf(label['direction']);
+    if (direction === null) return undefined;
+    if (typeof language !== 'string' && direction !== undefined) return undefined;
+    const datatype =
+      typeof label['datatype'] === 'string'
+        ? label['datatype']
+        : language === undefined
+          ? XSD_STRING
+          : direction === undefined
+            ? RDF_LANG_STRING
+            : RDF_DIR_LANG_STRING;
+    return {
+      kind: 'literal',
+      value: text,
+      datatype,
+      ...(typeof language === 'string' ? { language } : {}),
+      ...(direction === undefined ? {} : { direction }),
+    };
+  }
+  if (kind === 'triple') {
+    const nested = label['triple'];
+    return typeof nested === 'object' && nested !== null
+      ? tripleTermFrom(nested as LabelRecord)
+      : undefined;
+  }
+  return undefined;
+}
+
+function tripleTermFrom(record: LabelRecord): Term | undefined {
+  const subject = termFromLabelRecord(record['subject'] as LabelRecord);
+  const predicate = termFromLabelRecord(record['predicate'] as LabelRecord);
+  const object = termFromLabelRecord(record['object'] as LabelRecord);
+  if (subject === undefined || object === undefined) return undefined;
+  if (predicate === undefined || predicate.kind !== 'iri') return undefined;
+  return { kind: 'triple', subject, predicate, object };
+}
+
 function objectFromLabels(labels: Readonly<Record<string, string>>): Term | undefined {
   const kind = labels['objectKind'];
   const value = labels['object'];
@@ -60,15 +119,36 @@ function objectFromLabels(labels: Readonly<Record<string, string>>): Term | unde
       ? { kind: 'blank', label: value.slice(2) }
       : undefined;
   }
+  if (kind === 'triple') {
+    const raw = labels['objectTriple'];
+    if (raw === undefined) return undefined;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    return tripleTermFrom(parsed as LabelRecord);
+  }
   if (kind !== 'literal') return undefined;
   const language = labels['objectLanguage'];
+  const direction = directionOf(labels['objectDirection']);
+  if (direction === null) return undefined;
+  if (direction !== undefined && language === undefined) return undefined;
   const datatype =
-    labels['objectDatatype'] ?? (language === undefined ? XSD_STRING : RDF_LANG_STRING);
+    labels['objectDatatype'] ??
+    (language === undefined
+      ? XSD_STRING
+      : direction === undefined
+        ? RDF_LANG_STRING
+        : RDF_DIR_LANG_STRING);
   return {
     kind: 'literal',
     value,
     datatype,
     ...(language === undefined ? {} : { language }),
+    ...(direction === undefined ? {} : { direction }),
   };
 }
 

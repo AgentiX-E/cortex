@@ -625,18 +625,18 @@ def test_live_reading_decodes_both_shacl_suites(reading: dict) -> None:
 
     core12 = reading['shacl']['core12']
     assert core12['files'] == 197
-    assert core12['parsed'] == 187
-    assert core12['unparsed'] == 10
-    assert len(core12['unparsedFiles']) == 10
-    assert core12['withShapes'] == 164
+    assert core12['parsed'] == 197
+    assert core12['unparsed'] == 0
+    assert core12['unparsedFiles'] == []
+    assert core12['withShapes'] == 174
     assert core12['empty'] == 23
-    assert core12['chunks'] == 524
-    assert core12['shapesMatched'] == 524
+    assert core12['chunks'] == 552
+    assert core12['shapesMatched'] == 552
     assert core12['violations'] == 0
     assert core12['readback'] is True
-    assert core12['statementMatch'] == 187
+    assert core12['statementMatch'] == 197
     assert core12['statementMismatch'] == 0
-    assert core12['detectedShapes'] == 164
+    assert core12['detectedShapes'] == 174
     assert core12['missedShapes'] == []
     assert core12['emptyAfterDetection'] == 0
     assert core12['emptyDetectionFiles'] == []
@@ -645,7 +645,7 @@ def test_live_reading_decodes_both_shacl_suites(reading: dict) -> None:
         'shapesCompared': 301,
         'valuesCompared': 553,
         'mismatches': 0,
-        'skipped': 0,
+        'skipped': 10,
         'mismatchList': [],
         'matched': True,
     }
@@ -686,6 +686,11 @@ def test_committed_evidence_records_the_reading() -> None:
         'mismatchList': [],
         'matched': True,
     }
-    assert evidence['shacl']['core12']['chunks'] == 524
-    assert evidence['shacl']['core12']['unparsed'] == 10
+    assert evidence['shacl']['core12']['chunks'] == 552
+    assert evidence['shacl']['core12']['parsed'] == 197
+    assert evidence['shacl']['core12']['unparsed'] == 0
     assert evidence['shacl']['core12']['rdflib']['matched'] is True
+    # rdflib 7.6 cannot read the 10 SHACL 1.2 files that use RDF 1.2 triple terms; cortex-io now
+    # parses them, so those files are skipped by the oracle and the remaining 301 shapes still
+    # compare with 0 mismatches.
+    assert evidence['shacl']['core12']['rdflib']['skipped'] == 10
