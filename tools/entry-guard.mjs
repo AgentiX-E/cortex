@@ -161,10 +161,11 @@ const PLAN = {
       // `js-port.ts`), round 258 the last JavaScript one (`sh:JSFunction` declarations and
       // `callJsFunction`), round 259 the SPARQL counterpart (`sh:SPARQLFunction` declarations
       // and `callSparqlFunction`), and round 260 the SHACL-AF §6.4 function expressions (the
-      // `shaclFunction` node expression and `callFunctionExpression`): 63 files, 1,200,344 B
-      // (1172 KiB); 1172 x 1.08 = 1265.8 KiB, recorded as 1265 so the budget stays under its own
+      // `shaclFunction` node expression and `callFunctionExpression`), and round 261 the SHACL-AF
+      // 1.0 legacy node expression spellings with the reading-cycle guard: 63 files, 1,204,719 B
+      // (1176 KiB); 1176 x 1.08 = 1270.1 KiB, recorded as 1270 so the budget stays under its own
       // arithmetic.
-      budget: 1265 * 1024,
+      budget: 1270 * 1024,
     },
   ],
   'packages/cortex-ai': [

@@ -1941,7 +1941,9 @@ constraints (§19), `sh:JSValidator` JavaScript constraint components (§22) and
 JavaScript rules (§21) — all three over the host-injected `JsPort` — together with `sh:JSFunction`
 function declarations and their `callJsFunction` contract (§23) and the SPARQL-based
 `sh:SPARQLFunction` declarations with `callSparqlFunction` (§24), SHACL-AF §6.4 function
-expressions that call a declared function from a node expression (§25), all
+expressions that call a declared function from a node expression (§25), the SHACL-AF 1.0 spelling
+of the node expression types beside the SHACL 1.2 `shnex:` library (`sh:this`, `sh:path` with
+`sh:nodes`, `sh:filterShape` with `sh:nodes`, `sh:intersection`, `sh:union`, §26), all
 six property path constructors, and shapes read from RDF rather than from a literal. That is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
 loads a pinned snapshot of the W3C suite (121 files, 98 approved cases, digest `512a8e3f4beba453`),
 runs every case, and prints the counts a reader needs in one line.
@@ -2043,7 +2045,7 @@ read into `ShapesGraph.jsFunctions` and called through `callJsFunction`, which b
 arguments by local name over the same `JsPort` and applies the SHACL-JS §8.2 conversion. Round 259 added the SPARQL counterpart: `sh:SPARQLFunction` (§24), one `sh:ask` or `sh:select`
 with its prefix lines, read into `ShapesGraph.sparqlFunctions` and called through
 `callSparqlFunction`, which pre-binds each argument to the parameter's `$name` variable over the
-`QueryPort` and answers the ASK boolean or the first solution's single result variable. Round 260 closed the §6.4 loop: a node expression that is one `<iri> ( ... )` triple whose predicate names a declared function reads its object as a well-formed SHACL list, evaluates the arguments, calls the function once per combination of argument nodes through the same two contracts (an argument that yields no node holds its position as `undefined`, so a mandatory parameter answers `none` and an optional one is left out without shifting the rest) and de-duplicates the result nodes. That branch also repaired the two call contracts' missing-argument check from a count to a position, which a call with an optional parameter before a missing mandatory one used to pass.
+`QueryPort` and answers the ASK boolean or the first solution's single result variable. Round 260 closed the §6.4 loop: a node expression that is one `<iri> ( ... )` triple whose predicate names a declared function reads its object as a well-formed SHACL list, evaluates the arguments, calls the function once per combination of argument nodes through the same two contracts (an argument that yields no node holds its position as `undefined`, so a mandatory parameter answers `none` and an optional one is left out without shifting the rest) and de-duplicates the result nodes. That branch also repaired the two call contracts' missing-argument check from a count to a position, which a call with an optional parameter before a missing mandatory one used to pass. Round 261 reads the SHACL-AF 1.0 spelling of the same seven node expression types (`sh:this`, `sh:path` with an optional `sh:nodes`, `sh:filterShape` with `sh:nodes`, `sh:intersection`, `sh:union`) beside the 1.2 `shnex:` library, mapping each form onto the expression that already means it (`sh:this` to the focus-node var, the path with `sh:nodes` to a de-duplicated flat map over every start node, the union to a de-duplicated concatenation), and guards the reader against an expression that nests itself: a cycle is the problem `the node expression <termKey> is recursive` rather than a stack overflow.
 `sh:expression` left that list in round 219 with the node-expression library, `sh:target` left it
 in round 252 with the SPARQL custom targets (§17), and `sh:sparql`, `sh:rule` and `sh:entailment`
 left it in round 216: `validateShapes`

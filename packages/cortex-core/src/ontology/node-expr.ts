@@ -447,6 +447,14 @@ type ReadContext = {
   readonly shaclFunctions: ReadonlySet<string>;
   readonly bodies: Map<string, NodeExpr>;
   readonly reading: Set<string>;
+  /**
+   * The blank nodes on the path the reader is currently descending through. A nested expression
+   * that names one of them again is a cycle, which SHACL-AF §6 forbids outright ("a node
+   * expression cannot recursively contain itself"): answering it with a problem keeps a malformed
+   * shapes graph from exhausting the call stack. A sibling that reuses the same subexpression is
+   * not a cycle, because the node leaves the set when its own read returns.
+   */
+  readonly visiting: Set<string>;
 };
 
 /**
@@ -467,16 +475,39 @@ export function readNodeExpression(
   shaclFunctions: ReadonlySet<string> = new Set(),
 ): NodeExpr {
   return readExpression(
-    { index, functions, shaclFunctions, bodies: new Map(), reading: new Set() },
+    {
+      index,
+      functions,
+      shaclFunctions,
+      bodies: new Map(),
+      reading: new Set(),
+      visiting: new Set(),
+    },
     term,
   );
 }
 
 function readExpression(context: ReadContext, term: Term): NodeExpr {
-  const { index } = context;
-  if (term.kind === 'iri' || term.kind === 'literal' || term.kind === 'triple') {
-    return { kind: 'constant', term };
+  if (term.kind === 'iri') {
+    // SHACL-AF §6.2 keeps one IRI out of the constant terms: `sh:this` is the focus node
+    // expression (§6.1), which reads to the same node as the SHACL 1.2 `shnex:var "focusNode"`.
+    return term.value === `${SH}this`
+      ? { kind: 'var', name: 'focusNode' }
+      : { kind: 'constant', term };
   }
+  if (term.kind === 'literal' || term.kind === 'triple') return { kind: 'constant', term };
+  const key = termKey(term);
+  if (context.visiting.has(key)) return problem(`the node expression ${key} is recursive`);
+  context.visiting.add(key);
+  try {
+    return readBlankExpression(context, term);
+  } finally {
+    context.visiting.delete(key);
+  }
+}
+
+function readBlankExpression(context: ReadContext, term: Term): NodeExpr {
+  const { index } = context;
   const quads = index.match({ s: term });
   if (quads.length === 0) return { kind: 'empty' };
   const properties = new Map<string, Term[]>();
@@ -691,6 +722,65 @@ function readExpression(context: ReadContext, term: Term): NodeExpr {
       node: readExpression(context, members[0] as Term),
       shape: readExpression(context, members[1] as Term),
     };
+  }
+
+  // SHACL-AF 1.0 §6.3–§6.7: the same expression types written in the `sh:` namespace, which is
+  // the spelling SHACL-AF 1.0 (and pySHACL) uses beside the SHACL 1.2 `shnex:` library above. A
+  // blank node reaches these rules only when no 1.2 keyword claimed it; the legacy syntax is then
+  // read as strictly as the 1.2 one, so an unexpected predicate is a problem rather than a silent
+  // first match. Nothing new enters the AST: each form reads to the expression that already means
+  // it.
+  if (properties.has(`${SH}filterShape`)) {
+    const extra = allow([`${SH}filterShape`, `${SH}nodes`]);
+    if (extra !== undefined) return fail(`a filter shape expression states ${extra}`);
+    const shapeTerm = one(`${SH}filterShape`);
+    const nodesTerm = one(`${SH}nodes`);
+    if (shapeTerm === undefined || nodesTerm === undefined) {
+      return fail('a filter shape expression needs sh:filterShape and sh:nodes');
+    }
+    const shape = readShapeReference(index, shapeTerm, 'sh:filterShape');
+    if (shape.problem !== undefined) return fail(shape.problem);
+    return {
+      kind: 'filterShape',
+      shape: shape.shape as string,
+      nodes: readExpression(context, nodesTerm),
+    };
+  }
+  if (properties.has(`${SH}path`)) {
+    const extra = allow([`${SH}path`, `${SH}nodes`]);
+    if (extra !== undefined) return fail(`a path expression states ${extra}`);
+    const pathTerm = one(`${SH}path`) as Term;
+    const read = readPath(index, pathTerm);
+    if ('issue' in read) return fail('sh:path is not a well-formed SHACL property path');
+    const nodesTerm = one(`${SH}nodes`);
+    const path: NodeExpr = {
+      kind: 'pathValues',
+      path: read.path,
+      ...(pathTerm.kind === 'iri' ? { pathIri: pathTerm.value } : {}),
+    };
+    if (nodesTerm === undefined) return path;
+    // §6.5 reads the values of the path from every node the `sh:nodes` expression produces. The
+    // 1.2 `shnex:focusNode` parameter takes a single node, so the union over start nodes is
+    // written as a flat map over those nodes, de-duplicated because the result is a set.
+    return {
+      kind: 'distinct',
+      expr: { kind: 'flatMap', expr: path, nodes: readExpression(context, nodesTerm) },
+    };
+  }
+  for (const local of ['intersection', 'union'] as const) {
+    if (!properties.has(`${SH}${local}`)) continue;
+    const article = local === 'intersection' ? 'an' : 'a';
+    const extra = allow([`${SH}${local}`]);
+    if (extra !== undefined) return fail(`${article} ${local} expression states ${extra}`);
+    const members = readList(index, one(`${SH}${local}`) as Term);
+    if (members === null) return fail(`sh:${local} is not a well-formed SHACL list`);
+    if (members.length < 2)
+      return fail(`${article} ${local} expression needs at least two members`);
+    const read = members.map((member) => readExpression(context, member));
+    if (local === 'intersection') return { kind: 'intersection', members: read };
+    // §6.7 produces the set of nodes in any member's result set; the 1.2 `shnex:concat` keeps
+    // order and repeats, so the legacy union is that concatenation followed by `distinct`.
+    return { kind: 'distinct', expr: { kind: 'concat', members: read } };
   }
 
   // No built-in function matched. The remaining forms are the SPARQL functions (§5), the custom

@@ -5451,3 +5451,50 @@ orphan, and no paid run was dispatched; round cost ¥0.
   cases, 756 lines); `cortex-io` untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap
   95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656);
   round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 66. Status after round 261
+
+- **Reading, not a new evaluator.** The SHACL-AF 1.0 spelling of the seven node expression types
+  (`sh:this`, a constant IRI or literal, `[ ex:f ( … ) ]`, `[ sh:path P ]` with an optional
+  `sh:nodes`, `[ sh:filterShape S ; sh:nodes N ]`, `[ sh:intersection ( … ) ]`,
+  `[ sh:union ( … ) ]`) now reads beside the SHACL 1.2 `shnex:` library. Each legacy form maps to
+  the AST kind that already means it — `sh:this` to `var "focusNode"`, the path to `pathValues`,
+  the path with `sh:nodes` to `distinct(flatMap(pathValues(P), N))`, the filter shape to
+  `filterShape`, the intersection to `intersection` and the union to `distinct(concat(…))` — so no
+  AST kind, no host callback, no signature and no export changed. A blank node reaches the legacy
+  rules only when no 1.2 keyword claimed it; the legacy syntax is read as strictly as the 1.2 one
+  (an extra or repeated predicate is a named problem, `sh:intersection` and `sh:union` need at
+  least two members as §6.6/§6.7 say, a malformed path or non-list is a named problem).
+- **A guard the reader was missing.** SHACL-AF §6 forbids a node expression from containing itself;
+  `_:e shnex:limit 1 ; shnex:nodes _:e` used to overflow the call stack with a `RangeError`.
+  `ReadContext.visiting` now tracks the blank nodes on the reading path and answers the problem
+  `the node expression <termKey> is recursive`; a sibling reusing the same subexpression still
+  reads, because the node leaves the set when its own read returns.
+- **Portal.** Unchanged: the page binds no port and runs no script, so a legacy expression in a
+  playground validation reaches the host callbacks the same way a 1.2 one does; `cortex-io`
+  unchanged (42/42 input, 21/21 export).
+- **Tests and gates.** Core **3,080 tests in 128 files** (3,069 → +11, a new
+  `ontology-node-expr-legacy.test.ts`); playground **1,112 in 86 files** unchanged; whole tree
+  **13,333 in 724 files**. `node-expr.ts` coverage **99.23 / 97.42 / 100 / 99.58** (up from
+  99.19 / 97.29 / 100 / 99.56), `shapes.ts` unchanged at 99.05 / 96.95 / 98.47 / 99.86, core
+  aggregate **99.60 / 98.53 / 99.72 / 99.87**; `coverage:gate` 536 files × 4 dimensions / 32
+  exempt / 0 ratcheted. The five SHACL suite readings hold (core 98/98, core12 173/173, sparql
+  23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0); export census **3,939 / 2,358 / 1,581
+  in 36 groups** with no export added (the new reader is internal, so no baseline rebuild was
+  needed); capability ledger 184 reached / 150 named by none. `guard:entry` holds with the core
+  `./ontology` budget re-derived from the 1.08 rule (closure 63 files, 1,200,344 → 1,204,719 B;
+  budget 1,265 → 1,270 KiB); playground portable root 67 files / 934,476 B ≤ 941,056 B;
+  `guard:bundle` every subpath `+0` after the core `./ontology` baseline moved 107,549 →
+  **107,837 B gzip (+288, +0.27%)** and the header gained "The eleventh move: SHACL-AF 1.0 legacy
+  node expressions, round 261". The release candidate was re-emitted and matches in one `--check`
+  (8 packages, 31 gates, publishable): `cortex-core` 399 files / 5,474,195 B / `a9cbba0ac03d…`; `cortex-playground` 240 files /
+  3,322,446 B unchanged; `cortex-io` 360 files / 4,076,654 B unchanged. `guard:install` 8 packages,
+  1,728 files, 7,010 KiB; `guard:assemble` 46 fields / 40 forwarded / 6 explained / 0 open;
+  `guard:browser` 24 checks; `manual:check` 12 pages / 114 examples / 97/97 options / 24
+  specifiers; `corpus:census` 290.42 / assemble 1,871.53 / stored 2,100.95 ms / ratio 0.16x;
+  `docs:crosscheck` 84 of 85 with 1 skipped over 416 documents; `format` passes; `pnpm check`
+  exits 0 in 12m51s; pytest 4,948 passed / 54 skipped / 331 subtests.
+  `node-expr.ts` +94/−4 lines, `ontology-node-expr-legacy.test.ts` new (11 cases); `cortex-io`
+  untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
+  92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
+  confirmed spend ¥1,100.323819.

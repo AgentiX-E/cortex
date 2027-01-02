@@ -172,6 +172,16 @@ const REPO = resolve(HERE, '..');
  * declaration tables and forwards to the existing call contracts. Neither a SPARQL engine nor a
  * JavaScript runtime enters the bundle; a consumer that writes no §6.4 call pays 482 B and no
  * behaviour change.
+ *
+ * ## The eleventh move: SHACL-AF 1.0 legacy node expressions, round 261
+ *
+ * `./ontology` 107,549 -> 107,837 B gzip (+288, +0.27%). The bytes are the `sh:` reader branches
+ * beside the `shnex:` library (`sh:this` as the focus-node var, `sh:path` with an optional
+ * `sh:nodes` read as a de-duplicated flat map over every start node, `sh:filterShape` with
+ * `sh:nodes`, `sh:intersection`, `sh:union` as a de-duplicated concatenation) plus the
+ * `ReadContext.visiting` guard that turns a self-nesting blank node into the problem
+ * `the node expression <termKey> is recursive` instead of a stack overflow. No new AST kind and
+ * no new dependency; a graph that writes neither spelling pays 288 B and no behaviour change.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 

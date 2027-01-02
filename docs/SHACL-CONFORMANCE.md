@@ -69,6 +69,7 @@ network. With no arguments the tool verifies the committed files against the man
 | JavaScript functions | `sh:JSFunction` with `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.jsFunctions` and invoked through `callJsFunction` over the same `JsPort`, with the §8.2 result conversion (§23) |
 | SPARQL functions | `sh:SPARQLFunction` with one `sh:ask` or `sh:select`, `sh:parameter` in the SHACL-AF §5.2 order and an optional `sh:returnType`, declared on `ShapesGraph.sparqlFunctions` and invoked through `callSparqlFunction` over the `QueryPort`, with the §5.4 result reading (§24) |
 | function expressions | a node expression that is one `ex:f ( ... )` triple whose predicate names a declared `sh:SPARQLFunction` or `sh:JSFunction`: the object is a well-formed SHACL list of node expressions and the call runs once per combination of argument nodes (SHACL-AF §6.4) over the same `QueryPort` / `JsPort` (§25) |
+| legacy node expressions | the SHACL-AF 1.0 spelling of the seven node expression types beside the SHACL 1.2 `shnex:` library: `sh:this`, constant IRI/literal, `[ sh:path P ]` with an optional `sh:nodes`, `[ sh:filterShape S ; sh:nodes N ]`, `[ sh:intersection ( … ) ]` and `[ sh:union ( … ) ]` (§26) |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
 | shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
@@ -96,7 +97,9 @@ cannot claim a capability the code does not have.
   `callJsFunction` over that port (§23). Since round 259 a `sh:SPARQLFunction` is read into
   `ShapesGraph.sparqlFunctions` and called through `callSparqlFunction` over the `QueryPort`
   (§24), and since round 260 a node expression that calls a declared function of either kind
-  reaches both contracts (§25).
+  reaches both contracts (§25). Since round 261 the SHACL-AF 1.0 spelling of the node expression
+  types (`sh:this`, `sh:path` with `sh:nodes`, `sh:filterShape` with `sh:nodes`, `sh:intersection`,
+  `sh:union`) is read beside the 1.2 library (§26).
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -1185,11 +1188,10 @@ shorthand, which this reader does not accept, because §6.4's own rule names a l
   accepts `jsPort` on its request for the same reason. A host that binds no `callFunction` on
   `NodeExprHost` still fails by name (`the function expression <iri> was not evaluated: the host
   binds no SHACL function`) rather than silently answering nothing.
-- **Limits.** The SHACL-AF 1.0 spelling of the other node expression forms (`sh:this`, `sh:path`,
-  `sh:filterShape` with `sh:nodes`, `sh:intersection`, `sh:union`) is still not read — only the
-  call form is new; the SHACL 1.2 `shnex:` library remains the reader for those. The playground
-  binds no port, so a playground expression that calls a SPARQL or JS function reports the
-  no-port failure; `cortex-io` is unchanged.
+- **Limits.** The SHACL 1.2 single-argument shorthand (`[ ex:f 4 ]`) is still refused; the SHACL
+  playground binds no port, so a playground expression that calls a SPARQL or JS function reports
+  the no-port failure; `cortex-io` is unchanged. The SHACL-AF 1.0 spelling of the other node
+  expression forms is no longer a limit: round 261 reads it (§26).
 - **Tests.** `ontology-function-expressions.test.ts` is new with twenty cases: a two-argument
   `shnex:pathValues` call into `sh:SPARQLFunction` with the exact port request, the read keeping
   the declaration on the graph and out of `shapes`/`ignored`, a zero-argument ASK (`rdf:nil`
@@ -1211,3 +1213,66 @@ shorthand, which this reader does not accept, because §6.4's own rule names a l
   carries a §6.4 call to a declared `sh:SPARQLFunction` or `sh:JSFunction`, so the evidence is the
   SHACL-AF §6.4 text, the pySHACL 0.40.2 source (`nodes_from_node_expression`,
   `pyshacl/extras/js/function.py`) and the unit suite.
+
+## 26. SHACL-AF 1.0 legacy node expressions and a reading-cycle guard (round 261)
+
+The SHACL-AF 1.0 Working Group Note wrote the seven node expression types in the `sh:` namespace
+(`sh:this`, `sh:path`, `sh:filterShape` with `sh:nodes`, `sh:intersection`, `sh:union`); the SHACL
+1.2 Node Expressions draft rewrote them as the `shnex:` library §12 already reads. Round 261 reads
+the 1.0 spelling as well, so a shapes graph written by a 1.0 engine — pySHACL and TopBraid both
+speak it — evaluates here too. The two vocabularies live in different namespaces, so a blank node
+reaches the legacy rules only when no 1.2 keyword claimed it; when both spellings appear on one
+blank node, the 1.2 branch reports the `sh:` predicate as an extra property.
+
+- **Reading.** The legacy syntax is enforced as strictly as the 1.2 syntax: `allow` refuses extra
+  and repeated predicates (`a path expression states <iri>`, `an intersection expression states
+  <iri>`), and each form reports its own problem — `sh:union is not a well-formed SHACL list`,
+  `a union expression needs at least two members` (§6.6/§6.7 say "at least two members"; pySHACL
+  accepts a one-member list), `sh:path is not a well-formed SHACL property path`,
+  `a filter shape expression needs sh:filterShape and sh:nodes`, `sh:filterShape is not a shape`.
+- **No new AST kind.** Every legacy form reads to the expression that already means it:
+  - `sh:this` is the focus node expression (§6.1), the same `var "focusNode"` node
+    `shnex:var "focusNode"` reads to, and it is excluded from the constant terms (§6.2 excludes it
+    by name: every other IRI and literal is still a constant).
+  - `[ sh:path P ]` is a `pathValues` over the property path `P` from the focus node, with the
+    `sh:values` derived values of that path included, exactly as the 1.2 spelling reads.
+  - `[ sh:path P ; sh:nodes N ]` is the values of `P` from **every** node `N` produces (§6.5:
+    "all nodes produced by N"): `distinct(flatMap(pathValues(P), N))`. The 1.2 `shnex:focusNode`
+    parameter takes one node, so the multi-start reading is a flat map over the start nodes,
+    de-duplicated because the result is a set. pySHACL 0.40.2 ignores `sh:nodes` here
+    (`nodes_from_node_expression` starts only from the focus node; a fixture with two `sh:children`
+    labels answers `[]`), so this reading is more faithful to the note than its reference code.
+  - `[ sh:filterShape S ; sh:nodes N ]` reads as the `filterShape` of §12 (with `readShapeReference`
+    on `S`). pySHACL 0.40.2 reaches its filter-shape branch only with `# pragma: no cover` and
+    raises `AttributeError: 'RdfLibDataGraph' object has no attribute 'sparql_mode'`.
+  - `[ sh:intersection ( … ) ]` reads as `intersection`; `[ sh:union ( … ) ]` reads as
+    `distinct(concat(…))`, because §6.7 produces the set of nodes in any result set while the 1.2
+    `shnex:concat` keeps order and repeats.
+- **Reading-cycle guard.** SHACL-AF §6 forbids a node expression from containing itself as a nested
+  expression, and the reader had no guard: `_:e shnex:limit 1 ; shnex:nodes _:e` overflowed the
+  call stack (`RangeError: Maximum call stack size exceeded`) instead of failing as a value.
+  `ReadContext.visiting` now holds the blank nodes on the current reading path; a nested reference
+  to one is the problem `the node expression <termKey> is recursive`. A sibling that reuses the
+  same subexpression is a DAG, not a cycle, and still reads.
+- **Wiring.** None: the change is inside `node-expr.ts`. `readNodeExpression` keeps its signature,
+  and every existing caller — the shape walk, rules, the standalone entry point — reaches the
+  legacy forms without changes. A legacy `sh:path` blank node is also read by the shapes walk as
+  an implicit property shape (any blank node with `sh:path` is one); it carries no constraint and no
+  target, so it imposes nothing.
+- **Tests.** `ontology-node-expr-legacy.test.ts` is new with eleven cases: `sh:this` against the
+  constant terms (including the no-focus failure), a legacy path with sequence and inverse paths,
+  `sh:nodes` over two start nodes with a shared label answered once, a filter-shape expression
+  through the shape graph, intersection and a union with set semantics (and `sh:this` as a union
+  member), the two vocabularies nested in each other, every named problem above (single-member
+  lists, a non-list, a literal path, an unknown path form, an extra predicate on path, filter shape
+  and union, a missing `sh:nodes`, a literal `filterShape`, both forms on one node, a repeated
+  `sh:union`), the cycle guard on both spellings plus a shared sibling that must still read,
+  `sh:expression` with `[ sh:path ex:flag ]` as a validation constraint (false and missing fail,
+  true passes), the SHACL-AF §6.4 example as a `sh:TripleRule` object over a `sh:SPARQLFunction`
+  with two legacy path arguments (one call per fixpoint pass), and the implicit property shape a
+  legacy expression leaves behind. Coverage: `node-expr.ts` **99.23 / 97.42 / 100 / 99.58**
+  (statements / branches / functions / lines, up from 99.19 / 97.29 / 100 / 99.56), `shapes.ts`
+  unchanged at 99.05 / 96.95 / 98.47 / 99.86. The five W3C suite readings are unchanged (core 98/98,
+  core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0): no W3C suite
+  carries a legacy-spelling node expression, so the evidence is the SHACL-AF §6 text, the pySHACL
+  0.40.2 source and the runs recorded in cortex-docs, plus this unit suite.
