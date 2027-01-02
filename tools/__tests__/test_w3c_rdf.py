@@ -224,12 +224,13 @@ def test_export_roundtrip_reads_back_through_rdflib(reading: dict) -> None:
         assert row['failed'] == 0, fmt
         assert row['passed'] >= 413, fmt
         assert row['refused'] == 1, fmt
-    # RDF/XML refuses what XML 1.0 cannot carry (C0 controls, and predicate IRIs whose local part is
-    # not an NCName) plus the empty graph; no representable case fails the round trip.
+    # RDF/XML refuses what XML 1.0 cannot carry (C0 controls: 18 cases) plus the empty graph that
+    # the portal refuses as an upload (1 case); every representable case, including URN predicates
+    # split at ':', now passes the round trip.
     rdfxml = export['byFormat']['rdfxml']
     assert rdfxml['failed'] == 0
-    assert rdfxml['passed'] >= 387
-    assert rdfxml['refused'] == 27
+    assert rdfxml['passed'] >= 395
+    assert rdfxml['refused'] == 19
 
 
 def test_committed_evidence_records_the_reading() -> None:

@@ -297,8 +297,24 @@ describe('rdfxml', () => {
       rdfxmlDocument([{ s: iri(EX + 's'), p: iri(EX + 'bad name'), o: literal('x') }], prefixes),
     ).toThrow('IRI "http://example.org/bad name" cannot be written as an XML qualified name');
     expect(() =>
-      rdfxmlDocument([{ s: iri(EX + 's'), p: iri('urn:thing'), o: literal('x') }], prefixes),
+      rdfxmlDocument(
+        [{ s: iri(EX + 's'), p: iri('http://example.org/1name'), o: literal('x') }],
+        prefixes,
+      ),
     ).toThrow('cannot be written as an XML qualified name');
+    expect(() =>
+      rdfxmlDocument([{ s: iri(EX + 's'), p: iri('urn:ex:'), o: literal('x') }], prefixes),
+    ).toThrow('cannot be written as an XML qualified name');
+    expect(
+      rdfxmlDocument([{ s: iri(EX + 's'), p: iri('urn:ex:p'), o: literal('x') }], prefixes),
+    ).toBe(
+      `<?xml version="1.0" encoding="utf-8"?>\n` +
+        `<rdf:RDF xmlns:rdf="${RDF}" xmlns:ns1="urn:ex:">\n` +
+        `  <rdf:Description rdf:about="${EX}s">\n` +
+        `    <ns1:p>x</ns1:p>\n` +
+        `  </rdf:Description>\n` +
+        `</rdf:RDF>\n`,
+    );
     expect(() =>
       rdfxmlDocument([{ s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('bad\u0001') }], prefixes),
     ).toThrow('text contains U+0001, which XML 1.0 cannot carry');

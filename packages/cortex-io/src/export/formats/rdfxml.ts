@@ -8,9 +8,11 @@
  *
  * Two RDF/XML constraints get a named refusal instead of a malformed document:
  *
- * - A predicate (or datatype) IRI must split into a namespace and an XML NCName local part. An IRI
- *   whose local part is not an NCName (a space, a leading digit) cannot be a property element, so
- *   `qname` refuses it by name. The element's prefix is allocated on demand (`ns1`, `ns2`, …).
+ * - A predicate (or datatype) IRI must split into a namespace and an XML NCName local part. The
+ *   split uses the caller prefixes first, then the last '#', '/' or ':' whose suffix is an NCName
+ *   (so `urn:ex:p` becomes namespace `urn:ex:` and local `p`). An IRI with no such split (a space,
+ *   a leading digit, a trailing separator) cannot be a property element, so `qname` refuses it by
+ *   name. The element's prefix is allocated on demand (`ns1`, `ns2`, …).
  * - XML 1.0 has no character reference for C0 controls, so text carrying one is refused rather
  *   than written as a document that no parser will accept.
  */
@@ -49,9 +51,23 @@ function createQNameTable(prefixes: PrefixMap): {
       usedBase.set(best.prefix, best.namespace);
       return { text: best.text, prefix: best.prefix };
     }
-    const boundary = Math.max(value.lastIndexOf('#'), value.lastIndexOf('/'));
-    const local = boundary === -1 ? '' : value.slice(boundary + 1);
-    if (boundary === -1 || !qnameLocal(local)) {
+    // The QName boundary is the last '#', '/' or ':' whose suffix is an XML NCName. The colon
+    // case is what makes URNs writable (`urn:ex:p` splits into namespace `urn:ex:` and local `p`),
+    // the same fallback Jena's SplitIRI applies for XML names; walking backwards keeps the longest
+    // namespace when the last separator leaves a local part that is not an NCName (a trailing
+    // separator, a leading digit).
+    let boundary = -1;
+    let local = '';
+    for (let index = value.length - 1; index >= 0; index -= 1) {
+      const char = value[index];
+      if (char !== '#' && char !== '/' && char !== ':') continue;
+      const candidate = value.slice(index + 1);
+      if (!qnameLocal(candidate)) continue;
+      boundary = index;
+      local = candidate;
+      break;
+    }
+    if (boundary === -1) {
       throw new ExportError(
         'invalid-input',
         `IRI "${value}" cannot be written as an XML qualified name`,

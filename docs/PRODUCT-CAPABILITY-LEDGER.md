@@ -109,7 +109,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (69 product exports)
+## The boundary (68 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -194,9 +194,9 @@ The four-level certification ladder (O-122 to O-124) lives in `cortex-core/ontol
 
 `applyCertification`, `attestCertification`, `startCertification`
 
-### proactive-continuity-contract-exports (2)
+### proactive-continuity-contract-exports (1)
 
-Two contract exports of the issue #9 proactive profile are reached by the suites and documented for hosts rather than by `memory.ts`: `transition` is the single-event lifecycle step whose product path runs through `transitionOutcome`, and `DEFAULT_OVERLAP_THRESHOLD` is the documented default callers may pass explicitly to the gate. The profile is opt-in and deliberately not wired into the default path, so these two stay boundary exports until a host calls them; recording them names the capability they serve instead of deleting an export a host is meant to read.
+One contract export of the issue #9 proactive profile is reached by the suites and documented for hosts rather than by `memory.ts`: `DEFAULT_OVERLAP_THRESHOLD` is the documented default callers may pass explicitly to the gate. `transition` left this group in round 267 because the portal's proactive replay (`packages/cortex-playground/src/proactive-replay.ts`) now drives the single-event lifecycle step after a raising. The profile is opt-in and deliberately not wired into the default path, so the constant stays a boundary export until a host reads it; recording it names the capability it serves instead of deleting an export a host is meant to read.
 
-`DEFAULT_OVERLAP_THRESHOLD`, `transition`
+`DEFAULT_OVERLAP_THRESHOLD`
 

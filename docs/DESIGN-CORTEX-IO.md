@@ -667,8 +667,9 @@ injected port the host supplies, not a runtime dependency added to this package 
   `text/{wikitext,dsn}.ts` and `adapters/text/{wikitext,dsn}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
-  313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
-  failures.
+  313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,460/2,484 with zero
+  failures (every remaining refusal is XML 1.0 input it cannot carry: 18 C0-control literals and
+  the one empty graph the portal refuses as an upload).
 - W3C JSON-LD 1.1 `toRdf` suite (`tools/w3c-jsonld-suite.py`): 468/468 (346 positive, 106
   negative, 16 syntax); the committed reading is `cortex-docs/evidence/w3c-jsonld-suite.json`.
 - W3C SPARQL results suite (`tools/w3c-sparql-results-suite.py`): **527/527** across the four

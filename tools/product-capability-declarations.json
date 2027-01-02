@@ -552,10 +552,9 @@
     },
     {
       "category": "proactive-continuity-contract-exports",
-      "rationale": "Two contract exports of the issue #9 proactive profile are reached by the suites and documented for hosts rather than by `memory.ts`: `transition` is the single-event lifecycle step whose product path runs through `transitionOutcome`, and `DEFAULT_OVERLAP_THRESHOLD` is the documented default callers may pass explicitly to the gate. The profile is opt-in and deliberately not wired into the default path, so these two stay boundary exports until a host calls them; recording them names the capability they serve instead of deleting an export a host is meant to read.",
+      "rationale": "One contract export of the issue #9 proactive profile is reached by the suites and documented for hosts rather than by `memory.ts`: `DEFAULT_OVERLAP_THRESHOLD` is the documented default callers may pass explicitly to the gate. `transition` left this group in round 267 because the portal's proactive replay (`packages/cortex-playground/src/proactive-replay.ts`) now drives the single-event lifecycle step after a raising. The profile is opt-in and deliberately not wired into the default path, so the constant stays a boundary export until a host reads it; recording it names the capability it serves instead of deleting an export a host is meant to read.",
       "symbols": [
-        "DEFAULT_OVERLAP_THRESHOLD",
-        "transition"
+        "DEFAULT_OVERLAP_THRESHOLD"
       ]
     }
   ]

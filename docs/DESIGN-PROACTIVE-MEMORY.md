@@ -113,9 +113,14 @@ unique ids, layer coverage and that each command's package and test file exist.
   no `Date.now`, no `Math.random`; a source-scan test asserts this.
 - No new dependency; no model call; no new retriever. Cross-session and window ranking reuse
   `selectSessionBudget` and `selectTurnsWithinBudget`.
-- `dueAt` follows issue #9 §3.2 literally: it is the expiry moment (`now >= dueAt` reports
-  `expired`), and a live loop whose `dueAt` lies in the future reports `not-due`. A loop that must be
-  raised immediately is stored without `dueAt`. This is recorded as an open contract question
-  rather than silently redefined.
+- `dueAt` is a TTL (expiry) stamp only — the adjudicated Option A reading of issue #9 §3.2, whose
+  literal semantics are kept unchanged: `now >= dueAt` reports `expired`, and a live loop whose
+  `dueAt` is in the future reports `not-due`, so a loop that carries `dueAt` is never raised.
+  **Reminder timing is host-scheduled**: a host that wants "remind me at T" stores the loop
+  without `dueAt` and calls `consult` when its own clock reaches T. A host that uses `dueAt` as a
+  TTL must expire the loop itself (`transition(loop, 'expire', now)` through the open-loop store)
+  because `consult` is pure and never writes a status, and `carryOver` keeps every `open` or
+  `armed` loop — an un-expired loop past its `dueAt` would otherwise be carried forever. No public
+  contract field, status or schema string changed in this adjudication.
 - Public benchmark numbers are not claimed in this document. The adapters were exercised on fixed
   fixtures and deterministic arms; no external model or dataset download ran here.

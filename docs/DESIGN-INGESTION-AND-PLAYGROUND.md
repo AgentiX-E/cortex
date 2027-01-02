@@ -5805,3 +5805,44 @@ lives, and the gate readings that moved.
   follows the issue text and is recorded in `docs/DESIGN-PROACTIVE-MEMORY.md` as an open contract
   question rather than silently reinterpreted. No model was called, no dependency was added, no
   npm package was published, and the round cost ¥0.
+
+## 72. Status after round 267
+
+- **RDF/XML qualified names.** The RDF/XML serialiser now splits a predicate or datatype IRI at
+  the last `#`, `/` or `:` whose suffix is an XML NCName, walking backwards until a valid split is
+  found (`src/export/formats/rdfxml.ts`). URN predicates such as `urn:ex:p` therefore serialise as
+  a generated prefix over `urn:ex:` instead of being refused, which is the fallback Jena's
+  `SplitIRI` applies for XML names; an IRI whose every candidate suffix is not an NCName (a space,
+  a leading digit, a trailing separator) is still refused by name. The W3C RDF 1.1 reading was
+  re-taken: decoding 993/993, export round trip **2,460/2,484** with zero failures (RDF/XML
+  395/414, 19 refused: 18 literals carrying XML 1.0 C0 controls and the one empty graph the portal
+  refuses as an upload). The committed reading is `cortex-docs/evidence/w3c-rdf-suite.json`.
+- **`dueAt` adjudication (Option A).** Issue #9's open contract question is settled in favour of
+  Option A with no contract change: `dueAt` stays a TTL (expiry) stamp, reminder timing is
+  host-scheduled, and a host using `dueAt` must expire the loop itself because `consult` is pure
+  and `carryOver` keeps every open or armed loop. `docs/DESIGN-PROACTIVE-MEMORY.md` records the
+  decision and its consequences.
+- **Portal proactive replay.** `packages/cortex-playground/src/proactive-replay.ts` adds
+  `replayProactive`, a pure function that runs `decideProactive` step by step over a script of open
+  loops and observations, applying the same bookkeeping as a real raising (spoken ledger entry plus
+  the `speak` transition) so later steps see what a stored session would see. `GET /proactive`
+  renders a no-script form (session id, one loop per line, one observation per line, confidence
+  and overlap thresholds); `POST /proactive` parses the multipart form — refusing a blank loop or
+  observation list, a threshold outside [0, 1] and a session id that is blank, email-shaped or
+  credential-shaped by name — and renders one row per step (status, reason, intention, score,
+  digest prefix) with the silence counts by reason. The studio navigation links to the page. The
+  replay always runs with the switch on and creates loops without `dueAt`, so `switch-off`,
+  `expired`, `not-due` and `already-spoken` are reachable in the cascade contract but not through
+  this replay; the page reports every reason's count so a zero is visible rather than hidden.
+- **Tests and gates.** `cortex-playground` carries 91 files / 1,175 tests (two new files, 9 new
+  cases); `cortex-io` stays at 77 files / 1,123 tests; `proactive-replay.ts` is at 100% on all four
+  dimensions. The export census baseline was rebuilt for the six new exports: 4,151 exports, 2,451
+  with a caller, 1,700 orphans (1,446 local + 254 unreferenced) across 37 groups, with
+  `ProactiveReplayInput` recorded in `proactive-continuity-api` and `transition` leaving the
+  boundary group of the capability ledger because the replay now calls it. `install-smoke` packs
+  8 packages / 1,839 files / 7,186 KiB; the release candidate was re-emitted with `cortex-io`
+  360 files / 4,079,022 B (`40d046142f70…`) and `cortex-playground` 249 files / 3,527,829 B
+  (`d4e85a741a51…`), the other six packages byte-identical.
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0. The replay shows what the pure cascade decides for the thresholds it is
+  given; it is not an evaluation arm and reports no accuracy figure.

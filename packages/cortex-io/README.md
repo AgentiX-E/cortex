@@ -744,8 +744,10 @@ isomorphic to the original graph. `tools/w3c-rdf-suite.py` additionally writes t
 suite reading (`evidence/w3c-rdf-suite.json` in `cortex-docs`): the five syntax suites read
 993/993 through the decoders (Turtle 313, N-Triples 70, N-Quads 87, TriG 357, RDF/XML 166), and the
 export round trip over 414 eval inputs × six syntaxes passes 413 per format for
-Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 387 for RDF/XML (27 refused:
-non-NCName IRIs, C0 controls, one empty graph), 0 failed. `tools/w3c-jsonld-suite.py` reads
+Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 395 for RDF/XML (19 refused:
+18 literals carrying XML 1.0 C0 controls and one empty graph), 0 failed. Predicate IRIs split at the
+last `#`, `/` or `:` whose suffix is an NCName, so URN predicates such as `urn:ex:p` are written as
+a generated prefix plus local name instead of being refused. `tools/w3c-jsonld-suite.py` reads
 `w3c/json-ld-api`'s `toRdf-manifest.jsonld` (`evidence/w3c-jsonld-suite.json`): the `jsonld` decoder
 passes **468/468** — 346 positive evaluations, 106 negative evaluations matched by specification
 error code, 16 positive syntax tests — measured through the built dist entry.

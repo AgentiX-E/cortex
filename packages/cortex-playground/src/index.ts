@@ -93,6 +93,8 @@ export {
   renderVocabularyPage,
   renderClifPage,
   renderXtmPage,
+  renderProactiveReplayFormPage,
+  renderProactiveReplayPage,
 } from './portal.js';
 export type { CardWorkspaceOutcome, PortalPage } from './portal.js';
 export {
@@ -608,3 +610,9 @@ export {
   sessionViewComponent,
 } from './session-view.js';
 export type { SessionEvidenceView, SessionViewInput } from './session-view.js';
+export { replayProactive } from './proactive-replay.js';
+export type {
+  ProactiveReplay,
+  ProactiveReplayInput,
+  ProactiveReplayStep,
+} from './proactive-replay.js';

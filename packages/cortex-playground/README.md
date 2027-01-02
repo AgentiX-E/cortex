@@ -1758,3 +1758,18 @@ and `POST /api/consolidate?name=` answers `{ schedule }`.
 consume stored summaries, recalled evidence and open loops and carry counts, closed status names
 and bounded identifiers only; a missing dataset becomes a gap badge, and no decision logic or store
 access lives in the portal. Every tree produced from any input passes `validateComponent`.
+
+## Proactive replay
+
+`replayProactive` runs the pure proactive decision cascade over a script of open loops and
+observations without a store, a clock or a model: each step calls `decideProactive` and, on a
+`speak`, records the spoken ledger entry and applies the `speak` transition to the winning loop so
+the rest of the replay sees what a stored session would see. `GET /proactive` renders a no-script
+form (session id, one loop per line, one observation per line, confidence and overlap thresholds)
+and `POST /proactive` renders one row per step with status, reason, intention, score and digest
+prefix plus the silence counts by reason; a blank loop or observation list, a threshold outside
+[0, 1] and a refused session id (blank, email-shaped or credential-shaped) are 400 with the
+reason named. `renderProactiveReplayFormPage` and `renderProactiveReplayPage` build the two
+documents, and the studio navigation links to the page. The replay always runs with the switch on
+and without `dueAt`, so `switch-off`, `expired`, `not-due` and `already-spoken` are not reachable
+through it even though their counts are displayed.

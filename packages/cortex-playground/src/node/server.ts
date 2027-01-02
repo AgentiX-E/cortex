@@ -45,6 +45,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { normalizeSessionId } from '@agentix-e/cortex-core';
 import { parseNTriples } from '@agentix-e/cortex-core/ontology';
 import type { JsPort } from '@agentix-e/cortex-core/ontology';
 import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-io';
@@ -111,7 +112,11 @@ import {
   renderReasoningPage,
   renderSparqlFormPage,
   renderSparqlPage,
+  renderProactiveReplayFormPage,
+  renderProactiveReplayPage,
 } from '../portal.js';
+import { replayProactive } from '../proactive-replay.js';
+import type { ProactiveReplay } from '../proactive-replay.js';
 import type { CardWorkspaceOutcome } from '../portal.js';
 import { renderOpenUi } from '../openui.js';
 import {
@@ -882,6 +887,47 @@ type BatchValidationForm = {
  * Read the SPARQL workbench form: `query`, optional `data` and `format` (`turtle` by default).
  * A missing or blank query is refused; an unknown format is refused by name rather than guessed.
  */
+function replayThreshold(raw: string | undefined, fallback: number, name: string): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new HttpProblem(400, `${name} must be a number between 0 and 1`);
+  }
+  return value;
+}
+
+function replayLines(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+function proactiveReplayOf(fields: Readonly<Record<string, string>>): ProactiveReplay {
+  const sessionRaw = (fields['session'] ?? '').trim();
+  let sessionId: string;
+  try {
+    sessionId = normalizeSessionId(sessionRaw === '' ? 'replay' : sessionRaw);
+  } catch (error) {
+    throw new HttpProblem(400, `session id refused: ${(error as Error).message}`);
+  }
+  const loopTexts = replayLines(fields['loops']);
+  const observationTexts = replayLines(fields['observations']);
+  if (loopTexts.length === 0) {
+    throw new HttpProblem(400, 'the proactive replay form needs at least one open loop line');
+  }
+  if (observationTexts.length === 0) {
+    throw new HttpProblem(400, 'the proactive replay form needs at least one observation line');
+  }
+  return replayProactive({
+    sessionId,
+    loopTexts,
+    observationTexts,
+    threshold: replayThreshold(fields['threshold'], 0.5, 'threshold'),
+    overlapThreshold: replayThreshold(fields['overlap'], 0.4, 'overlap'),
+  });
+}
+
 function sparqlFormOf(fields: Readonly<Record<string, string>>): {
   readonly query: string;
   readonly data: string;
@@ -1762,6 +1808,15 @@ export function createPlaygroundHandler(
       const sparql = sparqlFormOf(form.fields);
       const outcome = sparqlOverText(sparql.query, sparql.data, sparql.format);
       sendHtml(res, renderSparqlPage(outcome));
+      return;
+    }
+    if (method === 'GET' && path === '/proactive') {
+      sendHtml(res, renderProactiveReplayFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/proactive') {
+      const form = await readStudioForm(req);
+      sendHtml(res, renderProactiveReplayPage(proactiveReplayOf(form.fields)));
       return;
     }
     if (method === 'GET' && path === '/openui') {

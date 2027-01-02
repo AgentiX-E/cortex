@@ -12,6 +12,7 @@ import { exportMetadata } from '@agentix-e/cortex-io';
 import type { QueryOutcome, Term } from '@agentix-e/cortex-core/ontology';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
+import type { ProactiveReplay, ProactiveReplayStep } from './proactive-replay.js';
 import type { CardConflict, CardProblem, CardReplica, MergeOutcome, MemoryCard } from './cards.js';
 import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
@@ -3260,4 +3261,86 @@ export function renderOpenUiPage(outcome: OpenUiRender): string {
     '<nav class="pg-export"><p><a href="/openui">Write another program</a> · ' +
     '<a href="/studio">Back to the studio</a></p></nav></main>';
   return documentOf('Cortex playground — OpenUI result', body);
+}
+
+const PROACTIVE_REPLAY_LOOPS = 'send the expense report\nbook the flight';
+const PROACTIVE_REPLAY_OBSERVATIONS = 'the expense report is due friday\nthe flight is booked';
+
+/**
+ * Render the proactive replay form: a session id, one open loop per line, one observation per
+ * line and the two thresholds the cascade reads. The form posts multipart to `/proactive`; no
+ * script runs and nothing is stored.
+ */
+export function renderProactiveReplayFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Proactive replay</h1>' +
+    '<p class="pg-notes">Replay the pure proactive decision cascade over one script of open loops ' +
+    'and observations. Each step shows which loop would be raised and why the others stay ' +
+    'silent; no store is read, no model is called and nothing leaves this request.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/proactive" enctype="multipart/form-data">' +
+    '<p><label>Session id <input name="session" type="text" value="replay" size="24"></label></p>' +
+    '<p><label>Open loops (one per line) ' +
+    '<textarea name="loops" rows="4" cols="80" required>' +
+    escapeHtml(PROACTIVE_REPLAY_LOOPS) +
+    '</textarea></label></p>' +
+    '<p><label>Observations (one per line) ' +
+    '<textarea name="observations" rows="4" cols="80" required>' +
+    escapeHtml(PROACTIVE_REPLAY_OBSERVATIONS) +
+    '</textarea></label></p>' +
+    '<p><label>Confidence threshold ' +
+    '<input name="threshold" type="number" step="0.05" min="0" max="1" value="0.5"></label> ' +
+    '<label>Overlap threshold ' +
+    '<input name="overlap" type="number" step="0.05" min="0" max="1" value="0.4"></label></p>' +
+    '<p><button type="submit">Replay</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — proactive replay', body);
+}
+
+function replayStepRow(step: ProactiveReplayStep): string {
+  const decision = step.decision;
+  const intention = decision.intentionId === null ? '—' : decision.intentionId;
+  return (
+    '<tr>' +
+    `<td>${String(step.step)}</td>` +
+    `<td>${escapeHtml(step.observation)}</td>` +
+    `<td><code>${escapeHtml(decision.status)}</code></td>` +
+    `<td><code>${escapeHtml(decision.reason)}</code></td>` +
+    `<td>${escapeHtml(intention)}</td>` +
+    `<td>${decision.score.toFixed(3)}</td>` +
+    `<td><code>${escapeHtml(decision.observationDigest.slice(0, 8))}</code></td>` +
+    '</tr>'
+  );
+}
+
+/**
+ * Render one replay: per-step decisions in script order, the totals, and the silence counts by
+ * reason. The observation and loop text is escaped text; the decision fields are closed values.
+ */
+export function renderProactiveReplayPage(replay: ProactiveReplay): string {
+  const reasons = Object.entries(replay.byReason)
+    .map(([reason, count]) => `<li><code>${escapeHtml(reason)}</code>: ${String(count)}</li>`)
+    .join('');
+  const rows = replay.steps.map(replayStepRow).join('');
+  const content =
+    `<p class="pg-metric">Steps: ${String(replay.steps.length)} · speak: ${String(replay.spoken)}` +
+    ` · silent: ${String(replay.silent)}</p>` +
+    `<p class="pg-notes">Session <code>${escapeHtml(replay.sessionId)}</code>, ` +
+    `${String(replay.loops)} loop(s), threshold ${String(replay.threshold)}, overlap ` +
+    `${String(replay.overlapThreshold)}. The spoken ledger and the loop statuses carry from one ` +
+    'step to the next, exactly as a stored session would see them.</p>' +
+    '<table class="pg-table"><thead><tr><th>#</th><th>Observation</th><th>Status</th>' +
+    '<th>Reason</th><th>Intention</th><th>Score</th><th>Digest</th></tr></thead>' +
+    `<tbody>${rows}</tbody></table>` +
+    `<h2>Silence counts</h2><ul class="pg-failures">${reasons}</ul>`;
+  const body =
+    '<main class="pg-portal"><h1>Proactive replay result</h1>' +
+    `<section class="pg-panel">${content}</section>` +
+    '<nav class="pg-export"><p><a href="/proactive">Replay another script</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf('Cortex playground — proactive replay result', body);
 }
