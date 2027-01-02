@@ -214,5 +214,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # 111 with the SKOS vocabulary and SHACL shapes inspection example in the cortex-playground
     # README (round 194); 112 with the merge-preview and browser sync client examples added to the
     # same README (round 225); 114 with the telemetry/context-augmenter example added to §6.1.5 of
-    # the manual in round 227.
-    assert '114 example(s) compiled' in result.stdout
+    # the manual in round 227; 115 with the SHACL-JS runtime / JsPort binding example added to the
+    # cortex-playground README in round 262.
+    assert '115 example(s) compiled' in result.stdout

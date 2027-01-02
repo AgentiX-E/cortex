@@ -46,6 +46,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { parseNTriples } from '@agentix-e/cortex-core/ontology';
+import type { JsPort } from '@agentix-e/cortex-core/ontology';
 import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-io';
 import {
   createBuiltinRegistry,
@@ -229,6 +230,14 @@ export type PlaygroundServerOptions = {
    * state and make the budget one across them; the portal ships no shared backend of its own.
    */
   readonly limiter?: RateLimiter;
+  /**
+   * Optional host-injected JavaScript runtime for SHACL-JS (`JsPort`). When given, the validation
+   * and inference readings hand it to `validateShapes`/`executeRules`, so `sh:js` constraints,
+   * custom targets and validators, JavaScript rules and `sh:JSFunction` declarations actually run;
+   * absent, each of them reports the named `no JavaScript port is bound` failure and the portal
+   * stays script-free. `./node/js-port.js` carries a `node:vm` reference to pass here.
+   */
+  readonly jsPort?: JsPort;
   /**
    * Optional proposal book: when present beside `cards`, the `/proposals` routes list the
    * proposer's proposals and record a human approve or deny; without it those routes answer 404.
@@ -1361,6 +1370,7 @@ export function createPlaygroundHandler(
     auth,
     limits,
     limiter: injectedLimiter,
+    jsPort,
   } = options;
   const limiter = injectedLimiter ?? (limits === undefined ? undefined : createRateLimiter(limits));
   const proposer = injectedProposer ?? createDefaultProposer(options.env ?? process.env);
@@ -1665,12 +1675,18 @@ export function createPlaygroundHandler(
           throw new HttpProblem(400, 'a progress stream cannot be combined with a "format" export');
         }
         await streamBatchProgress(res, (onProgress) =>
-          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, onProgress),
+          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, jsPort, onProgress),
         );
         return;
       }
       if (form.format === 'json') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
+        const reading = await readValidationBatch(
+          form.shapes,
+          form.data,
+          tenant,
+          sparqlQueryPort,
+          jsPort,
+        );
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="batch-validation.json"',
@@ -1679,7 +1695,13 @@ export function createPlaygroundHandler(
         return;
       }
       if (form.format === 'turtle' || form.format === 'jsonld') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
+        const reading = await readValidationBatch(
+          form.shapes,
+          form.data,
+          tenant,
+          sparqlQueryPort,
+          jsPort,
+        );
         const report: MergedValidationReportExport = mergedValidationReportOf(reading, form.format);
         if (!report.ok) {
           const detail =
@@ -1697,7 +1719,13 @@ export function createPlaygroundHandler(
         return;
       }
       if (form.format === 'zip') {
-        const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
+        const reading = await readValidationBatch(
+          form.shapes,
+          form.data,
+          tenant,
+          sparqlQueryPort,
+          jsPort,
+        );
         const archive: MergedValidationArchive = mergedValidationArchiveOf(reading);
         if (!archive.ok) {
           const detail =
@@ -1720,7 +1748,7 @@ export function createPlaygroundHandler(
       sendHtml(
         res,
         renderBatchValidationPage(
-          await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort),
+          await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, jsPort),
         ),
       );
       return;
@@ -2012,7 +2040,13 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/validate') {
       const files = await readValidationUploads(req);
       if (files.format === 'json') {
-        const reading = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
+        const reading = await readValidation(
+          files.shapes,
+          files.data,
+          tenant,
+          sparqlQueryPort,
+          jsPort,
+        );
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="validation-report.json"',
@@ -2027,6 +2061,7 @@ export function createPlaygroundHandler(
           files.format,
           tenant,
           sparqlQueryPort,
+          jsPort,
         );
         if (!report.ok) {
           const detail = report.refusals
@@ -2042,7 +2077,13 @@ export function createPlaygroundHandler(
         res.end(report.text);
         return;
       }
-      const reading = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
+      const reading = await readValidation(
+        files.shapes,
+        files.data,
+        tenant,
+        sparqlQueryPort,
+        jsPort,
+      );
       sendHtml(res, renderValidationPage(reading));
       return;
     }
@@ -2052,7 +2093,13 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/infer') {
       const files = await readValidationUploads(req, 'inference');
-      const reading = await readInference(files.shapes, files.data, tenant, sparqlQueryPort);
+      const reading = await readInference(
+        files.shapes,
+        files.data,
+        tenant,
+        sparqlQueryPort,
+        jsPort,
+      );
       if (files.format === 'json') {
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
@@ -2176,12 +2223,18 @@ export function createPlaygroundHandler(
       const form = await readBatchValidationForm(req);
       if (wantsProgressStream(req)) {
         await streamBatchProgress(res, (onProgress) =>
-          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, onProgress),
+          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, jsPort, onProgress),
         );
         return;
       }
       sendJson(res, 200, {
-        batchValidation: await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort),
+        batchValidation: await readValidationBatch(
+          form.shapes,
+          form.data,
+          tenant,
+          sparqlQueryPort,
+          jsPort,
+        ),
       });
       return;
     }
@@ -2453,13 +2506,25 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/api/validate') {
       const files = await readValidationUploads(req);
-      const validation = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
+      const validation = await readValidation(
+        files.shapes,
+        files.data,
+        tenant,
+        sparqlQueryPort,
+        jsPort,
+      );
       sendJson(res, 200, { validation });
       return;
     }
     if (method === 'POST' && path === '/api/infer') {
       const files = await readValidationUploads(req, 'inference');
-      const inference = await readInference(files.shapes, files.data, tenant, sparqlQueryPort);
+      const inference = await readInference(
+        files.shapes,
+        files.data,
+        tenant,
+        sparqlQueryPort,
+        jsPort,
+      );
       sendJson(res, 200, { inference });
       return;
     }

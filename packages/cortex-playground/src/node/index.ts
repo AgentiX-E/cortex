@@ -43,5 +43,7 @@ export type {
 } from './server.js';
 
 export { createDefaultProposer } from './providers.js';
+export { DEFAULT_JS_TIMEOUT_MS, createNodeJsPort } from './js-port.js';
+export type { NodeJsPortOptions } from './js-port.js';
 export { SPARQL_DATA_FORMATS, answerJson, sparqlOverText } from './sparql-engine.js';
 export type { SparqlDataFormat } from './sparql-engine.js';

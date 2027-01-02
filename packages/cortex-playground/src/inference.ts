@@ -23,6 +23,7 @@
 
 import { codePointCompare, executeRules, readShapesGraph } from '@agentix-e/cortex-core/ontology';
 import type {
+  JsPort,
   Quad,
   QueryPort,
   ShaclRule,
@@ -161,6 +162,7 @@ function inferenceRun(
   data: ValidationInput,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): InferenceRun {
   const shapesFolded = foldValidationGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
@@ -183,6 +185,7 @@ function inferenceRun(
   const execution = executeRules(dataFolded.quads, graph, {
     trace: true,
     ...(queryPort === undefined ? {} : { queryPort }),
+    ...(jsPort === undefined ? {} : { jsPort }),
   });
   const trace = execution.trace ?? { layers: [], applications: [], derived: [], temporary: [] };
   const reading: Extract<InferenceReading, { readonly ok: true }> = {
@@ -225,8 +228,9 @@ export function inferenceOf(
   data: ValidationInput,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): InferenceReading {
-  return inferenceRun(shapes, data, tenant, queryPort).reading;
+  return inferenceRun(shapes, data, tenant, queryPort, jsPort).reading;
 }
 
 function checkUpload(upload: ValidationUpload): void {
@@ -247,11 +251,12 @@ export async function readInference(
   data: ValidationUpload,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): Promise<InferenceReading> {
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
   const pair = await decodeValidationPair(shapes, data, resolvedTenant);
   if (!pair.ok) return refusedReading(shapes.fileName, data.fileName, pair.refusals);
-  return inferenceRun(pair.shapes, pair.data, resolvedTenant, queryPort).reading;
+  return inferenceRun(pair.shapes, pair.data, resolvedTenant, queryPort, jsPort).reading;
 }

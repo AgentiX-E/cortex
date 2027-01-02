@@ -1276,3 +1276,105 @@ blank node, the 1.2 branch reports the `sh:` predicate as an extra property.
   core12 173/173, sparql 23/23 full 22, nodeexpr 284/284, rules 49/49, blocked 0): no W3C suite
   carries a legacy-spelling node expression, so the evidence is the SHACL-AF §6 text, the pySHACL
   0.40.2 source and the runs recorded in cortex-docs, plus this unit suite.
+
+## 27. A host runtime for SHACL-JS over a Node `vm` context (round 262)
+
+Rounds 253–258 gave `cortex-core` the five SHACL-JS mechanisms — constraint, target, rule, function
+and a §6.4 function expression — behind one contract, `JsPort` (`packages/cortex-core/src/ontology/
+js-port.ts`). The kernel decides what a shapes graph says and never executes JavaScript; a host
+binds a port or the shapes graph's `sh:js` is reported as not evaluated. Until this round the
+portal bound no port, so a `sh:js` constraint reached `/api/validate` as
+`no JavaScript port is bound`. Round 262 adds the Node edge's reference runtime,
+`packages/cortex-playground/src/node/js-port.ts` (`createNodeJsPort`), and the wiring that lets
+every portal entry point pass a `jsPort` through to the kernel.
+
+- **Where the runtime lives, and where it does not.** The runtime is a Node module under the
+  playground's `node` entry: `node:vm` is imported only there, the browser bundle imports nothing
+  from it, and `cortex-core` stays runtime-free. A host that prefers its own sandbox — a worker
+  thread, a separate process, a remote service — implements the same `JsPort` contract and passes
+  `startPlaygroundServer({ jsPort })`; nothing else in the portal changes.
+- **The sandbox.** Each call creates a fresh `vm` context holding only ECMAScript built-ins plus
+  the SHACL-JS API (`TermFactory`, `$data`, `$shapes`, `SHACL`). There is no `process`, `require`,
+  `fetch`, `Buffer` or `console`, and no state survives between calls because the context is never
+  reused. A wall-clock budget (`timeoutMs`, `DEFAULT_JS_TIMEOUT_MS = 1000`) covers both loading
+  the library closure and invoking the function; a script that spins is interrupted and answered
+  with `code: 'exception'` and the detail `the script timed out after <n> ms`.
+  `node:vm` is documented as not a security boundary against hostile code in the same process, so
+  this port never takes script text from the uploaded shapes graph: every `sh:jsLibraryURL` must
+  be registered by the host in the `libraries` record, and an unregistered URL — including a
+  prototype key such as `toString` — is refused with `code: 'library'`. It never fetches a URL and
+  never opens a file.
+- **§3 terms.** Each term becomes a frozen plain object with the note's fields — `uri` for a named
+  node, `id` for a blank node, `lex`/`language`/`datatype` for a literal (`language` is `''` when
+  the literal carries no tag; `datatype` is a named-node object) — and the four predicates
+  `isURI()`, `isBlankNode()`, `isLiteral()`, `equals(other)`. `equals` compares by the core term
+  key, so a term built by `TermFactory` equals the same term that came out of `$data`.
+  `Triple` carries `subject`/`predicate`/`object` and `equals`. A directional language tag
+  (`rdf:dirLangString`) has no separate §3 field; its `language` is spelled the way RDF 1.2 spells
+  it (`ar--ltr`) so the direction is not lost.
+- **§3.3 `TermFactory`.** `namedNode(uri)`; `blankNode(id?)` where a missing id is minted as
+  `jsc1`, `jsc2`, … per call; `literal(lex, languageOrDatatype?)` where the second argument is a
+  non-empty language tag (datatype `rdf:langString`) or a named-node object (the datatype) and an
+  absent one gives `xsd:string`. Every malformed call is an `exception` with a named message
+  rather than a coerced term.
+- **§3.2 `Graph.find(s, p, o)`.** Filters `request.data`; an absent argument or `null` is a
+  wildcard, anything else that is not a term object throws `Graph.find needs a term object or null
+as <role>`. The result is a synchronous iterator — `next()` gives a `Triple` or `null` once
+  exhausted, and `next()` after `close()` throws `the iterator is closed`.
+- **§4 `$shapes` and `SHACL.nodeConformsToShape`.** `$shapes` is `undefined`, as §4 requires of a
+  JavaScript-based function (pySHACL leaves it bound). §3.4's global is present and throws
+  `SHACL.nodeConformsToShape is not available through this port`: the contract carries no shapes
+  graph and no callback into the kernel, and a silent `false` would be a wrong answer rather than
+  a refusal.
+- **Triple terms.** A triple term (RDF 1.2) has no SHACL-JS term object in §3. Bound to a
+  function it is refused with `code: 'unsupported'` before the script runs; inside `$data` it
+  surfaces as an `exception` (`a triple term has no SHACL-JS term object`) when a `find` result
+  would need to present it. Nothing is invented to fill the gap.
+- **Result mapping.** The port answers the closed `JsResult` tree the kernel already reads:
+  a `constraint` answer maps `boolean`/`string`/`number`/term/`object`/`other` as §5 says; a
+  `target` answer must be an array and becomes `nodes` (a non-array is a `boolean` answer, a bad
+  member makes the whole answer `other`); a `rule` array becomes `triples`, each member a
+  three-element array or a `{ subject, predicate, object }` record; a `function` answer keeps
+  numbers, terms, booleans and arrays. Function parameters are read from the function's parameter
+  list and bound by name (`$name` ↔ binding key `name`), an unbound parameter receives `undefined`,
+  and a default value in the source does not shadow a missing binding.
+- **Comparison with pySHACL 0.40.2.** Its `pyshacl/extras/js/` runs scripts on `pyduktape2`
+  (Duktape) behind a JavaScript shim (`NamedNode`, `BlankNode`, `Literal`, `Triangle`,
+  `TermFactory`, `Graph`, `Iterator`). `sh:jsLibraryURL` is fetched through `urllib` when it is
+  `http(s)` and opened from disk otherwise; there is no timeout and no sandbox; `$shapes` is not
+  set to `undefined`; `SHACL.nodeConformsToShape` is absent from the shim. And when `pyduktape2` is
+  not installed, `validate(..., js=True)` prints `Extra "js" is not satisfied because requirement
+pyduktape2 is not installed` to stderr and answers `Conforms: True` — a declared check that did
+  not run reads as conformity. Cortex answers the opposite way: a missing port, an unregistered
+  library, an undefined function, a non-identifier name, a malformed binding or a script that
+  throws is a named failure on the result, never a pass.
+- **Wiring.** `validation.ts` (`validationOf`, `readValidation`, `validationReportOf`,
+  `readValidationReport`, `validationBatchOf`, `readValidationBatch` and the batch runner) and
+  `inference.ts` (`inferenceOf`, `readInference`) take an optional `jsPort` and forward it to
+  `validateShapes` / `executeRules`; `validationBatchOf`/`readValidationBatch` keep their fifth
+  positional `onProgress` by placing `jsPort` before it. `PlaygroundServerOptions` gains
+  `jsPort?: JsPort`, threaded through all thirteen handlers that reach the kernel.
+  `node/index.ts` exports `createNodeJsPort`, `NodeJsPortOptions` and `DEFAULT_JS_TIMEOUT_MS`.
+  With no port bound the portal's behaviour is unchanged: every `sh:js` reports
+  `… was not evaluated: no JavaScript port is bound`.
+- **Tests.** `node-js-port.test.ts` is new with twenty-one cases in five groups: the §3 API
+  (three term kinds, `TermFactory` defaults and cross-object `equals`, seven malformed factory
+  calls, `$data.find` filtering and exhaustion, the closed iterator, a non-term filter and a triple
+  term inside `$data`); the five purposes and their result trees (including a bad rule member and a
+  non-array target); refusals and the sandbox boundary (an unregistered URL and `toString`, a
+  non-identifier, an undefined and a non-function name, a triple-term binding, a throwing library,
+  a 25 ms timeout, `nodeConformsToShape`, absent `process`/`require`/`console`, a counter that
+  resets between calls, an empty parameter list and an arrow function); the portal readings over an
+  injected port (`readValidation` with no port reports the failure and no result, with the port it
+  reports `conforms: false` and the exact violation `{ focus, path, value, component:
+'sh:JSConstraintComponent', severity: 'Violation', sourceShape, message }`, an adult passes, the
+  batch reading conforms zero files; a `sh:rule` on a JavaScript rule infers `ex:area "56"` and
+  names the rule); and the server over a bound port (`/api/validate` with and without `jsPort`).
+  Playground **1,133 tests in 87 files** (1,112 → +21). Coverage: `js-port.ts`
+  **98.85 / 97.95 / 97.36 / 100**, `validation.ts` **99.46 / 97.89 / 100 / 100**,
+  `inference.ts` **100 / 97.56 / 100 / 100**, `server.ts` **99.63 / 98.81 / 98.92 / 99.84**,
+  playground aggregate **99.79 / 99.48 / 99.55 / 99.87**. `guard:entry` holds: the portable root
+  is 67 files / **934,945 B** (≤ 941,056 B; `node:vm` is reachable only from the control entry,
+  77 files), `guard:bundle` every subpath `+0`, `export-census --check` passes after the baseline
+  note was extended (export census 3,942 / 2,360 / 1,582 in 36 groups; the three new names are
+  recorded orphans).

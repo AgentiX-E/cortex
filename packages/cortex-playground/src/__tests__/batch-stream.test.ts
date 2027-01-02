@@ -147,6 +147,7 @@ describe('batch progress callbacks', () => {
       ],
       undefined,
       undefined,
+      undefined,
       (event) => events.push({ ...event }),
     );
     expect(reading.ok).toBe(true);
@@ -161,6 +162,7 @@ describe('batch progress callbacks', () => {
     const refused = await readValidationBatch(
       { fileName: 'empty-shapes.ttl', bytes: bytes('') },
       [{ fileName: 'data.ttl', bytes: bytes(BAD_DATA) }],
+      undefined,
       undefined,
       undefined,
       (event) => refusedEvents.push({ ...event }),

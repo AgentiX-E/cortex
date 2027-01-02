@@ -5498,3 +5498,80 @@ orphan, and no paid run was dispatched; round cost ¥0.
   untouched. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
   92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
   confirmed spend ¥1,100.323819.
+
+## 67. Status after round 262
+
+- **The host runtime the portal was missing.** Rounds 254–260 taught `cortex-core` the five
+  SHACL-JS mechanisms (constraint, target, rule, function and a §6.4 function expression) over the
+  `JsPort` contract, and the portal bound no port: every `sh:js` reached `/api/validate` as
+  `no JavaScript port is bound`. Round 262 adds the Node edge's reference runtime,
+  `packages/cortex-playground/src/node/js-port.ts` (465 lines, `createNodeJsPort`,
+  `NodeJsPortOptions`, `DEFAULT_JS_TIMEOUT_MS = 1000`), and the wiring that lets every portal entry
+  point carry a `jsPort` to the kernel. `node:vm` is imported only there; the browser bundle and
+  `cortex-core` stay runtime-free, and a host with its own sandbox passes it the same way
+  (`startPlaygroundServer({ jsPort })`).
+- **The sandbox.** Each call creates a fresh `vm` context holding only ECMAScript built-ins plus
+  `TermFactory`, `$data`, `$shapes` (`undefined`, as §4 requires of a JavaScript-based function)
+  and `SHACL`; there is no `process`, `require`, `fetch`, `Buffer` or `console`, and no state
+  survives between calls. `timeoutMs` (1,000 ms by default) covers both loading the script closure
+  and invoking the function; a spinning script is answered with `code: 'exception'` and the detail
+  `the script timed out after <n> ms`. Script text is never fetched and never read from disk: every
+  `sh:jsLibraryURL` must be registered by the host in the `libraries` record, and an unregistered
+  URL (including a prototype key such as `toString`) is refused with `code: 'library'`.
+- **The API mapped.** §3 term objects are frozen plain objects with the note's fields and the four
+  predicates, `equals` comparing by the core term key; `TermFactory.namedNode/blankNode/literal`
+  with the §3.3 defaults (`xsd:string`, `rdf:langString` for a language tag, minted blank ids
+  `jsc1`, `jsc2`, … per call); `$data.find(s, p, o)` as a synchronous iterator whose `next()`
+  answers `null` after the last triple and throws after `close()`, and whose filter argument must
+  be a term object or `null`. `SHACL.nodeConformsToShape` is present and throws — the contract
+  carries no shapes graph, and a silent `false` would be a wrong answer rather than a refusal. A
+  triple term (RDF 1.2) has no §3 term object: a binding is refused with `code: 'unsupported'`, and
+  one inside `$data` surfaces as an `exception` when a `find` result would need it. Results map onto
+  the closed `JsResult` tree the kernel already reads (`nodes` for a target array, `triples` for a
+  rule array of three-element arrays or `{ subject, predicate, object }` records, `other` for a
+  malformed one).
+- **Against pySHACL 0.40.2.** Its `pyshacl/extras/js/` runs scripts on `pyduktape2` behind a
+  JavaScript shim; `sh:jsLibraryURL` is fetched with `urllib` when it is `http(s)` and opened from
+  disk otherwise; there is no timeout and no sandbox; `$shapes` is not unbound for functions;
+  `SHACL.nodeConformsToShape` is absent. On a machine without `pyduktape2`, `validate(...,
+js=True)` prints a stderr line and answers `Conforms: True` for a graph that violates a `sh:js`
+  constraint — a declared check that did not run reads as conformity. Cortex answers a missing
+  port, an unregistered library, an undefined function, a non-identifier name, a malformed binding
+  or a throwing script with a named failure on the result, never a pass (§27 of
+  `docs/SHACL-CONFORMANCE.md`, appendix TT of cortex-docs).
+- **Wiring.** `validation.ts` (`validationOf`, `readValidation`, `validationReportOf`,
+  `readValidationReport`, `validationBatchOf`, `readValidationBatch` and the batch runner) and
+  `inference.ts` (`inferenceOf`, `readInference`) take an optional `jsPort` after `queryPort` and
+  forward it to `validateShapes`/`executeRules`; `validationBatchOf`/`readValidationBatch` place
+  `jsPort` before `onProgress`, so `onProgress` moves from fifth to sixth position and the two
+  call sites in `batch-stream.test.ts` pass the extra placeholder. `PlaygroundServerOptions` gains
+  `jsPort?: JsPort`, threaded through all thirteen handlers that reach the kernel; `node/index.ts`
+  exports `createNodeJsPort`, `NodeJsPortOptions` and `DEFAULT_JS_TIMEOUT_MS`. With no port bound
+  the portal answers as before (`sh:js on <shape> was not evaluated: no JavaScript port is
+bound`).
+- **Tests and gates.** Playground **1,133 tests in 87 files** (1,112 → +21, a new
+  `node-js-port.test.ts`, 776 lines): the §3 API, the five purposes and their result trees, the
+  refusals and the sandbox boundary (unregistered URL and `toString`, non-identifier, undefined and
+  non-function names, a triple-term binding, a throwing library, a 25 ms timeout,
+  `nodeConformsToShape`, absent `process`/`require`/`console`, a counter that resets between
+  calls), the portal readings over an injected port (a `sh:js` violation with its exact result
+  record, a passing adult, a batch reading, a `sh:rule` inferring `ex:area "56"`), and the server
+  over a bound port. Coverage: `js-port.ts` **98.85 / 97.95 / 97.36 / 100**, `validation.ts`
+  **99.46 / 97.89 / 100 / 100**, `inference.ts` **100 / 97.56 / 100 / 100**, `server.ts`
+  **99.63 / 98.81 / 98.92 / 99.84**, playground aggregate **99.79 / 99.48 / 99.55 / 99.87**.
+  `guard:entry` holds with the portable root at 67 files / **934,945 B** (≤ 941,056 B; the control
+  entry that names `node:vm` is 77 files / 1,087,232 B); `guard:bundle` every subpath `+0`;
+  export census **3,942 / 2,360 / 1,582 in 36 groups** after the baseline note was extended (the
+  three new names are recorded orphans; `JsOutcome` and `JsRequest` are no longer orphans);
+  `coverage:gate` **537 files × 4 dimensions / 32 exempt / 0 ratcheted** (537 because `js-port.ts`
+  joins the gated set; playground 78 files, 99.80 / 99.48 / 99.55 / 99.88); `guard:install` 8
+  packages, **1,731 files, 7,028 KiB**; `guard:neutrality` 6,617 files / 0 hits; whole tree
+  **13,354 tests in 725 files**, pytest **4,948 passed / 54 skipped / 331 subtests**;
+  `manual:check` 12 pages / 115 examples / 97/97 options / 24 specifiers; `docs:crosscheck` 84 of 85
+  over 416 documents; `pnpm check` exits 0 in **17m35s**. The
+  release candidate was re-emitted and matches in one `--check` (8 packages, 31 gates,
+  publishable): `cortex-playground` 240 → **243 files**, 3,322,446 → **3,382,325 B**, digest
+  `e4a5f9a9b202…` → `e231d69777ed…`; the other seven packages unchanged (`cortex-core` 399 files /
+  5,474,195 B, `cortex-io` 360 files / 4,076,654 B). SOTA position unchanged (`S1` 94.55% vs
+  Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
+  `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.

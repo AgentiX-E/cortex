@@ -1111,9 +1111,10 @@ input that is not an RDF graph is refused by name (`shapes-not-a-graph`, `data-n
 shapesFileName, dataFileName, shapesFormat, dataFormat, shapeCount, ignored, conforms, results,
 focusCensus }` plus `failures` when a check could not execute (an unsupported `sh:entailment`
 regime, a refused, missing-port or malformed `sh:sparql` or `sh:target` query, a failing
-`sh:rule`, a `sh:js` JavaScript constraint — the kernel reads `sh:js` since round 254 but the
-portal binds no `JsPort`, so such a shape reports the named failure `sh:js on <shape> was not
-evaluated: no JavaScript port is bound` — or a SHACL-JS custom target, `sh:target` with
+`sh:rule`, a `sh:js` JavaScript constraint — the kernel reads `sh:js` since round 254, and a
+shape reports the named failure `sh:js on <shape> was not evaluated: no JavaScript port is bound`
+unless the host binds a `JsPort` (the Node entry ships `createNodeJsPort`; see the SHACL-JS
+runtime below) — or a SHACL-JS custom target, `sh:target` with
 `sh:JSTarget` or a `sh:JSTargetType` instance, which reports `sh:target on <shape> was not
 evaluated: no JavaScript port is bound`, or a `sh:JSRule` rule, which reports `sh:rule on <shape>
 was not executed: no JavaScript port is bound` when `sh:entailment sh:Rules` runs it, or a custom
@@ -1471,6 +1472,54 @@ result page (table, ASK boolean or CONSTRUCT statements); `POST /api/sparql` acc
 and answers `{ sparql: { kind, variables, rows } | { kind, boolean } | { kind, count, quads } }`;
 a refusal answers 400 `sparql refused (syntax|unsupported|limit): …`.
 
+## The SHACL-JS runtime and the JsPort binding
+
+`cortex-core/ontology` declares `JsPort` and never runs JavaScript itself; the Node entry ships the
+reference runtime, `createNodeJsPort({ libraries, timeoutMs? })`, built on `node:vm`. Every call
+gets a fresh context holding only ECMAScript built-ins plus the SHACL-JS API (`TermFactory`,
+`$data`, `$shapes`, `SHACL`): there is no `process`, `require`, `fetch`, `Buffer` or `console`, and
+no state survives between calls. `timeoutMs` (default `DEFAULT_JS_TIMEOUT_MS = 1000`) covers both
+loading the script closure and invoking the function, so a script that spins is answered with a
+named `exception` refusal (`the script timed out after <n> ms`). Script text is never fetched and
+never read from disk: every `sh:jsLibraryURL` must be registered in `libraries`, and an
+unregistered URL (including a prototype key such as `toString`) is refused with `code: 'library'`.
+
+The runtime maps the SHACL-JS JavaScript API (§3) onto core terms: frozen `NamedNode` (`uri`),
+`BlankNode` (`id`) and `Literal` (`lex`, `language`, `datatype`) objects with `isURI()`,
+`isBlankNode()`, `isLiteral()` and `equals()`; `TermFactory.namedNode`, `blankNode(id?)` (a minted
+id is `jsc1`, `jsc2`, … per call) and `literal(lex, languageOrDatatype?)` (default `xsd:string`, a
+language tag gives `rdf:langString`, a named node gives the datatype); `$data.find(s, p, o)` as a
+synchronous iterator with `next()`/`close()`. `$shapes` is `undefined`, as §4 requires of a
+JavaScript-based function, and `SHACL.nodeConformsToShape` throws instead of answering a wrong
+`false`. A triple term has no SHACL-JS term object: bound to a function it is refused with
+`code: 'unsupported'`, and inside `$data` it surfaces as an `exception`.
+
+`startPlaygroundServer` and `createPlaygroundHandler` accept `jsPort?: JsPort`, threaded to every
+route that reaches `validateShapes` or `executeRules`. `validationOf`, `readValidation`,
+`validationReportOf`, `readValidationReport`, `validationBatchOf` and `readValidationBatch` take an
+optional `jsPort` after `queryPort` (`readValidationBatch(shapes, data, tenant?, queryPort?,
+jsPort?, onProgress?)` keeps its `onProgress` last), and `inferenceOf`/`readInference` do the same
+for rules. With no `jsPort` bound the portal behaves as before and every JavaScript check reports
+the named `no JavaScript port is bound` failure.
+
+```ts
+import { createNodeJsPort, openQueueFile, startPlaygroundServer } from '@agentix-e/cortex-playground/node';
+
+const store = openQueueFile('/tmp/cortex-playground-queue.json');
+const jsPort = createNodeJsPort({
+  libraries: {
+    'https://example.test/age.js': 'function checkAge($this, $value) { return $value >= 18; }',
+  },
+  timeoutMs: 250,
+});
+const server = await startPlaygroundServer({ tiles: [], approvalKey: 'host-held-key', store, jsPort });
+await server.close();
+```
+
+The browser page binds no port and imports nothing from `node:vm`; a host that prefers its own
+sandbox — a worker thread, a child process or a remote service — implements the same `JsPort`
+contract and passes it the same way.
+
 ## Terminal-host model providers and multi-turn questions
 
 `createDefaultProposer` reads `DEEPSEEK_API_KEY` (optional `DEEPSEEK_MODEL`, `DEEPSEEK_BASE_URL`)
@@ -1519,8 +1568,9 @@ component(s)` plus the catalogue HTML, or a `Refused` list of `line N: detail` r
 table, folds both graphs with its mapping (a non-graph upload is refused as `shapes-not-a-graph` or
 `data-not-a-graph`), reads the shapes graph and runs its rules with `executeRules(..., { trace:
 true })`. `readInference(shapes, data, tenant?, queryPort?)` is the decode-and-run entry point and
-`inferenceOf(shapes, data, tenant?, queryPort?)` the pure half over decoded inputs (the portal
-binds no `JsPort`, so a `sh:JSRule` reads with `kind: js` and fails by name as unexecuted); `keyText`
+`inferenceOf(shapes, data, tenant?, queryPort?, jsPort?)` the pure half over decoded inputs (with no
+`JsPort` bound, a `sh:JSRule` reads with `kind: js` and fails by name as unexecuted; pass
+`createNodeJsPort(...)` to run it); `keyText`
 unwraps the kernel's term keys for display (`I<…>`, `B_:…`). The accepted reading carries the
 declared rules (kind — `sparql`, `triple` or `js` for a `sh:JSRule` — layer, order, run-once,
 conditions, expected predicates, problem), the rule

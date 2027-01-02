@@ -53,6 +53,7 @@ import {
 } from '@agentix-e/cortex-core/ontology';
 import type {
   Iri,
+  JsPort,
   Quad,
   QueryPort,
   Term,
@@ -261,6 +262,7 @@ function validationRun(
   data: ValidationInput,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): ValidationRun {
   const shapesFolded = foldValidationGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
@@ -279,11 +281,10 @@ function validationRun(
     };
   }
   const graph = readShapesGraph(shapesFolded.quads);
-  const report: ValidationReport = validateShapes(
-    dataFolded.quads,
-    graph,
-    queryPort === undefined ? {} : { queryPort },
-  );
+  const report: ValidationReport = validateShapes(dataFolded.quads, graph, {
+    ...(queryPort === undefined ? {} : { queryPort }),
+    ...(jsPort === undefined ? {} : { jsPort }),
+  });
   const focusCensus = Object.entries(report.focusCensus)
     .map(([shape, focus]) => ({ shape, focus }))
     .sort((a, b) => codePointCompare(a.shape, b.shape));
@@ -309,8 +310,9 @@ export function validationOf(
   data: ValidationInput,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): ValidationReading {
-  return validationRun(shapes, data, tenant, queryPort).reading;
+  return validationRun(shapes, data, tenant, queryPort, jsPort).reading;
 }
 
 function checkUpload(upload: ValidationUpload): void {
@@ -388,13 +390,14 @@ export async function readValidation(
   data: ValidationUpload,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): Promise<ValidationReading> {
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
   const pair = await decodeValidationPair(shapes, data, resolvedTenant);
   if (!pair.ok) return refusedReading(shapes.fileName, data.fileName, pair.refusals);
-  return validationRun(pair.shapes, pair.data, resolvedTenant, queryPort).reading;
+  return validationRun(pair.shapes, pair.data, resolvedTenant, queryPort, jsPort).reading;
 }
 
 function assertReportFormat(format: string): asserts format is ValidationReportFormat {
@@ -416,10 +419,11 @@ export function validationReportOf(
   format: ValidationReportFormat,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): ValidationReportExport {
   assertReportFormat(format);
   const resolvedTenant = portalTenant(tenant);
-  const run = validationRun(shapes, data, resolvedTenant, queryPort);
+  const run = validationRun(shapes, data, resolvedTenant, queryPort, jsPort);
   if (!run.ok) {
     return {
       ok: false,
@@ -456,6 +460,7 @@ export async function readValidationReport(
   format: ValidationReportFormat,
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
 ): Promise<ValidationReportExport> {
   assertReportFormat(format);
   checkUpload(shapes);
@@ -470,7 +475,7 @@ export async function readValidationReport(
       refusals: pair.refusals,
     };
   }
-  return validationReportOf(pair.shapes, pair.data, format, resolvedTenant, queryPort);
+  return validationReportOf(pair.shapes, pair.data, format, resolvedTenant, queryPort, jsPort);
 }
 
 /** One data file's outcome in a batch validation: its report summary, or the refusals. */
@@ -545,6 +550,7 @@ function runBatchValidation(
   entries: readonly BatchDataEntry[],
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
   onProgress?: (event: ValidationProgressEvent) => void,
 ): BatchValidationReading {
   const shapesFolded = foldValidationGraph(shapes, 'shapes');
@@ -586,11 +592,10 @@ function runBatchValidation(
       onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
-    const report = validateShapes(
-      folded.quads,
-      graph,
-      queryPort === undefined ? {} : { queryPort },
-    );
+    const report = validateShapes(folded.quads, graph, {
+      ...(queryPort === undefined ? {} : { queryPort }),
+      ...(jsPort === undefined ? {} : { jsPort }),
+    });
     if (report.conforms) conformed += 1;
     results += report.results.length;
     const focusCensus = Object.entries(report.focusCensus)
@@ -635,6 +640,7 @@ export function validationBatchOf(
   data: readonly ValidationInput[],
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
   onProgress?: (event: ValidationProgressEvent) => void,
 ): BatchValidationReading {
   return runBatchValidation(
@@ -642,6 +648,7 @@ export function validationBatchOf(
     data.map((input) => ({ kind: 'input' as const, input })),
     tenant,
     queryPort,
+    jsPort,
     onProgress,
   );
 }
@@ -661,6 +668,7 @@ export async function readValidationBatch(
   data: readonly ValidationUpload[],
   tenant?: string,
   queryPort?: QueryPort,
+  jsPort?: JsPort,
   onProgress?: (event: ValidationProgressEvent) => void,
 ): Promise<BatchValidationReading> {
   checkUpload(shapes);
@@ -692,7 +700,14 @@ export async function readValidationBatch(
     }
     entries.push({ kind: 'input', input: decoded.input });
   }
-  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant, queryPort, onProgress);
+  return runBatchValidation(
+    shapesDecoded.input,
+    entries,
+    resolvedTenant,
+    queryPort,
+    jsPort,
+    onProgress,
+  );
 }
 
 /** The namespace the merged report's own predicate is minted in; not a SHACL term. */
