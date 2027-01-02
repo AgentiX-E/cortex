@@ -32,10 +32,15 @@
  * `subject`/`predicate`/`object`) and the four predicates (`isURI`, `isBlankNode`, `isLiteral`,
  * `equals`); every object is frozen, because the note declares them immutable. `Graph.find(s, p, o)`
  * filters `request.data` and returns a synchronous iterator (`next()` gives a `Triple` or `null`,
- * `close()` makes the next call throw). `$shapes` is `undefined`, as §4 requires of a
- * JavaScript-based function. `SHACL.nodeConformsToShape` is present and throws: the port contract
- * carries no shapes graph and no callback into the kernel, and a silent `false` would be a wrong
- * answer rather than a refusal.
+ * `close()` makes the next call throw).
+ *
+ * `$shapes` is the shapes graph (§3.3.2) when the validation handed its quads to the core, and
+ * `undefined` for a `sh:JSFunction` call, which §8.2 defines as having no `$shapes`. `SHACL`
+ * carries the §3.4 `nodeConformsToShape(node, shape)`: it answers through the kernel's
+ * `conformsToShape` callback, so a script can spawn a nested validation without the sandbox
+ * knowing how validation works. Where the contract supplies no callback (a standalone function
+ * call, or a host that binds no entry point) the global throws rather than answering `false`,
+ * because `false` would report a violation the script never established.
  *
  * A triple term (RDF 1.2) has no SHACL-JS term object in §3. As a binding it is refused with
  * `code: 'unsupported'`; inside `$data` it surfaces as an `exception` when a `find` result would
@@ -280,12 +285,35 @@ function termFactoryFor(counter: { count: number }): TermFactoryFacade {
   });
 }
 
-/** The `SHACL` global: §3.4 names one function and this port cannot serve it. */
-const SHACL_GLOBAL = Object.freeze({
-  nodeConformsToShape(): boolean {
-    throw new Error('SHACL.nodeConformsToShape is not available through this port');
-  },
-});
+/**
+ * The `SHACL` global of §3.4: `nodeConformsToShape(node, shape)` asks the validation that issued
+ * this call whether `node` conforms to `shape`.
+ *
+ * The answer comes from `request.conformsToShape`, the kernel callback; this host never evaluates
+ * a shape itself. Both arguments must be term objects, because §3.4 passes RDF term Objects and a
+ * bare string would otherwise be read as a shape key the caller never named. A request without the
+ * callback — a standalone function call, or a host that binds no validation entry point — throws
+ * instead of answering `false`.
+ */
+function shaclGlobalOf(request: JsRequest): {
+  nodeConformsToShape(node: unknown, shape: unknown): boolean;
+} {
+  return Object.freeze({
+    nodeConformsToShape(node: unknown, shape: unknown): boolean {
+      const answer = request.conformsToShape;
+      if (answer === undefined) {
+        throw new Error('SHACL.nodeConformsToShape is not available through this port');
+      }
+      if (!isFacade(node)) {
+        throw new Error('SHACL.nodeConformsToShape needs a term object as its node');
+      }
+      if (!isFacade(shape)) {
+        throw new Error('SHACL.nodeConformsToShape needs a term object as its shape');
+      }
+      return answer(node[TERM], shape[TERM]);
+    },
+  });
+}
 
 /**
  * Read the parameter names of a function from its source, the way the note's `$name` rule is
@@ -416,8 +444,13 @@ export function createNodeJsPort(options: NodeJsPortOptions): JsPort {
     const sandbox: Record<string, unknown> = {
       TermFactory: termFactoryFor(counter),
       $data: graphOf(request.data),
-      $shapes: undefined,
-      SHACL: SHACL_GLOBAL,
+      // §3.3.2 binds `$shapes` to the shapes graph a validation reads; §8.2 makes it `undefined`
+      // during a JavaScript-based function call, and a caller that kept no shapes quads has none.
+      $shapes:
+        request.purpose === 'function' || request.shapes === undefined
+          ? undefined
+          : graphOf(request.shapes),
+      SHACL: shaclGlobalOf(request),
       // A Node `vm` context carries a `console` of its own; shadowing it keeps a script from
       // writing to the server's stdout and makes the sandbox's globals only the ones named here.
       console: undefined,

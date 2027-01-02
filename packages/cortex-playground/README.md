@@ -1489,10 +1489,16 @@ The runtime maps the SHACL-JS JavaScript API (§3) onto core terms: frozen `Name
 `isBlankNode()`, `isLiteral()` and `equals()`; `TermFactory.namedNode`, `blankNode(id?)` (a minted
 id is `jsc1`, `jsc2`, … per call) and `literal(lex, languageOrDatatype?)` (default `xsd:string`, a
 language tag gives `rdf:langString`, a named node gives the datatype); `$data.find(s, p, o)` as a
-synchronous iterator with `next()`/`close()`. `$shapes` is `undefined`, as §4 requires of a
-JavaScript-based function, and `SHACL.nodeConformsToShape` throws instead of answering a wrong
-`false`. A triple term has no SHACL-JS term object: bound to a function it is refused with
-`code: 'unsupported'`, and inside `$data` it surfaces as an `exception`.
+synchronous iterator with `next()`/`close()`. `$shapes` is the uploaded shapes graph for a
+constraint, target or rule (the portal hands the shapes quads to the kernel), and `undefined`
+during a `sh:JSFunction` call, which SHACL-JS §8.2 defines as having no `$shapes`.
+`SHACL.nodeConformsToShape(node, shape)` answers through the kernel's §3.4 entry point, so a script
+spawns a nested validation over the same shapes and data graphs; the kernel refuses an unknown
+shape and bounds nesting at 32, and the refusal reaches the report as a named `exception`. Where the
+contract carries no callback (a standalone `callJsFunction`, or a request built by hand without one)
+the global throws instead of answering a wrong `false`. A triple term has no SHACL-JS term object:
+bound to a function it is refused with `code: 'unsupported'`, and inside `$data` it surfaces as an
+`exception`.
 
 `startPlaygroundServer` and `createPlaygroundHandler` accept `jsPort?: JsPort`, threaded to every
 route that reaches `validateShapes` or `executeRules`. `validationOf`, `readValidation`,

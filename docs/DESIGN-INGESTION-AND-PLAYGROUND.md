@@ -5575,3 +5575,51 @@ bound`).
   5,474,195 B, `cortex-io` 360 files / 4,076,654 B). SOTA position unchanged (`S1` 94.55% vs
   Maximem Synap 95.6%, `MR` 89.05% vs MemCog 92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO
   `R+` 0.9656); round cost ¥0, cumulative confirmed spend ¥1,100.323819.
+
+## 68. Status after round 263
+
+- **The validation-time half of SHACL-JS.** Round 262 gave the portal a runtime and left `$shapes`
+  unbound and `SHACL.nodeConformsToShape` throwing. Round 263 binds both through the `JsPort`
+  contract: `JsRequest` gains `shapes?: readonly Quad[]` (the shapes graph for §3.3.2, present on
+  validation-time calls when the caller hands the quads to the kernel and never on a `function`
+  call, which §8.2 defines as having no `$shapes`) and `conformsToShape?: (node, shape) => boolean`
+  (§3.4, present on every call a validation makes — constraint, custom validator, target, rule and
+  a `sh:JSFunction` reached from a node expression). `cortex-core` still runs no JavaScript.
+- **Where the quads enter.** `validateShapes` and `executeRules` accept `shapesQuads?`;
+  `evaluateStandaloneNodeExpression` passes its `request.shapes`; the conformance driver and the
+  portal hand the quads they read. `conformanceOf` turns the callback into a nested validation
+  over the same graphs: an unknown shape throws `SHACL.nodeConformsToShape: <termKey> is not a
+  shape in this shapes graph`, nesting past **32** throws `SHACL.nodeConformsToShape was nested
+  more than 32 deep`, and a nested validation's failures join the outer report through the shared
+  failures list.
+- **The sandbox.** `$shapes` is `graphOf(request.shapes)` for a validation-time call that carries
+  the quads and `undefined` for a function call or a request without them. `SHACL` is built per
+  request: `nodeConformsToShape` requires two term objects and answers through the kernel callback,
+  throwing the round-262 sentence when no callback is present. `node:vm` is still imported only in
+  `src/node/js-port.ts`; the browser page binds no port.
+- **Portal wiring.** `validation.ts` (single and batch runs) and `inference.ts` hand `shapesQuads`
+  to the kernel at all three sites, so an uploaded shapes graph is what `sh:js` and `sh:JSRule`
+  read as `$shapes`.
+- **Tests and gates.** `ontology-js-shapes-binding.test.ts` (9 cases) and
+  `node-js-port-shapes.test.ts` (7 cases) exercise real scripts in both the core harness and the
+  `vm` sandbox, plus three portal readings over uploaded Turtle; three existing request assertions
+  record `conformsToShape`. `cortex-core` **129 files / 3,089 tests** (3,080 → +9),
+  `cortex-playground` **88 files / 1,140 tests** (1,133 → +7). Coverage: `shapes.ts`
+  **99.05 / 96.93 / 98.48 / 99.86**, `js-port.ts` **98.9 / 98.08 / 97.43 / 100**, `validation.ts`
+  **99.46 / 97.89 / 100 / 100**, `inference.ts` **100 / 97.56 / 100 / 100**, playground aggregate
+  **99.79 / 99.48 / 99.55 / 99.87**; `coverage:gate` **537 files × 4 dimensions / 32 exempt / 0
+  ratcheted**. `guard:entry`: playground portable root 67 files / **935,058 B** (≤ 941,056 B),
+  control entry 77 files / 1,089,072 B, core `./ontology` 63 files / 1,211,263 B (budget 1,270
+  KiB); `guard:bundle` core `./ontology` **108,081 B** gzip (+244, within allowance), every other
+  subpath `+0`; `guard:install` 8 packages / **1,731 files / 7,032 KiB**; `guard:neutrality`
+  **6,619 files / 0 hits**; export census **3,942 / 2,360 / 1,582 in 36 groups** unchanged (no new
+  exported names; `export-census --check` passes without a baseline edit); `manual:check` 12 pages /
+  115 examples / 97/97 options / 24 specifiers; `docs:crosscheck` 84 of 85 over 416 documents;
+  whole tree **13,370 tests in 727 files**, pytest **4,948 passed / 54 skipped / 331 subtests**;
+  `pnpm check` exits 0 in **17m48s**.
+  Release candidate re-emitted and matching: 8 packages, 31 gates, publishable; `cortex-core` 399
+  files / 5,474,195 → **5,488,817 B** (`a9cbba0ac03d…` → `00f8fe025092…`), `cortex-playground`
+  243 files / 3,382,325 → **3,387,614 B** (`e231d69777ed…` → `43c3e50466d2…`), the other six
+  unchanged. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
+  92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
+  confirmed spend ¥1,100.323819.

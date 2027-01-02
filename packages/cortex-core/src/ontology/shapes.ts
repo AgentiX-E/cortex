@@ -3614,6 +3614,18 @@ type Context = {
   readonly queryPort?: QueryPort;
   /** The JavaScript runtime that executes `sh:js` constraints, bound at the host's edge. */
   readonly jsPort?: JsPort;
+  /**
+   * The shapes graph quads the validation was handed, for the SHACL-JS §3.3.2 `$shapes` variable.
+   * Present only when the caller passed them: a `ShapesGraph` value has no source quads, so a
+   * validation that read the shape AST alone cannot bind `$shapes`.
+   */
+  readonly shapesQuads?: readonly Quad[];
+  /**
+   * Reentrancy counter for `SHACL.nodeConformsToShape` (§3.4). One object per validation run,
+   * shared by every context view (`nodeExprHost` spreads the context), so nested validations
+   * started from a script are bounded rather than recursing without end.
+   */
+  readonly conformance: { depth: number };
   /** The `sh:SPARQLFunction` declarations a function expression (SHACL-AF §6.4) may call. */
   readonly sparqlFunctions?: readonly SparqlFunction[];
   /** The `sh:JSFunction` declarations a function expression (SHACL-AF §6.4) may call. */
@@ -3743,6 +3755,8 @@ function targetNodes(context: Context, shape: Shape): readonly Term[] {
         libraries: target.libraries,
         bindings: target.bindings ?? {},
         data: context.index.quads,
+        ...(context.shapesQuads === undefined ? {} : { shapes: context.shapesQuads }),
+        conformsToShape: conformanceOf(context),
       });
       if (!outcome.ok) {
         addFailure(
@@ -3782,6 +3796,48 @@ function conformsTo(context: Context, shapeId: string, node: Term, depth: number
   const shape = context.shapes.get(shapeId);
   if (shape === undefined) return true;
   return evaluateShape(context, shape, node, depth + 1).length === 0;
+}
+
+/**
+ * How often `SHACL.nodeConformsToShape` may nest inside one validation before the call is refused.
+ *
+ * The note asks a processor to provide `nodeConformsToShape(node, shape)` (§3.4) so a script can
+ * spawn a validation of its own. A script that validates a node against a shape whose `sh:js`
+ * constraint validates the same pair again would recurse until the stack runs out. Counting the
+ * nesting on the context turns that into a named failure: past the bound the callback throws, the
+ * runtime answers `code: 'exception'`, and the report names the shape that could not be evaluated.
+ */
+const MAX_CONFORMS_TO_SHAPE_DEPTH = 32;
+
+/**
+ * The §3.4 `SHACL.nodeConformsToShape(node, shape)` entry point for one validation context.
+ *
+ * The callback runs a nested validation of `node` against the named shape over the same shapes
+ * graph and data graph, and reports conforms as "no results". A shape the graph does not contain
+ * throws rather than answering `false`: "this is not a shape" and "this node violates it" are
+ * different answers, and a port that reported `false` for the first would invent a violation.
+ * Failures the nested validation records join the outer report through the shared failures list,
+ * so a check that could not run stays visible after the boolean answer.
+ */
+function conformanceOf(context: Context): (node: Term, shape: Term) => boolean {
+  const gate = context.conformance;
+  return (node: Term, shape: Term): boolean => {
+    const shapeId = termKey(shape);
+    if (!context.shapes.has(shapeId)) {
+      throw new Error(`SHACL.nodeConformsToShape: ${shapeId} is not a shape in this shapes graph`);
+    }
+    if (gate.depth >= MAX_CONFORMS_TO_SHAPE_DEPTH) {
+      throw new Error(
+        `SHACL.nodeConformsToShape was nested more than ${MAX_CONFORMS_TO_SHAPE_DEPTH} deep`,
+      );
+    }
+    gate.depth += 1;
+    try {
+      return conformsTo(context, shapeId, node, 0);
+    } finally {
+      gate.depth -= 1;
+    }
+  };
 }
 
 function compilePattern(pattern: string, flags: string | undefined): RegExp | null {
@@ -3935,6 +3991,7 @@ function callFunctionExpression(
       : callJsFunction([js as JsFunction], functionIri, args, {
           ...(context.jsPort === undefined ? {} : { jsPort: context.jsPort }),
           data: context.index.quads,
+          conformsToShape: conformanceOf(context),
         });
   if (!outcome.ok) return { ok: false, failure: outcome.detail };
   return outcome.kind === 'none' ? { ok: true, nodes: [] } : { ok: true, nodes: [outcome.term] };
@@ -4084,6 +4141,12 @@ export type JsFunctionCallOptions = {
   readonly jsPort?: JsPort;
   /** The data graph the function reads through `$data` (SHACL-JS §8.2). */
   readonly data: readonly Quad[];
+  /**
+   * The §3.4 `SHACL.nodeConformsToShape(node, shape)` entry point a validation context hands its
+   * functions. Absent, the call still runs and a script that reaches for the global is refused by
+   * the host rather than answered `false`.
+   */
+  readonly conformsToShape?: (node: Term, shape: Term) => boolean;
 };
 
 /**
@@ -4206,6 +4269,7 @@ export function callJsFunction(
     libraries: declared.libraries,
     bindings,
     data: options.data,
+    ...(options.conformsToShape === undefined ? {} : { conformsToShape: options.conformsToShape }),
   });
   if (!outcome.ok) {
     return {
@@ -4474,6 +4538,8 @@ function evaluateJs(
       libraries: js.libraries,
       bindings: { this: focus, value },
       data: context.index.quads,
+      ...(context.shapesQuads === undefined ? {} : { shapes: context.shapesQuads }),
+      conformsToShape: conformanceOf(context),
     });
     if (!outcome.ok) {
       addFailure(context, `${label} was refused (${outcome.code}): ${outcome.detail}`);
@@ -4547,6 +4613,8 @@ function evaluateCustomJs(
       libraries: validator.libraries,
       bindings: call.bindings,
       data: context.index.quads,
+      ...(context.shapesQuads === undefined ? {} : { shapes: context.shapesQuads }),
+      conformsToShape: conformanceOf(context),
     });
     if (!outcome.ok) {
       addFailure(context, `${label} was refused (${outcome.code}): ${outcome.detail}`);
@@ -5306,6 +5374,7 @@ function buildContext(
   source: SparqlSource,
   sparqlFunctions: readonly SparqlFunction[] | undefined,
   jsFunctions: readonly JsFunction[] | undefined,
+  shapesQuads?: readonly Quad[],
 ): Context {
   return {
     index,
@@ -5314,6 +5383,8 @@ function buildContext(
     ...(closedTypes === undefined ? {} : { closedTypes }),
     ...(queryPort === undefined ? {} : { queryPort }),
     ...(jsPort === undefined ? {} : { jsPort }),
+    ...(shapesQuads === undefined ? {} : { shapesQuads }),
+    conformance: { depth: 0 },
     ...(sparqlFunctions === undefined ? {} : { sparqlFunctions }),
     ...(jsFunctions === undefined ? {} : { jsFunctions }),
     failures,
@@ -5361,6 +5432,11 @@ export type RuleExecutionOptions = {
   readonly queryPort?: QueryPort;
   /** The JavaScript evaluator `sh:JSRule` rules execute through (SHACL-JS §9). */
   readonly jsPort?: JsPort;
+  /**
+   * The shapes graph quads the run was read from, for the SHACL-JS §3.3.2 `$shapes` variable a
+   * `sh:JSRule` reads. Omitted, `request.shapes` is absent and a host binds no `$shapes`.
+   */
+  readonly shapesQuads?: readonly Quad[];
   /** The non-deterministic inputs of the SPARQL node-expression functions. */
   readonly source?: SparqlSource;
   /** Rule set ids to execute; omitted executes the default rule set (every rule of the graph). */
@@ -5563,6 +5639,8 @@ export function executeRules(
         libraries: rule.libraries as readonly string[],
         bindings: focus === undefined ? {} : { this: focus },
         data: snapshot,
+        ...(context.shapesQuads === undefined ? {} : { shapes: context.shapesQuads }),
+        conformsToShape: conformanceOf(context),
       });
       if (!outcome.ok) {
         report(`sh:rule on ${label} was refused (${outcome.code}): ${outcome.detail}`);
@@ -5667,6 +5745,7 @@ export function executeRules(
         source,
         shapes.sparqlFunctions,
         shapes.jsFunctions,
+        options.shapesQuads,
       );
       const produced: Quad[] = [];
       const pending: {
@@ -5757,6 +5836,7 @@ export function executeRules(
       source,
       shapes.sparqlFunctions,
       shapes.jsFunctions,
+      options.shapesQuads,
     );
     const host = nodeExprHost(context, 0);
     const added: Quad[] = [];
@@ -5902,6 +5982,13 @@ type ValidationOptions = {
   /** The JavaScript runtime that executes `sh:js` constraints; without one they fail by name. */
   readonly jsPort?: JsPort;
   /**
+   * The shapes graph quads `shapes` was read from, for the SHACL-JS §3.3.2 `$shapes` variable.
+   * A `ShapesGraph` value carries the compiled shapes, not the triples they were read from, so a
+   * caller that wants JavaScript to see `$shapes` hands those quads in here. Omitted, requests
+   * carry no `shapes` and a host binds no `$shapes`; `SHACL.nodeConformsToShape` still works.
+   */
+  readonly shapesQuads?: readonly Quad[];
+  /**
    * The non-deterministic inputs of the SPARQL node-expression functions, shared by the run.
    * Omitted, one deterministic source is used, so the report is reproducible.
    */
@@ -5950,6 +6037,7 @@ export function validateShapes(
     const execution = executeRules(working, shapes, {
       ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
       ...(options.jsPort === undefined ? {} : { jsPort: options.jsPort }),
+      ...(options.shapesQuads === undefined ? {} : { shapesQuads: options.shapesQuads }),
       source,
       ...(namedSets.length === 0 ? {} : { ruleSet: namedSets }),
     });
@@ -5968,6 +6056,7 @@ export function validateShapes(
     source,
     shapes.sparqlFunctions,
     shapes.jsFunctions,
+    options.shapesQuads,
   );
 
   // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
@@ -6056,6 +6145,7 @@ export function evaluateStandaloneNodeExpression(request: NodeExpressionRequest)
     request.source ?? deterministicSparqlSource(),
     shapesGraph.sparqlFunctions,
     shapesGraph.jsFunctions,
+    request.shapes,
   );
   const shapesIndex = indexQuads(request.shapes);
   const expression = readNodeExpression(

@@ -284,6 +284,7 @@ function validationRun(
   const report: ValidationReport = validateShapes(dataFolded.quads, graph, {
     ...(queryPort === undefined ? {} : { queryPort }),
     ...(jsPort === undefined ? {} : { jsPort }),
+    shapesQuads: shapesFolded.quads,
   });
   const focusCensus = Object.entries(report.focusCensus)
     .map(([shape, focus]) => ({ shape, focus }))
@@ -595,6 +596,7 @@ function runBatchValidation(
     const report = validateShapes(folded.quads, graph, {
       ...(queryPort === undefined ? {} : { queryPort }),
       ...(jsPort === undefined ? {} : { jsPort }),
+      shapesQuads: shapesFolded.quads,
     });
     if (report.conforms) conformed += 1;
     results += report.results.length;

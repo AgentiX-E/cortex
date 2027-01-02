@@ -1378,3 +1378,78 @@ pyduktape2 is not installed` to stderr and answers `Conforms: True` — a declar
   77 files), `guard:bundle` every subpath `+0`, `export-census --check` passes after the baseline
   note was extended (export census 3,942 / 2,360 / 1,582 in 36 groups; the three new names are
   recorded orphans).
+
+## 28. The shapes graph and `SHACL.nodeConformsToShape` at validation time (round 263)
+
+Round 262 bound `$shapes` to `undefined` "as §4 requires of a JavaScript-based function" — a
+misreading: §4 is about the RDF vocabulary; it is §8.2 that makes `$shapes` undefined, and only
+during a JavaScript-based function. §3.3.2 says that during a validation process `$shapes` points
+at the Graph object of the shapes graph, and §3.4 says a processor must provide
+`SHACL.nodeConformsToShape(node, shape)`, returning `true` iff `node` conforms to `shape`, because
+constraint components such as `sh:NotConstraintComponent` need to spawn a nested validation. Round
+263 supplies both, without `cortex-core` executing JavaScript or knowing what a runtime does with
+the terms.
+
+- **The contract (`packages/cortex-core/src/ontology/js-port.ts`).** `JsRequest` gains two optional
+  fields: `shapes?: readonly Quad[]` — the shapes graph the validation is reading, present for a
+  `constraint`, `target` or `rule` call when the caller handed the shapes quads to the kernel, and
+  never for a `function` call (§8.2); and `conformsToShape?: (node: Term, shape: Term) => boolean`
+  — the §3.4 entry point, present on every call a validation makes: `sh:js` constraints, custom
+  `sh:JSValidator` calls, `sh:JSTarget`/`sh:JSTargetType` targets, `sh:JSRule` rules, and a
+  `sh:JSFunction` invoked from a node expression during a validation. A standalone `callJsFunction`
+  has no validation behind it, so it carries neither unless the caller passes `conformsToShape`;
+  `JsFunctionCallOptions` accepts one for exactly that.
+- **Where the shapes quads come from.** `validateShapes` and `executeRules` take a new
+  `shapesQuads?: readonly Quad[]` option. A `ShapesGraph` value carries the compiled shapes, not
+  the triples they were read from, so the caller that read the graph — the portal, the conformance
+  driver, a host — hands the quads to the same call; `evaluateStandaloneNodeExpression` passes its
+  `request.shapes` straight through. Without the option the request has no `shapes` field and a
+  host binds no `$shapes`; `SHACL.nodeConformsToShape` still works, because the compiled shapes are
+  in the context either way.
+- **The entry point (`conformanceOf` in `shapes.ts`).** The callback turns the `shape` term into its
+  key, looks the shape up, and runs a nested validation of `node` against it over the same shapes
+  and data graphs, answering `true` when the nested report has no results. A shape the graph does
+  not contain throws `SHACL.nodeConformsToShape: <termKey> is not a shape in this shapes graph`:
+  "not a shape" and "violates it" are different answers and `false` would invent a violation.
+  Nesting is counted on the context (`conformance: { depth }`, one object per validation run, shared
+  by every context view `nodeExprHost` spreads); past `MAX_CONFORMS_TO_SHAPE_DEPTH = 32` the
+  callback throws `SHACL.nodeConformsToShape was nested more than 32 deep`, so a shape whose
+  `sh:js` constraint validates the same pair again is a named refusal rather than a stack overflow.
+  Failures the nested validation records join the outer report through the shared failures list: a
+  check that could not run stays visible after the boolean answer.
+- **The sandbox (`packages/cortex-playground/src/node/js-port.ts`).** `$shapes` is
+  `graphOf(request.shapes)` for a validation-time call that carries the quads, `undefined` for
+  `purpose: 'function'` (§8.2) and for a request whose shapes the caller did not supply. `SHACL`
+  is built per request: `nodeConformsToShape(node, shape)` refuses when `request.conformsToShape` is
+  absent — the same `not available through this port` sentence as round 262 — and otherwise
+  requires both arguments to be §3 term objects (`needs a term object as its node` /
+  `as its shape`) before answering through the callback. The host still never evaluates a shape;
+  the kernel does, outside the sandbox, and the throw from either refusal reaches the report as a
+  named `exception` failure.
+- **The portal.** `validation.ts` and `inference.ts` hand `shapesQuads` to all three kernel call
+  sites (`validateShapes` in the single and batch runs, `executeRules` in the rules run), so an
+  uploaded shapes graph is what a `sh:js` constraint or a `sh:JSRule` sees as `$shapes`, and the
+  scope of a nested `nodeConformsToShape` is the uploaded shapes graph with the uploaded data.
+- **Tests.** A new core file `ontology-js-shapes-binding.test.ts` (9 cases, real JavaScript over
+  `new Function`) covers: `$shapes` bound only when `shapesQuads` is passed and the named
+  `(exception)` refusal when a script reads it unbound; `$shapes` `undefined` for a `sh:JSFunction`
+  with no `conformsToShape` on a standalone call; a nested validation answering per focus node
+  (`alice` conforms, `bob` reports the exact `sh:JSConstraintComponent` result); a missing shape
+  throwing its named sentence; a nested validation's `sh:sparql` failure joining the outer report;
+  the 32-deep chain throwing after 33 port calls; and target, `sh:JSValidator` and `sh:JSRule`
+  requests each carrying the shapes quads and the entry point. Three existing request assertions
+  were updated to record `conformsToShape: expect.any(Function)` on validation-time calls. A new
+  playground file `node-js-port-shapes.test.ts` (7 cases) covers the sandbox directly (`$shapes`
+  for a constraint, `undefined` for a function, the missing-callback sentence, both argument
+  refusals) and the portal readings over uploaded Turtle: the nested result per person, a
+  conforming graph, the recursion refusal (`… was refused (exception): Error:
+  SHACL.nodeConformsToShape was nested more than 32 deep`), and a `sh:JSRule` that reads
+  `$shapes`. `cortex-core` **129 files / 3,089 cases** (3,080 → +9), `shapes.ts` coverage
+  **99.05 / 96.93 / 98.48 / 99.86**; `cortex-playground` **88 files / 1,140 cases** (1,133 → +7),
+  `js-port.ts` **98.9 / 98.08 / 97.43 / 100**, aggregate **99.79 / 99.48 / 99.55 / 99.87**.
+- **Against pySHACL 0.40.2.** Its `pyduktape2` shim leaves `$shapes` bound for JavaScript-based
+  functions (violating §8.2) and provides no `SHACL.nodeConformsToShape` at all (grep 0 hits), so a
+  constraint that needs a nested validation cannot run. Cortex now satisfies §3.3.2, §3.4 and §8.2:
+  `$shapes` is the shapes graph during validation, undefined for functions, and the §3.4 entry
+  point works through a kernel callback whose shape lookup and nesting bound are the kernel's, not
+  the sandbox's.

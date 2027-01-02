@@ -186,6 +186,7 @@ function inferenceRun(
     trace: true,
     ...(queryPort === undefined ? {} : { queryPort }),
     ...(jsPort === undefined ? {} : { jsPort }),
+    shapesQuads: shapesFolded.quads,
   });
   const trace = execution.trace ?? { layers: [], applications: [], derived: [], temporary: [] };
   const reading: Extract<InferenceReading, { readonly ok: true }> = {

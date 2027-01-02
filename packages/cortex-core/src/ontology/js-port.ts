@@ -17,8 +17,11 @@
  *
  * A {@link JsRequest} names the function (`sh:jsFunctionName`), the script URLs to evaluate first
  * (the `sh:jsLibrary` closure, dependencies before their dependants, each URL once, cycles already
- * refused by the reader), the SHACL-JS parameter mapping without the `$` sigil, and the data graph
- * the specification's functions read through `$data`. The host maps those terms into its own
+ * refused by the reader), the SHACL-JS parameter mapping without the `$` sigil, the data graph
+ * the specification's functions read through `$data`, and — for a validation-time call where the
+ * caller handed the shapes quads in — the shapes graph the validation reads through `$shapes`
+ * (§3.3.2), plus the §3.4 `SHACL.nodeConformsToShape(node, shape)` entry point. The host maps
+ * those terms into its own
  * SHACL-JS term objects and calls the function; §5 matches each variable name in the mapping to
  * the parameter `$name`, so a signature declares what it reads (`function validate($this,
  * $value)`, `function hasMaxLength($value, $maxLength)`, `function target($country)`,
@@ -82,6 +85,30 @@ export type JsRequest = {
   readonly bindings: Readonly<Record<string, Term>>;
   /** The data graph a function reads through `$data`, as the note's §6.1 example does. */
   readonly data: readonly Quad[];
+  /**
+   * The shapes graph the validation is reading, as quads, for the §3.3.2 `$shapes` variable.
+   *
+   * Present for a validation-time call (`constraint`, `target`, `rule`) when the caller handed the
+   * shapes quads to `validateShapes` or `executeRules`; absent for a `function` call, where §8.2
+   * makes `$shapes` undefined, and absent when the caller validated against a `ShapesGraph` value
+   * that kept no source quads. A host binds `$shapes` as a Graph object only when this field is
+   * present and the purpose is not `function`; it must not invent an empty graph.
+   */
+  readonly shapes?: readonly Quad[];
+  /**
+   * The §3.4 `SHACL.nodeConformsToShape(node, shape)` entry point: whether `node` conforms to
+   * `shape` under the same shapes graph and data graph this call is validating.
+   *
+   * Present for every call a validation makes — a constraint, a custom validator, a target, a
+   * rule, and a `sh:JSFunction` invoked from a node expression inside a validation — because the
+   * note makes the function mandatory on a processor and names `sh:NotConstraintComponent` as the
+   * component that needs to spawn a nested validation. Absent for a standalone
+   * {@link callJsFunction} call that has no validation behind it; a host must then answer that the
+   * function is unavailable rather than return `false`. The callback throws when `shape` is not a
+   * shape of the graph and when nesting exceeds the core's bound, so a script cannot silently
+   * loop; the host surfaces the throw as its `exception` refusal.
+   */
+  readonly conformsToShape?: (node: Term, shape: Term) => boolean;
 };
 
 /**

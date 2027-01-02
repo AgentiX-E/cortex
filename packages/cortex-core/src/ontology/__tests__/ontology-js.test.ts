@@ -737,6 +737,8 @@ describe('JavaScript rules (SHACL-JS §9)', () => {
       libraries: [LIBRARY_URL],
       bindings: { this: ex('alice') },
       data,
+      // §3.4: every validation-time call carries the nodeConformsToShape entry point.
+      conformsToShape: expect.any(Function),
     });
     expect(execution.trace?.applications[0]).toMatchObject({
       rule: `I<${EX}rule>`,
@@ -975,6 +977,7 @@ describe('JavaScript constraint components (SHACL-JS §7)', () => {
         maxLength: literal('5', `${XSD}integer`),
       },
       data: [],
+      conformsToShape: expect.any(Function),
     });
   });
 

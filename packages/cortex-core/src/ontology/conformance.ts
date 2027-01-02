@@ -437,6 +437,7 @@ function runInferCase(
   }
   const execution = executeRules(dataQuads, shapesGraph, {
     ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+    shapesQuads,
   });
   if (infer.expectsFailure) {
     const failed = execution.failures.length > 0;
@@ -700,6 +701,7 @@ export function runConformanceSuite(
         ? {}
         : { conformanceDisallows: expected.conformanceDisallows }),
       ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+      shapesQuads,
     });
     if (expected === null) {
       // A `sht:Failure` case: the validator has met its expectation exactly when it signalled a

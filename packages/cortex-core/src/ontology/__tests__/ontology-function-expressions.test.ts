@@ -382,6 +382,8 @@ describe('function expressions (SHACL-AF §6.4)', () => {
         libraries: [LIBRARY],
         bindings: { number: int(4) },
         data: [],
+        // A function called from a validation still carries §3.4; `$shapes` stays undefined (§8.2).
+        conformsToShape: expect.any(Function),
       },
     ]);
   });
