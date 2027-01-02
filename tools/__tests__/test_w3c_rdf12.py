@@ -1,12 +1,14 @@
 """The W3C RDF 1.2 suite reading: the surface additions on top of the RDF 1.1 suite.
 
-`tools/w3c-rdf-suite.py` reads the RDF 1.1 suites. `tools/w3c-rdf12-suite.py` reads the four
+`tools/w3c-rdf-suite.py` reads the RDF 1.1 suites. `tools/w3c-rdf12-suite.py` reads the five
 RDF 1.2 syntax suites whose surface `cortex-io` accepts: `rdf-turtle`, `rdf-trig`,
-`rdf-n-triples` and `rdf-n-quads` under `rdf/rdf12`, where the positive, negative and eval cases
-add triple terms, reified triples, annotations, directional language tags and the `VERSION`
-directive. The expected `.nt`/`.nq` result files use that surface too, so the oracle cannot be
-`rdflib`; the tool carries a small reader for the result grammar and a blank-node isomorphism
-search that sees blank nodes inside triple terms and as graph names.
+`rdf-n-triples`, `rdf-n-quads` and `rdf-xml` under `rdf/rdf12`, where the positive, negative and
+eval cases add triple terms, reified triples, annotations, directional language tags and the
+`VERSION` directive. The expected `.nt`/`.nq` result files use that surface too, so the oracle
+cannot be `rdflib`; the tool carries a small reader for the result grammar and a blank-node
+isomorphism search that sees blank nodes inside triple terms and as graph names. It also round
+trips every eval result through `convertUpload` and the four RDF 1.2 writers, so the export side
+is scored with the same expected graphs.
 
 The suite is downloaded on demand and the live tests skip by name when it cannot be reached; the
 committed reading in `cortex-docs/evidence/w3c-rdf12-suite.json` then remains the assertion that
@@ -34,7 +36,11 @@ SUITE_TOTALS = {
     'rdf-trig': {'total': 64, 'positive': 24, 'negative': 14, 'eval': 26},
     'rdf-n-triples': {'total': 34, 'positive': 8, 'negative': 26, 'eval': 0},
     'rdf-n-quads': {'total': 31, 'positive': 7, 'negative': 24, 'eval': 0},
+    'rdf-xml': {'total': 31, 'positive': 0, 'negative': 2, 'eval': 29},
 }
+
+EXPORT_TOTAL = 87
+EXPORT_FEATURES = {'tripleTerms': 80, 'directions': 4, 'plain': 3}
 
 
 def _load():
@@ -233,7 +239,17 @@ def test_decoders_read_the_rdf12_suites(reading: dict) -> None:
         assert row['eval']['failures'] == {}
     assert 'c14n' in decoding['rdf-n-triples']['skipped']
     assert 'c14n' in decoding['rdf-n-quads']['skipped']
-    assert reading['totals']['decode'] == {'cases': 238, 'passed': 238}
+    assert reading['totals']['decode'] == {'cases': 269, 'passed': 269}
+    export = reading['export']
+    assert export['cases'] == EXPORT_TOTAL
+    assert export['formats'] == ['turtle', 'trig', 'ntriples', 'nquads']
+    assert export['features'] == EXPORT_FEATURES
+    for fmt, row in export['byFormat'].items():
+        assert row['total'] == EXPORT_TOTAL, fmt
+        assert row['passed'] == EXPORT_TOTAL, fmt
+        assert row['refused'] == 1, fmt
+        assert row['failures'] == {}, fmt
+    assert reading['totals']['export'] == {'cases': 348, 'passed': 348}
 
 
 def test_committed_evidence_records_the_reading() -> None:
@@ -248,10 +264,39 @@ def test_committed_evidence_records_the_reading() -> None:
         for kind in ('positive', 'negative', 'eval'):
             assert row[kind]['total'] == expected[kind], (suite, kind)
             assert row[kind]['passed'] == expected[kind], (suite, kind)
-    assert evidence['totals']['decode'] == {'cases': 238, 'passed': 238}
+    assert evidence['totals']['decode'] == {'cases': 269, 'passed': 269}
+    export = evidence['export']
+    assert export['cases'] == EXPORT_TOTAL
+    assert export['features'] == EXPORT_FEATURES
+    assert evidence['totals']['export'] == {'cases': 348, 'passed': 348}
     assert evidence['totals']['decode']['passed'] == sum(
         row['passed'] for row in evidence['decoding'].values()
     )
+
+
+def test_feature_flags_see_triple_terms_and_directions() -> None:
+    module = _load()
+    plain = (('I', 'http://x/s'), ('I', 'http://x/p'), ('L', 'v', module.XSD_STRING, '', ''), None)
+    directional = (
+        ('I', 'http://x/s'),
+        ('I', 'http://x/p'),
+        ('L', 'v', module.RDF_DIR_LANG_STRING, 'ar', 'rtl'),
+        None,
+    )
+    nested = (
+        ('I', 'http://x/s'),
+        ('I', 'http://x/p'),
+        (
+            'T',
+            ('I', 'http://x/a'),
+            ('I', 'http://x/b'),
+            ('L', 'v', module.RDF_DIR_LANG_STRING, 'ar', 'ltr'),
+        ),
+        None,
+    )
+    assert module._feature_flags([plain]) == (False, False)
+    assert module._feature_flags([directional]) == (False, True)
+    assert module._feature_flags([nested]) == (True, True)
 
 
 def test_committed_evidence_agrees_with_a_live_reading(reading: dict) -> None:

@@ -118,6 +118,155 @@ describe('turtle', () => {
   });
 });
 
+describe('RDF 1.2 export', () => {
+  const RDF_DIR = `${RDF}dirLangString`;
+  const directed: Term = {
+    kind: 'literal',
+    value: 'bonjour',
+    datatype: RDF_DIR,
+    language: 'fr',
+    direction: 'ltr',
+  };
+  const triple: Term = {
+    kind: 'triple',
+    subject: iri(EX + 'a'),
+    predicate: iri(EX + 'b'),
+    object: directed,
+  };
+  const full12: Quad[] = [
+    { s: iri(EX + 's'), p: iri(EX + 'claims'), o: triple },
+    { s: iri(EX + 's'), p: iri(EX + 'note'), o: directed },
+  ];
+
+  it('writes a Turtle 1.2 document with @version before the prefix header', () => {
+    const text = exportKnowledge(
+      { kind: 'graph', quads: full12, prefixes: { ex: EX } },
+      'turtle',
+    ).text;
+    expect(text).toBe(
+      [
+        '@version "1.2" .',
+        `@prefix ex: <${EX}> .`,
+        '',
+        `ex:s ex:claims <<( ex:a ex:b "bonjour"@fr--ltr )>>`,
+        '    ; ex:note "bonjour"@fr--ltr .',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('announces 1.2-basic for a directional string alone and keeps RDF 1.1 byte-identical', () => {
+    const directedOnly = exportKnowledge(
+      { kind: 'graph', quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: directed }] },
+      'turtle',
+    ).text;
+    expect(directedOnly).toBe(`@version "1.2-basic" .\n\n<${EX}s> <${EX}p> "bonjour"@fr--ltr .\n`);
+    const plain = exportKnowledge(
+      { kind: 'graph', quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('x') }] },
+      'turtle',
+    ).text;
+    expect(plain).toBe(`<${EX}s> <${EX}p> "x" .\n`);
+    expect(plain).not.toContain('@version');
+  });
+
+  it('writes the full variant with the version directive and no prefix header', () => {
+    const text = exportKnowledge({ kind: 'graph', quads: full12 }, 'turtle', {
+      variant: 'full',
+    }).text;
+    expect(text).toContain('@version "1.2" .\n\n');
+    expect(text).toContain(`<${EX}s> <${EX}claims> <<( <${EX}a> <${EX}b> "bonjour"@fr--ltr )>>`);
+    expect(text).not.toContain('@prefix');
+  });
+
+  it('declares the RDF prefix a triple term predicate needs to shorten', () => {
+    const typed: Quad[] = [
+      {
+        s: iri(EX + 's'),
+        p: iri(EX + 'claims'),
+        o: {
+          kind: 'triple',
+          subject: iri(EX + 'a'),
+          predicate: iri(`${RDF}type`),
+          object: iri(EX + 'T'),
+        },
+      },
+    ];
+    const text = exportKnowledge(
+      { kind: 'graph', quads: typed, prefixes: { ex: EX } },
+      'turtle',
+    ).text;
+    expect(text).toContain(`@prefix rdf: <${RDF}> .`);
+    expect(text).toContain('<<( ex:a rdf:type ex:T )>>');
+  });
+
+  it('writes N-Triples and N-Quads with a leading VERSION line', () => {
+    expect(exportKnowledge({ kind: 'graph', quads: full12 }, 'ntriples').text).toBe(
+      [
+        'VERSION "1.2"',
+        `<${EX}s> <${EX}claims> <<( <${EX}a> <${EX}b> "bonjour"@fr--ltr )>> .`,
+        `<${EX}s> <${EX}note> "bonjour"@fr--ltr .`,
+        '',
+      ].join('\n'),
+    );
+    const named = [{ name: `${EX}g`, quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: triple }] }];
+    expect(exportKnowledge({ kind: 'graph', quads: [], graphs: named }, 'nquads').text).toBe(
+      [
+        'VERSION "1.2"',
+        `<${EX}s> <${EX}p> <<( <${EX}a> <${EX}b> "bonjour"@fr--ltr )>> <${EX}g> .`,
+        '',
+      ].join('\n'),
+    );
+    const directedOnly = exportKnowledge(
+      { kind: 'graph', quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: directed }] },
+      'ntriples',
+    ).text;
+    expect(directedOnly).toBe(`VERSION "1.2-basic"\n<${EX}s> <${EX}p> "bonjour"@fr--ltr .\n`);
+  });
+
+  it('writes a TriG 1.2 document with the version header above the blocks', () => {
+    const text = exportKnowledge(
+      {
+        kind: 'graph',
+        quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: directed }],
+        graphs: [{ name: `${EX}g`, quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: triple }] }],
+        prefixes: { ex: EX },
+      },
+      'trig',
+    ).text;
+    expect(text).toBe(
+      [
+        '@version "1.2" .',
+        `@prefix ex: <${EX}> .`,
+        '',
+        `ex:s ex:p "bonjour"@fr--ltr .`,
+        '',
+        `ex:g {`,
+        `  ex:s ex:p <<( ex:a ex:b "bonjour"@fr--ltr )>> .`,
+        `}`,
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('refuses a triple term in subject position in every RDF 1.2 writer', () => {
+    const quads: Quad[] = [
+      { s: triple, p: iri(EX + 'p'), o: literal('x') },
+      { s: iri(EX + 's'), p: iri(EX + 'p'), o: triple },
+    ];
+    for (const format of ['turtle', 'trig', 'ntriples', 'nquads'] as const) {
+      expect(() => exportKnowledge({ kind: 'graph', quads }, format)).toThrow(
+        `a triple term is not written as a subject by the ${format} exporter`,
+      );
+    }
+  });
+
+  it('keeps RDF/XML and JSON-LD refusing RDF 1.2 terms', () => {
+    for (const format of ['rdfxml', 'jsonld'] as const) {
+      expect(() => exportKnowledge({ kind: 'graph', quads: full12 }, format)).toThrow(ExportError);
+    }
+  });
+});
+
 describe('trig', () => {
   const named = [
     { name: `${EX}b`, quads: [{ s: iri(EX + 'x'), p: iri(EX + 'p'), o: literal('y') }] },

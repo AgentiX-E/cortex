@@ -697,12 +697,19 @@ A renderer that cannot write the input throws `ExportError` with a closed `code`
 
 ### What each writer covers
 
-- **RDF 1.1** — Turtle (prefix compaction, `a` / numeric / boolean shorthand, predicate and object
-  lists; `compact` writes used prefixes and a base, `full` writes full IRIs), N-Triples, N-Quads,
-  TriG (default graph plus one block per named graph; a blank-node graph name is written `_:label`
-  in N-Quads and `_:label { … }` in TriG), RDF/XML (striped node elements, generated namespace
-  declarations, a raw carriage return written `&#13;`) and JSON-LD 1.1 expanded (`@id` / `@type` /
-  `@value` / `@language` / `@graph`).
+- **RDF 1.1 / 1.2** — Turtle (prefix compaction, `a` / numeric / boolean shorthand, predicate and
+  object lists; `compact` writes used prefixes and a base, `full` writes full IRIs), N-Triples,
+  N-Quads, TriG (default graph plus one block per named graph; a blank-node graph name is written
+  `_:label` in N-Quads and `_:label { … }` in TriG), RDF/XML (striped node elements, generated
+  namespace declarations, a raw carriage return written `&#13;`) and JSON-LD 1.1 expanded (`@id` /
+  `@type` / `@value` / `@language` / `@graph`). The Turtle, TriG, N-Triples and N-Quads writers
+  also write the RDF 1.2 surface: a graph with triple terms announces `@version "1.2" .` (Turtle,
+  TriG) or a first `VERSION "1.2"` line (N-Triples, N-Quads), one with only directional literals
+  announces `1.2-basic`, and a graph with neither is byte-for-byte RDF 1.1. Triple terms print
+  `<<( s p o )>>` (nested allowed; subject must be an IRI or blank node), directional literals
+  `"v"@lang--dir` requiring `rdf:dirLangString`, and a triple term in subject position is refused
+  by name in all four syntaxes. RDF/XML, JSON-LD and the non-RDF writers remain RDF 1.1-only and
+  refuse RDF 1.2 terms with `unsupported-term`.
 - **OWL 2** — Functional Syntax, OWL/XML and Manchester Syntax share one extracted model: ontology
   IRI and imports, entity declarations, subclass / equivalence / disjointness, property
   subproperties, domains, ranges and the seven characteristics, annotations and named individuals.
@@ -757,11 +764,17 @@ the three positions (`{subject, predicate, object}`, each `{kind, text, datatype
 direction?, triple?}`) and `object` holding its canonical `<<( s p o )>>` spelling; a directional
 literal carries `objectDirection: "ltr" | "rtl"` beside `objectDatatype`
 `http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString`. `tools/w3c-rdf12-suite.py` reads the
-W3C `rdf/rdf12` suites (`evidence/w3c-rdf12-suite.json`): **238/238** — rdf-turtle 109/109
+W3C `rdf/rdf12` suites (`evidence/w3c-rdf12-suite.json`): **269/269** — rdf-turtle 109/109
 (positive 41, negative 36, eval 32), rdf-trig 64/64 (24, 14, 26), rdf-n-triples 34/34 (8, 26),
-rdf-n-quads 31/31 (7, 24); the expected results are parsed by the tool's own N-Triples/N-Quads 1.2
-reader (rdflib 7.6 cannot read triple terms) and compared by blank-node isomorphism over triple
-terms and blank graph names. The four syntax suites are also judged on acceptance by
+rdf-n-quads 31/31 (7, 24), rdf-xml 31/31 (2 negative, 29 eval); the expected results are parsed by
+the tool's own N-Triples/N-Quads 1.2 reader (rdflib 7.6 cannot read triple terms) and compared by
+blank-node isomorphism over triple terms and blank graph names. The same tool round-trips all 87
+eval results through `convertUpload` and the four RDF 1.2 writers: **348/348** (87 × turtle, trig,
+ntriples, nquads; 80 triple-term, 4 directional, 3 plain inputs; one `refused: empty` per syntax
+for the empty `rdf12-xml-tt-01` result). The RDF/XML reader also reads the RDF 1.2 XML surface
+(`rdf:version`, `its:dir`/`its:version`, `rdf:annotation`/`rdf:annotationNodeID`,
+`rdf:parseType="Triple"`) and canonicalises `rdf:parseType="Literal"` content as Exclusive XML
+Canonicalization. `tools/__tests__/test_w3c_rdf12.py` carries 10 cases. The four syntax suites are also judged on acceptance by
 `tools/competitor-acceptance.py` (`rdf12` in `evidence/competitor-acceptance.json`): **180/180**
 syntax cases match the suite's expectation, beside Jena 6.4.0 166/180, RDF4J 5.3.3 102/180 and
 rdflib 7.6.0 80/180. `tools/w3c-jsonld-suite.py` reads

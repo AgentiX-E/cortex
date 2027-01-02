@@ -9,8 +9,11 @@
  *
  * Three limits are deliberate and named rather than silently approximated:
  *
- * - RDF 1.2 triple terms and directional language tags have no syntax in the RDF 1.1 outputs, so
- *   they raise `unsupported-term` instead of being flattened into something that means less.
+ * - RDF 1.2 triple terms and directional language tags have no RDF 1.1 spelling. The Turtle, TriG,
+ *   N-Triples and N-Quads writers switch to RDF 1.2 spelling when a graph carries them (see
+ *   `rdf12VersionOf`), while the RDF 1.1-only writers (RDF/XML, JSON-LD, SPARQL results, OWL) keep
+ *   raising `unsupported-term` through `flatTerm` instead of flattening a term into something that
+ *   means less.
  * - A blank-node label must be legal where it is written; a label with a space is refused.
  * - Numeric shorthand is only applied when the lexical form matches the production for its
  *   datatype, so `"01"^^xsd:integer` is written as a typed literal rather than a bare `01`.
@@ -25,6 +28,8 @@ import {
   type Quad,
   type Term,
 } from '@agentix-e/cortex-core/ontology';
+
+type TripleTerm = Extract<Term, { kind: 'triple' }>;
 import { ExportError } from './model.js';
 
 export const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -33,6 +38,10 @@ const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
 const XSD_DECIMAL = 'http://www.w3.org/2001/XMLSchema#decimal';
 const XSD_DOUBLE = 'http://www.w3.org/2001/XMLSchema#double';
 const XSD_BOOLEAN = 'http://www.w3.org/2001/XMLSchema#boolean';
+const RDF_DIR_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString';
+
+/** The RDF version a document must announce when it carries RDF 1.2 terms. */
+export type Rdf12Version = '1.2' | '1.2-basic';
 
 const INTEGER_LEXICAL = /^[+-]?[0-9]+$/;
 const DECIMAL_LEXICAL = /^[+-]?[0-9]*\.[0-9]+$/;
@@ -55,6 +64,25 @@ export function flatTerm(term: Term, exporter: string): Iri | Literal | BlankNod
     );
   }
   return term;
+}
+
+/**
+ * The version a document of these quads has to announce, or `undefined` for RDF 1.1.
+ *
+ * A triple term needs full RDF 1.2 (`1.2`); a directional language-tagged string is part of
+ * RDF 1.2 syntax without triple terms (`1.2-basic`). Refusing nothing here matters: the caller
+ * chooses the header from this, and a graph without RDF 1.2 terms keeps its byte-identical RDF 1.1
+ * output.
+ */
+export function rdf12VersionOf(quads: readonly Quad[]): Rdf12Version | undefined {
+  let directional = false;
+  for (const quad of quads) {
+    for (const term of [quad.s, quad.p, quad.o]) {
+      if (term.kind === 'triple') return '1.2';
+      if (term.kind === 'literal' && term.direction !== undefined) directional = true;
+    }
+  }
+  return directional ? '1.2-basic' : undefined;
 }
 
 /** A named graph's label: `_:label` is a blank-node graph name, anything else an IRI. */
@@ -194,10 +222,68 @@ export function shorthand(literal: Literal): string | undefined {
 export type TermRender = {
   readonly iri: (value: string) => string;
   readonly compactLiterals: boolean;
+  /** When true the RDF 1.2 term shapes are written instead of refused. */
+  readonly rdf12?: boolean;
 };
+
+/** `"value"@lang--dir` with the checks a directional literal must satisfy. */
+function directionalLiteral(literal: Literal, exporter: string): string {
+  if (literal.language === undefined) {
+    throw new ExportError(
+      'unsupported-term',
+      `a directional literal without a language tag is not written by the ${exporter} exporter`,
+    );
+  }
+  if (literal.datatype !== RDF_DIR_LANG_STRING) {
+    throw new ExportError(
+      'unsupported-term',
+      `a directional literal must carry the rdf:dirLangString datatype in the ${exporter} exporter`,
+    );
+  }
+  return `"${escapeString(literal.value)}"@${literal.language}--${literal.direction}`;
+}
+
+/** `<<( s p o )>>`; the subject of a triple term is an IRI or a blank node, never a literal. */
+function tripleTermText(
+  term: TripleTerm,
+  render: (term: Term) => string,
+  exporter: string,
+): string {
+  if (term.subject.kind !== 'iri' && term.subject.kind !== 'blank') {
+    throw new ExportError(
+      'unsupported-term',
+      `a triple term subject must be an IRI or a blank node in the ${exporter} exporter`,
+    );
+  }
+  return `<<( ${render(term.subject)} ${render(term.predicate)} ${render(term.object)} )>>`;
+}
+
+/** A term that can appear as a subject in an RDF 1.2 syntax, or a named refusal. */
+export function checkSubjectTerm(term: Term, exporter: string): void {
+  if (term.kind === 'triple') {
+    throw new ExportError(
+      'unsupported-term',
+      `a triple term is not written as a subject by the ${exporter} exporter`,
+    );
+  }
+}
 
 /** Render a term in Turtle (or TriG, which shares Turtle's term grammar). */
 export function turtleTerm(term: Term, options: TermRender, exporter: string): string {
+  if (options.rdf12 === true) {
+    if (term.kind === 'triple') {
+      return tripleTermText(term, (part) => turtleTerm(part, options, exporter), exporter);
+    }
+    if (term.kind === 'literal' && term.direction !== undefined) {
+      return directionalLiteral(term, exporter);
+    }
+    if (term.kind === 'literal' && term.datatype === RDF_DIR_LANG_STRING) {
+      throw new ExportError(
+        'unsupported-term',
+        `an rdf:dirLangString literal needs a direction in the ${exporter} exporter`,
+      );
+    }
+  }
   const flat = flatTerm(term, exporter);
   switch (flat.kind) {
     case 'iri':
@@ -218,7 +304,21 @@ export function turtleTerm(term: Term, options: TermRender, exporter: string): s
 }
 
 /** Render a term in N-Triples / N-Quads syntax: full IRIs, explicit datatypes. */
-export function ntTerm(term: Term, exporter: string): string {
+export function ntTerm(term: Term, exporter: string, rdf12 = false): string {
+  if (rdf12) {
+    if (term.kind === 'triple') {
+      return tripleTermText(term, (part) => ntTerm(part, exporter, true), exporter);
+    }
+    if (term.kind === 'literal' && term.direction !== undefined) {
+      return directionalLiteral(term, exporter);
+    }
+    if (term.kind === 'literal' && term.datatype === RDF_DIR_LANG_STRING) {
+      throw new ExportError(
+        'unsupported-term',
+        `an rdf:dirLangString literal needs a direction in the ${exporter} exporter`,
+      );
+    }
+  }
   const flat = flatTerm(term, exporter);
   switch (flat.kind) {
     case 'iri':

@@ -16,7 +16,8 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     extension: 'ttl',
     inputKinds: ['graph'],
     variants: ['compact', 'full'],
-    description: 'RDF 1.1 Turtle with prefix compaction and literal shorthand.',
+    description:
+      'RDF 1.1 Turtle with prefix compaction and literal shorthand; RDF 1.2 triple terms and directional strings are written with an @version header.',
   },
   ntriples: {
     format: 'ntriples',
@@ -24,7 +25,8 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     extension: 'nt',
     inputKinds: ['graph'],
     variants: ['standard'],
-    description: 'RDF 1.1 N-Triples, one triple per line.',
+    description:
+      'N-Triples, one triple per line, with RDF 1.2 triple terms and directional strings under a VERSION line.',
   },
   nquads: {
     format: 'nquads',
@@ -32,7 +34,8 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     extension: 'nq',
     inputKinds: ['graph'],
     variants: ['standard'],
-    description: 'RDF 1.1 N-Quads, one quad per line with the graph name last.',
+    description:
+      'N-Quads, one quad per line with the graph name last, with RDF 1.2 terms under a VERSION line.',
   },
   trig: {
     format: 'trig',
@@ -40,7 +43,8 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     extension: 'trig',
     inputKinds: ['graph'],
     variants: ['compact', 'full'],
-    description: 'RDF 1.1 TriG: a default graph block plus one block per named graph.',
+    description:
+      'TriG: a default graph block plus one block per named graph, with RDF 1.2 terms under an @version header.',
   },
   rdfxml: {
     format: 'rdfxml',

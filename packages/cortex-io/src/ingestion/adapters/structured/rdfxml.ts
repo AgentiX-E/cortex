@@ -23,6 +23,22 @@
  * `rdf:datatype`, nested node elements, `rdf:parseType` Resource / Collection / Literal,
  * `rdf:li` expanded to `rdf:_n`, property attributes, and `rdf:ID` reification statements.
  *
+ * ## RDF 1.2 surface
+ *
+ * The RDF 1.2 XML syntax additions are read as well: `rdf:version` announces a version on the root
+ * or any element and is inherited (`1.1`, `1.2`, `1.2-basic`); under `1.2` or `1.2-basic` the ITS
+ * attributes `its:dir` (`ltr`, `rtl` or empty) and `its:version` are consumed instead of becoming
+ * property attributes, and an element's inherited direction turns a language-tagged literal into a
+ * directional `rdf:dirLangString` literal (a direction without `xml:lang` changes nothing, because
+ * an untagged literal is an `xsd:string`); `rdf:annotation` (an IRI reifier) and
+ * `rdf:annotationNodeID` (a blank-node reifier) on a property element add a
+ * `reifier rdf:reifies <<( s p o )>>` statement beside the asserted triple, alongside and
+ * independent of an `rdf:ID` reification; and `rdf:parseType="Triple"` with a single nested node
+ * element asserting exactly one triple yields that triple as a triple-term object. A
+ * `rdf:parseType="Triple"` without a `1.2` version announcement is ignored, which is what the RDF
+ * 1.2 test suite expects of a document that never opted into 1.2. Annotations are applied with or
+ * without an announcement, as the production allows the attribute to be ignored only optionally.
+ *
  * ## What is refused by name instead of guessed
  *
  * Syntax terms in the wrong place (`rdf:aboutEach`, `rdf:bagID`, `rdf:parseType` as an element
@@ -45,9 +61,15 @@ import { sliceCodePoints, utf8Text } from '../../text/codepoints.js';
 import { isAbsoluteIri, resolveIriReference } from '../../text/iri.js';
 import { codePointIndex } from '../../text/markup.js';
 import { dtdEntities, isXmlText, parseXml } from '../../text/xml.js';
-import type { XmlAttr, XmlElement, XmlFailure } from '../../text/xml.js';
+import type { XmlAttr, XmlElement, XmlFailure, XmlText } from '../../text/xml.js';
 import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
 import type { ParsedTriple } from '../../rdf/turtle.js';
+import {
+  formatTermText,
+  tripleLabelJson,
+  type RdfTermLabel,
+  type RdfTripleLabel,
+} from '../../rdf/term-label.js';
 
 const FORMAT_ID = 'rdfxml';
 const VERSION = '1';
@@ -62,6 +84,8 @@ const RDF_SUBJECT = `${RDF_NS}subject`;
 const RDF_PREDICATE = `${RDF_NS}predicate`;
 const RDF_OBJECT = `${RDF_NS}object`;
 const RDF_XMLLITERAL = `${RDF_NS}XMLLiteral`;
+const RDF_REIFIES = `${RDF_NS}reifies`;
+const ITS_NS = 'http://www.w3.org/2005/11/its';
 
 // XML NCName: no colon, letter or underscore first, then letters, digits, `.`, `-`, `_`,
 // combining characters and extender marks. Non-ASCII letters are kept as written (the suite has
@@ -108,6 +132,9 @@ const FORBIDDEN_NODE_NAMES = new Set([
   'li',
   'aboutEach',
   'aboutEachPrefix',
+  'annotation',
+  'annotationNodeID',
+  'version',
 ]);
 /** Core syntax terms and `Description` that cannot name a property element. */
 const FORBIDDEN_PROPERTY_NAMES = new Set([
@@ -122,6 +149,9 @@ const FORBIDDEN_PROPERTY_NAMES = new Set([
   'datatype',
   'aboutEach',
   'aboutEachPrefix',
+  'annotation',
+  'annotationNodeID',
+  'version',
 ]);
 /** RDF namespace names that cannot be property attributes. */
 const FORBIDDEN_ATTRIBUTE_NAMES = new Set([
@@ -137,9 +167,19 @@ const FORBIDDEN_ATTRIBUTE_NAMES = new Set([
   'li',
   'aboutEach',
   'aboutEachPrefix',
+  'annotation',
+  'annotationNodeID',
 ]);
 /** Attributes that shape a property element instead of naming a property. */
-const PROPERTY_SYNTAX_ATTRS = new Set(['parseType', 'resource', 'nodeID', 'datatype', 'ID']);
+const PROPERTY_SYNTAX_ATTRS = new Set([
+  'parseType',
+  'resource',
+  'nodeID',
+  'datatype',
+  'ID',
+  'annotation',
+  'annotationNodeID',
+]);
 
 class RdfFailure extends Error {}
 
@@ -147,12 +187,7 @@ function rdfFail(message: string): never {
   throw new RdfFailure(message);
 }
 
-type Term = {
-  readonly kind: 'iri' | 'blank' | 'literal';
-  readonly text: string;
-  readonly datatype?: string;
-  readonly language?: string;
-};
+type Term = RdfTermLabel;
 
 type RawTriple = {
   readonly start: number;
@@ -165,26 +200,43 @@ type RawTriple = {
 type Scope = {
   readonly base: string | undefined;
   readonly language: string | undefined;
+  readonly direction: 'ltr' | 'rtl' | undefined;
+  readonly version: string | undefined;
   readonly ns: ReadonlyMap<string, string>;
 };
 
 type Env = {
-  readonly text: string;
-  readonly triples: RawTriple[];
+  triples: RawTriple[];
   readonly usedLabels: Set<string>;
   readonly nodeIds: Map<string, Term>;
   readonly seenIds: Set<string>;
   counter: number;
 };
 
+/** Whether a `rdf:version` announcement turns on the RDF 1.2 surface. */
+function isVersion12(version: string | undefined): boolean {
+  return version === '1.2' || version === '1.2-basic';
+}
+
 function iriTerm(text: string): Term {
   return { kind: 'iri', text };
 }
 
-function literalTerm(value: string, language: string | undefined): Term {
-  return language === undefined
-    ? { kind: 'literal', text: value }
-    : { kind: 'literal', text: value, language };
+function literalTerm(value: string, language: string | undefined, direction?: 'ltr' | 'rtl'): Term {
+  if (language === undefined) return { kind: 'literal', text: value };
+  return direction === undefined
+    ? { kind: 'literal', text: value, language }
+    : { kind: 'literal', text: value, language, direction };
+}
+
+/** A triple term whose canonical spelling is its `<<( s p o )>>` text. */
+function tripleTermOf(subject: Term, predicate: Term, object: Term): Term {
+  const triple: RdfTripleLabel = { subject, predicate, object };
+  return {
+    kind: 'triple',
+    text: formatTermText({ kind: 'triple', text: '', triple }),
+    triple,
+  };
 }
 
 function freshBlank(env: Env): Term {
@@ -238,8 +290,6 @@ function nodeIdTerm(env: Env, id: string): Term {
 
 function scopeOf(node: XmlElement, parent: Scope): Scope {
   let ns = parent.ns;
-  let base = parent.base;
-  let language = parent.language;
   for (const attr of node.attrs) {
     if (attr.name === 'xmlns') {
       const next = new Map(ns);
@@ -249,13 +299,53 @@ function scopeOf(node: XmlElement, parent: Scope): Scope {
       const next = new Map(ns);
       next.set(attr.name.slice(6), attr.value);
       ns = next;
-    } else if (attr.name === 'xml:base') {
+    }
+  }
+  let base = parent.base;
+  let language = parent.language;
+  let ownVersion: string | undefined;
+  let ownDirection: string | undefined;
+  for (const attr of node.attrs) {
+    if (attr.name === 'xml:base') {
       base = resolveRef(attr.value, base, 'xml:base');
     } else if (attr.name === 'xml:lang') {
       language = attr.value === '' ? undefined : attr.value;
+    } else {
+      const expanded = expandedNameOf(attr, ns);
+      if (expanded === undefined) continue;
+      if (expanded.ns === RDF_NS && expanded.local === 'version') {
+        if (attr.value !== '1.1' && attr.value !== '1.2' && attr.value !== '1.2-basic') {
+          rdfFail(`unknown rdf:version "${attr.value}"`);
+        }
+        ownVersion = attr.value;
+      } else if (expanded.ns === ITS_NS && expanded.local === 'dir') {
+        ownDirection = attr.value;
+      }
     }
   }
-  return { base, language, ns };
+  const version = ownVersion ?? parent.version;
+  const enabled = isVersion12(version);
+  let direction: 'ltr' | 'rtl' | undefined = parent.direction;
+  if (!enabled) {
+    direction = undefined;
+  } else if (ownDirection !== undefined) {
+    if (ownDirection !== 'ltr' && ownDirection !== 'rtl' && ownDirection !== '') {
+      rdfFail(`its:dir "${ownDirection}" must be "ltr", "rtl" or empty`);
+    }
+    direction = ownDirection === '' ? undefined : ownDirection;
+  }
+  return { base, language, direction, version, ns };
+}
+
+/** The namespace IRI and local name of a prefixed attribute, when its prefix is bound. */
+function expandedNameOf(
+  attr: XmlAttr,
+  ns: ReadonlyMap<string, string>,
+): { readonly ns: string; readonly local: string } | undefined {
+  const { prefix, local } = splitQName(attr.name);
+  if (prefix === '' || prefix === 'xml') return undefined;
+  const bound = ns.get(prefix);
+  return bound === undefined ? undefined : { ns: bound, local };
 }
 
 function elementIri(node: XmlElement, scope: Scope): string {
@@ -290,8 +380,19 @@ function classifyAttrs(node: XmlElement, scope: Scope): Classified {
     if (prefix === 'xml') continue;
     const bound = scope.ns.get(prefix);
     if (bound === undefined) rdfFail(`unbound prefix "${prefix}" on attribute ${attr.name}`);
-    if (bound === RDF_NS) rdf.set(local, attr);
-    else props.push({ iri: bound + local, attr });
+    if (bound === RDF_NS) {
+      // `rdf:version` is a scope announcement, never a property.
+      if (local !== 'version') rdf.set(local, attr);
+    } else if (
+      bound === ITS_NS &&
+      (local === 'dir' || local === 'version') &&
+      isVersion12(scope.version)
+    ) {
+      // ITS direction and version are consumed under an RDF 1.2 announcement.
+      continue;
+    } else {
+      props.push({ iri: bound + local, attr });
+    }
   }
   return { rdf, props };
 }
@@ -334,6 +435,19 @@ function emitReification(
   emit(env, start, end, statement, iriTerm(RDF_SUBJECT), subject);
   emit(env, start, end, statement, iriTerm(RDF_PREDICATE), predicate);
   emit(env, start, end, statement, iriTerm(RDF_OBJECT), object);
+}
+
+/** `reifier rdf:reifies <<( s p o )>>`: the statement an `rdf:annotation` names. */
+function emitReifies(
+  env: Env,
+  reifier: Term,
+  subject: Term,
+  predicate: Term,
+  object: Term,
+  start: number,
+  end: number,
+): void {
+  emit(env, start, end, reifier, iriTerm(RDF_REIFIES), tripleTermOf(subject, predicate, object));
 }
 
 function textOf(node: XmlElement): string {
@@ -394,7 +508,7 @@ function processNode(env: Env, node: XmlElement, outer: Scope): Term {
         attr.end,
         subject,
         iriTerm(RDF_NS + name),
-        literalTerm(attr.value, scope.language),
+        literalTerm(attr.value, scope.language, scope.direction),
       );
     }
   }
@@ -405,7 +519,7 @@ function processNode(env: Env, node: XmlElement, outer: Scope): Term {
       prop.attr.end,
       subject,
       iriTerm(prop.iri),
-      literalTerm(prop.attr.value, scope.language),
+      literalTerm(prop.attr.value, scope.language, scope.direction),
     );
   }
   const li = { next: 0 };
@@ -454,14 +568,25 @@ function processProperty(
   const nodeId = rdf.get('nodeID');
   const datatype = rdf.get('datatype');
   const reifyId = rdf.get('ID');
+  const annotation = rdf.get('annotation');
+  const annotationNodeId = rdf.get('annotationNodeID');
   if (resource !== undefined && nodeId !== undefined) {
     rdfFail('a property element carries both rdf:resource and rdf:nodeID');
+  }
+  if (annotation !== undefined && annotationNodeId !== undefined) {
+    rdfFail('a property element carries both rdf:annotation and rdf:annotationNodeID');
   }
   if (
     parseType !== undefined &&
     (resource !== undefined || nodeId !== undefined || datatype !== undefined)
   ) {
     rdfFail('rdf:parseType cannot be combined with rdf:resource, rdf:nodeID or rdf:datatype');
+  }
+  let reifier: Term | undefined;
+  if (annotation !== undefined) {
+    reifier = iriTerm(resolveRef(annotation.value, scope.base, 'rdf:annotation'));
+  } else if (annotationNodeId !== undefined) {
+    reifier = nodeIdTerm(env, annotationNodeId.value);
   }
   const children = elementChildrenOf(node);
   const content = textOf(node);
@@ -472,10 +597,44 @@ function processProperty(
     if (reifyId !== undefined) {
       emitReification(env, reifyId.value, scope.base, subject, predicate, term, start, end);
     }
+    if (reifier !== undefined) {
+      emitReifies(env, reifier, subject, predicate, term, start, end);
+    }
   };
   if (parseType !== undefined) {
     if (props.length > 0)
       rdfFail('property attributes are not allowed on a parseType property element');
+    if (parseType.value === 'Triple') {
+      // The production is `parseTriple` alone: no identifier, annotation or resource attribute.
+      if (reifyId !== undefined || reifier !== undefined) {
+        rdfFail(
+          'rdf:parseType="Triple" cannot be combined with rdf:ID, rdf:annotation or rdf:annotationNodeID',
+        );
+      }
+      // Without an RDF 1.2 announcement the element is ignored, as the suite expects: a parser
+      // that never opted into 1.2 cannot know the term and asserts nothing for it.
+      if (!isVersion12(scope.version)) return;
+      if (content.trim() !== '') {
+        rdfFail('a parseType="Triple" property element cannot hold text');
+      }
+      if (children.length !== 1) {
+        rdfFail('a parseType="Triple" property element must hold one node element');
+      }
+      const saved = env.triples;
+      const inner: RawTriple[] = [];
+      env.triples = inner;
+      try {
+        processNode(env, children[0] as XmlElement, scope);
+      } finally {
+        env.triples = saved;
+      }
+      if (inner.length !== 1) {
+        rdfFail('rdf:parseType="Triple" must describe exactly one triple');
+      }
+      const only = inner[0] as RawTriple;
+      link(tripleTermOf(only.subject, only.predicate, only.object));
+      return;
+    }
     if (parseType.value === 'Resource') {
       if (content.trim() !== '')
         rdfFail('a parseType="Resource" property element cannot hold text');
@@ -491,7 +650,7 @@ function processProperty(
     } else if (parseType.value === 'Literal') {
       const literal: Term = {
         kind: 'literal',
-        text: rawInner(node, env.text),
+        text: xmlLiteralLexical(node, scope.ns),
         datatype: RDF_XMLLITERAL,
       };
       link(literal);
@@ -544,30 +703,183 @@ function processProperty(
         prop.attr.end,
         object,
         iriTerm(prop.iri),
-        literalTerm(prop.attr.value, scope.language),
+        literalTerm(prop.attr.value, scope.language, scope.direction),
       );
     }
     return;
   }
-  link(literalTerm(content, scope.language));
+  link(literalTerm(content, scope.language, scope.direction));
 }
 
-/** The raw inner markup of an XML literal, using the source text as the lexical form. */
-function rawInner(node: XmlElement, text: string): string {
-  return text.slice(node.innerStart, node.innerEnd);
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+
+/**
+ * The canonical lexical form of an `rdf:parseType="Literal"` value: Exclusive XML Canonicalization
+ * (without comments) of the property element's content, with the property element's in-scope
+ * namespaces as the context. Empty elements are expanded, visibly utilized namespaces are
+ * declared once per subtree with their nearest rendered value, and attributes are sorted by
+ * namespace IRI then local name.
+ */
+function xmlLiteralLexical(node: XmlElement, inScope: ReadonlyMap<string, string>): string {
+  const out: string[] = [];
+  canonicalContent(node.children, inScope, new Map(), out);
+  return out.join('');
+}
+
+function canonicalContent(
+  children: readonly (XmlElement | XmlText)[],
+  inScope: ReadonlyMap<string, string>,
+  rendered: ReadonlyMap<string, string>,
+  out: string[],
+): void {
+  for (const child of children) {
+    if (isXmlText(child)) {
+      out.push(escapeCanonicalText(child.value));
+    } else {
+      canonicalElement(child, inScope, rendered, out);
+    }
+  }
+}
+
+/** `xmlns` attributes an element adds to its parent's namespace map. */
+function namespacesOf(
+  node: XmlElement,
+  inScope: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  let ns = inScope;
+  for (const attr of node.attrs) {
+    if (attr.name === 'xmlns') {
+      const next = new Map(ns);
+      next.set('', attr.value);
+      ns = next;
+    } else if (attr.name.startsWith('xmlns:')) {
+      const next = new Map(ns);
+      next.set(attr.name.slice(6), attr.value);
+      ns = next;
+    }
+  }
+  return ns;
+}
+
+/** Resolve a literal element or attribute name to its namespace IRI and local name. */
+function canonicalName(
+  name: string,
+  ns: ReadonlyMap<string, string>,
+): { readonly iri: string; readonly local: string } {
+  const { prefix, local } = splitQName(name);
+  // An unprefixed attribute is in no namespace even when a default namespace is in scope.
+  if (prefix === '') return { iri: '', local };
+  if (prefix === 'xml') return { iri: XML_NS, local };
+  const bound = ns.get(prefix);
+  if (bound === undefined) rdfFail(`unbound prefix "${prefix}" inside an XML literal`);
+  return { iri: bound, local };
+}
+
+function canonicalElement(
+  node: XmlElement,
+  parentNs: ReadonlyMap<string, string>,
+  parentRendered: ReadonlyMap<string, string>,
+  out: string[],
+): void {
+  const ns = namespacesOf(node, parentNs);
+  const rendered = new Map(parentRendered);
+  // Namespace declarations: only prefixes visibly utilized by this element's own name or
+  // attributes, each emitted when its value differs from the nearest rendered one.
+  const utilized = new Set<string>();
+  const elementName = splitQName(node.name);
+  utilized.add(elementName.prefix);
+  const attributes: {
+    readonly iri: string;
+    readonly local: string;
+    readonly name: string;
+    readonly value: string;
+  }[] = [];
+  for (const attr of node.attrs) {
+    if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) continue;
+    const { prefix, local } = splitQName(attr.name);
+    const name = canonicalName(attr.name, ns);
+    if (prefix !== '' && prefix !== 'xml') utilized.add(prefix);
+    attributes.push({ iri: name.iri, local, name: attr.name, value: attr.value });
+  }
+  const declarations: { readonly prefix: string; readonly iri: string }[] = [];
+  for (const prefix of utilized) {
+    if (prefix === 'xml') continue;
+    if (prefix === '') {
+      const wanted = ns.get('') ?? '';
+      const current = parentRendered.get('') ?? '';
+      if (wanted !== current) declarations.push({ prefix: '', iri: wanted });
+    } else {
+      const wanted = ns.get(prefix);
+      if (wanted === undefined) rdfFail(`unbound prefix "${prefix}" inside an XML literal`);
+      if (wanted !== parentRendered.get(prefix)) declarations.push({ prefix, iri: wanted });
+    }
+  }
+  declarations.sort((left, right) => codePointOrder(left.prefix, right.prefix));
+  for (const declared of declarations) rendered.set(declared.prefix, declared.iri);
+  attributes.sort(
+    (left, right) => codePointOrder(left.iri, right.iri) || codePointOrder(left.local, right.local),
+  );
+  out.push('<', node.name);
+  for (const declared of declarations) {
+    out.push(
+      declared.prefix === ''
+        ? ` xmlns="${escapeCanonicalAttr(declared.iri)}"`
+        : ` xmlns:${declared.prefix}="${escapeCanonicalAttr(declared.iri)}"`,
+    );
+  }
+  for (const attr of attributes) {
+    out.push(` ${attr.name}="${escapeCanonicalAttr(attr.value)}"`);
+  }
+  out.push('>');
+  canonicalContent(node.children, ns, rendered, out);
+  out.push('</', node.name, '>');
+}
+
+function codePointOrder(left: string, right: string): number {
+  const a = [...left];
+  const b = [...right];
+  const shared = Math.min(a.length, b.length);
+  for (let index = 0; index < shared; index += 1) {
+    const difference = a[index]!.codePointAt(0)! - b[index]!.codePointAt(0)!;
+    if (difference !== 0) return difference;
+  }
+  return a.length - b.length;
+}
+
+function escapeCanonicalText(value: string): string {
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeCanonicalAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\t/g, '&#x9;')
+    .replace(/\n/g, '&#xA;')
+    .replace(/\r/g, '&#xD;');
 }
 
 /** Walk the document: `rdf:RDF` holds node elements; any other root is one node element. */
-function evaluate(text: string, root: XmlElement, initialBase: string | undefined): RawTriple[] {
+function evaluate(root: XmlElement, initialBase: string | undefined): RawTriple[] {
   const env: Env = {
-    text,
     triples: [],
     usedLabels: new Set(),
     nodeIds: new Map(),
     seenIds: new Set(),
     counter: 0,
   };
-  const scope: Scope = { base: initialBase, language: undefined, ns: new Map() };
+  const scope: Scope = {
+    base: initialBase,
+    language: undefined,
+    direction: undefined,
+    version: undefined,
+    ns: new Map(),
+  };
   const rootScope = scopeOf(root, scope);
   if (elementIri(root, rootScope) === `${RDF_NS}RDF`) {
     for (const child of root.children) {
@@ -593,6 +905,10 @@ function labelsOf(triple: RawTriple): Record<string, string> {
     objectKind: triple.object.kind,
     ...(triple.object.datatype === undefined ? {} : { objectDatatype: triple.object.datatype }),
     ...(triple.object.language === undefined ? {} : { objectLanguage: triple.object.language }),
+    ...(triple.object.direction === undefined ? {} : { objectDirection: triple.object.direction }),
+    ...(triple.object.triple === undefined
+      ? {}
+      : { objectTriple: tripleLabelJson(triple.object.triple) }),
   };
 }
 
@@ -634,7 +950,7 @@ const decoder: Decoder = {
     let triples: RawTriple[];
     try {
       const base = isAbsoluteIri(blob.ref.uri) ? blob.ref.uri : undefined;
-      triples = evaluate(text, root, base);
+      triples = evaluate(root, base);
     } catch (error) {
       return {
         chunks: [],
@@ -668,7 +984,7 @@ const decoder: Decoder = {
  */
 export function readRdfXmlTriples(text: string, base?: string): ParsedTriple[] {
   const root = parseXml(text, dtdEntities(text));
-  return evaluate(text, root, base).map((triple) => ({
+  return evaluate(root, base).map((triple) => ({
     spanStart: triple.start,
     spanEnd: triple.end,
     subject: triple.subject,

@@ -8,6 +8,7 @@ import {
   iriRef,
   ntTerm,
   qnameLocal,
+  rdf12VersionOf,
   shorthand,
   sparqlCsvTerm,
   tsvTerm,
@@ -20,6 +21,7 @@ import { checkPrefixes, mergePrefixes } from '../prefixes.js';
 const EX = 'http://example.org/';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 const RDF_LANG = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const RDF_DIR_LANG = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString';
 
 const lang = (value: string, language: string): Term => ({
   kind: 'literal',
@@ -182,6 +184,110 @@ describe('term kinds', () => {
     expect(sparqlCsvTerm(iri(EX + 'a'))).toBe(`${EX}a`);
     expect(sparqlCsvTerm({ kind: 'blank', label: 'b0' })).toBe('_:b0');
     expect(sparqlCsvTerm(literal('text'))).toBe('text');
+  });
+});
+
+describe('RDF 1.2 term rendering', () => {
+  const directed: Term = {
+    kind: 'literal',
+    value: 'مرحبا',
+    datatype: RDF_DIR_LANG,
+    language: 'ar',
+    direction: 'rtl',
+  };
+  const triple: Term = {
+    kind: 'triple',
+    subject: iri(EX + 'a'),
+    predicate: iri(EX + 'p'),
+    object: directed,
+  };
+  const compact = {
+    iri: (v: string) => turtlePrefixed(v, { ex: EX, xsd: XSD }),
+    compactLiterals: true,
+    rdf12: true,
+  };
+
+  it('picks the minimum version a graph needs and none for RDF 1.1 terms', () => {
+    expect(rdf12VersionOf([{ s: iri(EX), p: iri(EX + 'p'), o: literal('x') }])).toBeUndefined();
+    expect(rdf12VersionOf([{ s: iri(EX), p: iri(EX + 'p'), o: directed }])).toBe('1.2-basic');
+    expect(rdf12VersionOf([{ s: iri(EX), p: iri(EX + 'p'), o: triple }])).toBe('1.2');
+    // A triple term wins over a directional literal in the same graph.
+    expect(
+      rdf12VersionOf([
+        { s: iri(EX), p: iri(EX + 'p'), o: directed },
+        { s: iri(EX), p: iri(EX + 'q'), o: triple },
+      ]),
+    ).toBe('1.2');
+  });
+
+  it('renders directional literals and triple terms in Turtle and N-Triples', () => {
+    expect(turtleTerm(directed, compact, 'turtle')).toBe('"مرحبا"@ar--rtl');
+    expect(turtleTerm(triple, compact, 'turtle')).toBe('<<( ex:a ex:p "مرحبا"@ar--rtl )>>');
+    expect(turtleTerm(triple, { iri: iriRef, compactLiterals: false, rdf12: true }, 'turtle')).toBe(
+      `<<( <${EX}a> <${EX}p> "مرحبا"@ar--rtl )>>`,
+    );
+    expect(ntTerm(directed, 'ntriples', true)).toBe('"مرحبا"@ar--rtl');
+    expect(ntTerm(triple, 'ntriples', true)).toBe(`<<( <${EX}a> <${EX}p> "مرحبا"@ar--rtl )>>`);
+    const nested: Term = {
+      kind: 'triple',
+      subject: { kind: 'blank', label: 'b0' },
+      predicate: iri(EX + 'q'),
+      object: triple,
+    };
+    expect(ntTerm(nested, 'ntriples', true)).toBe(
+      `<<( _:b0 <${EX}q> <<( <${EX}a> <${EX}p> "مرحبا"@ar--rtl )>> )>>`,
+    );
+    // Without the RDF 1.2 flag the RDF 1.1 refusal stands.
+    expect(() => ntTerm(triple, 'ntriples')).toThrow('triple terms are not written');
+    expect(() => turtleTerm(directed, { iri: iriRef, compactLiterals: false }, 'turtle')).toThrow(
+      'directional language literals',
+    );
+  });
+
+  it('refuses malformed RDF 1.2 terms instead of writing something else', () => {
+    const noLanguage: Term = {
+      kind: 'literal',
+      value: 'x',
+      datatype: RDF_DIR_LANG,
+      direction: 'ltr',
+    };
+    const wrongDatatype: Term = {
+      kind: 'literal',
+      value: 'x',
+      datatype: RDF_LANG,
+      language: 'en',
+      direction: 'ltr',
+    };
+    const noDirection: Term = {
+      kind: 'literal',
+      value: 'x',
+      datatype: RDF_DIR_LANG,
+      language: 'en',
+    };
+    const tripleSubject: Term = {
+      kind: 'triple',
+      subject: triple,
+      predicate: iri(EX + 'p'),
+      object: iri(EX + 'o'),
+    };
+    expect(() => turtleTerm(noLanguage, compact, 'turtle')).toThrow(
+      'a directional literal without a language tag',
+    );
+    expect(() => turtleTerm(wrongDatatype, compact, 'turtle')).toThrow(
+      'must carry the rdf:dirLangString datatype',
+    );
+    expect(() => turtleTerm(noDirection, compact, 'turtle')).toThrow(
+      'an rdf:dirLangString literal needs a direction',
+    );
+    expect(() => ntTerm(wrongDatatype, 'ntriples', true)).toThrow(
+      'must carry the rdf:dirLangString datatype',
+    );
+    expect(() => ntTerm(noDirection, 'ntriples', true)).toThrow(
+      'an rdf:dirLangString literal needs a direction',
+    );
+    expect(() => turtleTerm(tripleSubject, compact, 'turtle')).toThrow(
+      'a triple term subject must be an IRI or a blank node',
+    );
   });
 });
 

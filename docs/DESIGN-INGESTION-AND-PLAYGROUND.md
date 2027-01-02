@@ -122,7 +122,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `trig`       | one `symbol` chunk per triple | — | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph`, `graphKind` labels), `GRAPH` with no label refused, unclosed block refused at the opening brace |
 | `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
 | `obo-graphs` | one `block` graph chunk, one `symbol` chunk per node and per edge | graph: `oboGraphsElement`/`nodeCount`/`edgeCount`/optional `graphId`/`lbl`; node: `nodeId`/optional `lbl`/`nodeType`/`propertyType`; edge: `sub`/`pred`/`obj`; all three: meta labels `version`/`deprecated`/`definition`/`synonyms`/`xrefs`/`comment`/`subset`/`basicPropertyValues` | OBO Graphs JSON and its YAML projection over a block-subset YAML reader (`src/ingestion/text/yaml.ts`: block mappings and sequences, plain and quoted scalars, YAML 1.2 escapes, folded multi-line quotes, comments, `---`; flow collections only when empty, anchors/aliases/block scalars refused by name); graph or root defects refuse as `obo-graphs: …`, a bad graph, node or edge refuses individually (`obo-graphs: graph N node M: …`) without hiding the other units; empty source, empty `graphs` without refusals or an empty YAML document `empty` |
-| `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; XML and RDF/XML syntax violations refused by name |
+| `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1 plus the RDF 1.2 XML surface: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal/Triple, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; `rdf:version` (`1.1`/`1.2`/`1.2-basic`), ITS `its:dir`/`its:version` consumed under 1.2 for `rdf:dirLangString`, `rdf:annotation`/`rdf:annotationNodeID` (`rdf:reifies <<( s p o )>>`), `rdf:parseType="Triple"` (ignored without a 1.2 version); `rdf:parseType="Literal"` writes the Exclusive XML Canonicalization lexical form of its content (expanded empty elements, visibly utilized namespaces rendered once per subtree, sorted attributes, text/attribute escaping); XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one `symbol` chunk per RDF quad projected from the expanded document | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage`/`graph` when present) | JSON-LD 1.1 expansion and to-RDF: local/remote/scoped contexts, `@base`/`@vocab`/`@import`/`@version`/`@propagate`, containers (`@list`/`@set`/`@index`/`@id`/`@type`/`@graph`/`@language`/`@direction`/`@nest`), `@reverse`, `@json`, `@included`, `@value`/`@language`/`@type`/`@index`/`@direction`; ill-formed documents, context and value-shape violations refused by name (`jsonld: <code>: …`) |
 | `rdfa`       | one `symbol` chunk per triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | RDFa 1.1 over HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence, incomplete triples, `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; malformed XML refused (`decode-failed`), unresolvable references skipped, no triples `empty` |
 | `owl-functional` | one `symbol` chunk per mapped triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, escapes, `^^`/`@lang`, overridable built-in prefixes, tolerant `SubClassOf(| …)`; W3C OWL 2 Mapping to RDF Graphs (Table 1, `owl:Axiom` annotations, split symmetric axioms, negative assertions, n-ary groups, facet lists); syntax error refused `owl-functional: … at offset N`, empty source `empty` |
@@ -2560,6 +2560,38 @@ into chunks (`objectKind: "triple"`, `objectTriple`, `objectDirection`) and the 
 results compared through a small N-Triples/N-Quads 1.2 reader and a blank-node isomorphism that
 sees triple terms and blank graph names. The `c14n` manifests and the `rdf-xml` suite are recorded
 as skipped, not scored.
+
+Round 270 adds RDF 1.2 output and the `rdf-xml` suite to the same measurements.
+`cortex-io/src/export/terms.ts` adds `rdf12VersionOf(quads)` (returns `'1.2'` when a triple term is
+present, `'1.2-basic'` when only directional literals are, `undefined` otherwise) and
+`checkSubjectTerm` (a triple term is refused in subject position by name in all four syntaxes); the
+Turtle, TriG, N-Triples and N-Quads writers emit `@version "…" .` (Turtle/TriG, before the
+`@prefix` lines) or a leading `VERSION "…"` line (N-Triples/N-Quads) only when a graph needs the
+RDF 1.2 surface, print triple terms `<<( s p o )>>` (nested allowed, subject must be an IRI or
+blank node), directional literals `"v"@lang--dir` (requires a language and
+`rdf:dirLangString`), and keep RDF 1.1 graphs byte-for-byte unchanged; RDF/XML, JSON-LD, OWL,
+SKOS, SHACL and the SPARQL result writers stay RDF 1.1-only and refuse RDF 1.2 terms through
+`flatTerm`. `src/ingestion/adapters/structured/rdfxml.ts` reads the RDF 1.2 XML surface
+(`rdf:version` inheritance, ITS `its:dir`/`its:version` under a 1.2 announcement,
+`rdf:annotation`/`rdf:annotationNodeID` reifiers beside the statement, `rdf:parseType="Triple"`
+honoured only under 1.2) and replaces the raw-slice XML literal lexical form with Exclusive XML
+Canonicalization (`xmlLiteralLexical`: empty elements expanded, visibly utilized namespaces
+declared once per subtree, attributes sorted by namespace IRI then local name, text and attribute
+escaping, line-ending normalisation). `tools/w3c-rdf12-suite.py` now scores **269/269** decoding
+(rdf-xml 31/31 = 29 eval + 2 negative; `c14n` still skipped) and **348/348** export round trips
+over the 87 eval results × four syntaxes (80 triple-term, 4 directional, 3 plain inputs; one
+`refused: empty` per syntax for the zero-triple `rdf12-xml-tt-01` expected result, which the
+upload path refuses by name), reading each produced document back through the decoder and
+comparing by the same isomorphism; the expected-result and default-graph rules match the RDF 1.1
+export reading (triple syntaxes compare the default graph, N-Triples/N-Quads carry named graphs).
+Jena 6.4.0's `riot` was checked on the `rdf-xml` suite while diagnosing `parseType="Triple"`: it
+rejects a property element written directly under `parseType="Triple"` (`rdf:resource not allowed
+as attribute here`) and the W3C suite writes a `<rdf:Description>` node element there, which is
+what `cortex-io` requires as well (one node element, exactly one triple). The `rdf-xml` eval
+result exposed two real gaps that the round fixed: XMLLiteral lexical form was the raw source slice
+(`<br />`) rather than the canonical form the suite expects (`<br></br>`), and the canonical
+writer initially sorted an unprefixed attribute as if it lived in the default namespace; both are
+now covered by tests and 100/100/100/100 coverage on `rdfxml.ts`.
 
 ### 7.39 Batch validation merged report, as wired in round 214
 
@@ -5976,3 +6008,48 @@ lives, and the gate readings that moved.
   the round cost ¥0. RDF 1.2 export is deliberately out of scope: the RDF 1.1 writers still
   refuse triple terms and directional literals rather than dropping them.
 
+
+
+## 75. Status after round 270
+
+- **RDF 1.2 export.** The four RDF writers (`turtle`, `trig`, `ntriples`, `nquads`) write the RDF
+  1.2 surface: minimal version declaration (`1.2` for triple terms, `1.2-basic` for directional
+  literals only, none for RDF 1.1 graphs, which stay byte-for-byte unchanged), triple terms
+  `<<( s p o )>>` with nested terms and IRI/blank subjects, directional literals `"v"@lang--dir`
+  requiring `rdf:dirLangString`, and a named `unsupported-term` refusal for a triple term in
+  subject position or a directional literal without a language/datatype. Catalog descriptions
+  mention the 1.2 surface. RDF/XML, JSON-LD, OWL, SKOS, SHACL and SPARQL result outputs remain
+  RDF 1.1-only.
+- **RDF 1.2 XML syntax.** `src/ingestion/adapters/structured/rdfxml.ts` reads `rdf:version`
+  (`1.1`/`1.2`/`1.2-basic`, inherited, refused otherwise), consumes ITS `its:dir`/`its:version`
+  under a 1.2 announcement (turning language literals into `rdf:dirLangString`, resetting on empty
+  `xml:lang`, refusing unknown `its:dir`), adds `rdf:reifies` triples for `rdf:annotation` (IRI
+  reifier) and `rdf:annotationNodeID` (blank reifier) beside and independent of `rdf:ID`
+  reification, reads `rdf:parseType="Triple"` (ignored without a version announcement; requires
+  one node element describing exactly one triple; refuses combination with ID/annotation and
+  non-empty text), and canonicalises `rdf:parseType="Literal"` content as Exclusive XML
+  Canonicalization (empty elements expanded, visibly utilized namespaces declared once per
+  subtree, attributes sorted by namespace IRI then local name, text/attribute escaping, CR/CRLF
+  normalised). Unit tests grew by 13 cases and `rdfxml.ts` reports 100/100/100/100.
+- **Suites.** `tools/w3c-rdf12-suite.py` now reads the `rdf-xml` suite (`rdf/rdf12/rdf-xml/eval`):
+  decoding **269/269** — rdf-turtle 109/109, rdf-trig 64/64, rdf-n-triples 34/34, rdf-n-quads
+  31/31, rdf-xml 31/31 (2 negative, 29 eval); `c14n` still recorded as skipped. Export round trip:
+  **348/348** over 87 eval results × turtle/trig/ntriples/nquads (80 triple-term, 4 directional, 3
+  plain; one `refused: empty` per syntax for the empty `rdf12-xml-tt-01` result). Evidence
+  `cortex-docs/evidence/w3c-rdf12-suite.json` rewritten; `test_w3c_rdf12.py` updated to 10 cases
+  with `rdf-xml` totals, export totals/features and a `_feature_flags` helper case.
+- **Gates.** `cortex-io` 79 files / 1,179 tests; `cortex-playground` 93 / 1,188 (one merge report
+  test updated for the RDF 1.2 Turtle writer); `tools` pytest 4,966 passed / 54 skipped / 331
+  subtests; `coverage:gate` 575 files over four dimensions (32 exempt, 0 ratcheted; io
+  99.84/99.56/100.00/99.90, playground 99.70/99.17/99.43/99.83); export census 4,165 exports /
+  2,468 with a caller / 1,697 orphans (1,445 local + 252 unreferenced) across 37 groups with no new
+  orphans beyond the baseline; `entry-guard` io ingestion closure 1,220,500 B within its 1,274
+  KiB budget; `install-smoke` 8 packages / 1,845 files / 7,222 KiB; release candidate re-emitted
+  and matching (`cortex-io` 363 files / 4,205,109 B / `80c3336af590…`, `cortex-playground`
+  unchanged / `bac82678e024…`, six packages byte-identical); `manual:check` 12 pages / 115
+  examples; `docs:crosscheck` 84 of 85 (1 skipped, 417 documents).
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0. `rdf-xml` has no `syntax/` manifest in the suite (only eval and negative
+  cases), so competitor acceptance keeps its four-suite 180-case syntax scope; the `c14n` manifest
+  remains out of scope; `rdf:parseType="Triple"` accepts one node element child (the suite's form
+  and the one Jena 6.4.0 accepts), not a bare property element child.

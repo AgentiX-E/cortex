@@ -4,8 +4,8 @@
 `tools/w3c-rdf-suite.py` answers the RDF 1.1 question: every positive, negative and eval case of
 `rdf-turtle`, `rdf-trig`, `rdf-n-triples`, `rdf-n-quads` and `rdf-xml` through the built decoders,
 with eval graphs compared to the manifest's expected result. This tool answers the RDF 1.2
-question for the four syntaxes the readers accept the 1.2 surface of: `rdf-turtle`, `rdf-trig`,
-`rdf-n-triples` and `rdf-n-quads`, under `rdf/rdf12`.
+question for the syntaxes the readers and writers accept the 1.2 surface of: `rdf-turtle`,
+`rdf-trig`, `rdf-n-triples`, `rdf-n-quads` and `rdf-xml`, under `rdf/rdf12`.
 
 - **decoding**: every positive, negative and eval case under each suite's `syntax/` and `eval/`
   manifest is fed to the matching `cortex-io` decoder through the built `dist`. A positive case
@@ -13,14 +13,20 @@ question for the four syntaxes the readers accept the 1.2 surface of: `rdf-turtl
   passes when at least one refusal is reported; an eval case passes when it decodes without hard
   refusals and the reconstructed graph or dataset is isomorphic to the manifest's expected `.nt`
   or `.nq` result.
+- **export**: every eval result file is converted by `cortex-playground`'s `convertUpload` into
+  an export input and written by `cortex-io` as RDF 1.2 Turtle, TriG, N-Triples and N-Quads; each
+  output is read back by the cortex-io decoder and must be isomorphic to the expected result. A
+  graph without RDF 1.2 terms is written as RDF 1.1 bytes; a graph with them announces the
+  version it needs and carries them in the four syntaxes. The section also counts how many result
+  files carry triple terms and directional strings so the reading states what it exercised.
 - **expected results**: the expected files themselves use the RDF 1.2 surface (`<<( s p o )>>`
   triple terms and `@lang--ltr` directions), which the `rdflib` 7.6 oracle cannot parse, so the
   comparison uses a small reader for the N-Triples/N-Quads 1.2 result grammar and an isomorphism
   search over blank-node colour refinement. Language tags compare case-insensitively and a
   directional literal carries `rdf:dirLangString`; a plain literal carries `xsd:string`.
 - **not in scope**: the `c14n` (canonicalisation) manifests of the N-Triples and N-Quads suites
-  and the `rdf-xml` suite are recorded as skipped, not scored. The reading is a measurement of the
-  decoders' 1.2 surface, not a compliance claim.
+  and the `rdf-semantics` directory are recorded as skipped, not scored. The reading is a
+  measurement of the codecs' 1.2 surface, not a compliance claim.
 """
 
 from __future__ import annotations
@@ -58,17 +64,23 @@ SUITES = (
     ('rdf-trig', 'trig'),
     ('rdf-n-triples', 'ntriples'),
     ('rdf-n-quads', 'nquads'),
+    ('rdf-xml', 'rdfxml'),
 )
+EXPORT_FORMATS = ('turtle', 'trig', 'ntriples', 'nquads')
+EXPORT_BASE = 'http://example.invalid/base/'
 FAILURE_SAMPLES = 5
 
 NODE_DRIVER = r"""
 import { readFileSync } from 'node:fs';
-import { nquadsAdapter, ntriplesAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
+import { nquadsAdapter, ntriplesAdapter, rdfxmlAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
+import { convertUpload } from './packages/cortex-playground/dist/index.js';
+import { exportKnowledge } from './packages/cortex-io/dist/index.js';
 
-const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter };
+const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter, rdfxml: rdfxmlAdapter };
+const FORMATS = ['turtle', 'trig', 'ntriples', 'nquads'];
 const jobs = JSON.parse(readFileSync(0, 'utf8'));
 const decode = (jobs.decode ?? []).map((job) => {
-  const bytes = new Uint8Array(readFileSync(job.path));
+  const bytes = job.text !== undefined ? new TextEncoder().encode(job.text) : new Uint8Array(readFileSync(job.path));
   const adapter = adapters[job.format];
   const outcome = adapter.decoder.decode(
     { ref: { uri: job.base, tenant: 'T', workspace: 'W' }, bytes },
@@ -80,7 +92,28 @@ const decode = (jobs.decode ?? []).map((job) => {
     labels: job.labels ? outcome.chunks.map((chunk) => chunk.labels ?? {}) : [],
   };
 });
-process.stdout.write(JSON.stringify({ decode }));
+const roundtrip = await Promise.all(
+  (jobs.roundtrip ?? []).map(async (job) => {
+    const bytes = new Uint8Array(readFileSync(job.path));
+    const reading = await convertUpload(job.path, bytes);
+    const outputs = {};
+    if (!reading.ok) {
+      outputs.error = reading.refusals.map((r) => `${r.reason}: ${r.detail}`).join('; ');
+    } else if (reading.input.kind !== 'graph') {
+      outputs.error = `converted to ${reading.input.kind}`;
+    } else {
+      for (const format of FORMATS) {
+        try {
+          outputs[format] = exportKnowledge(reading.input, format).text;
+        } catch (error) {
+          outputs[format] = { error: String(error && error.message ? error.message : error) };
+        }
+      }
+    }
+    return { id: job.id, outputs };
+  }),
+);
+process.stdout.write(JSON.stringify({ decode, roundtrip }));
 """
 
 
@@ -683,20 +716,188 @@ def read_decoding(root: Path) -> dict:
     return results
 
 
+def _feature_flags(quads: list[tuple]) -> tuple[bool, bool]:
+    """Whether a graph carries a triple term, a directional string, both or neither."""
+    triple = False
+    directional = False
+
+    def visit(term: tuple) -> None:
+        nonlocal triple, directional
+        if term[0] == 'T':
+            triple = True
+            for part in term[1:]:
+                visit(part)
+        elif term[0] == 'L' and term[4]:
+            directional = True
+
+    for subject, _predicate, obj, _graph in quads:
+        visit(subject)
+        visit(obj)
+    return triple, directional
+
+
+def eval_cases(root: Path) -> list[dict]:
+    """Every eval case with an expected result across the suites, in manifest order."""
+    cases: list[dict] = []
+    for suite, decoder in SUITES:
+        manifests, _ = suite_manifests(root, suite)
+        for manifest in manifests:
+            for entry in read_manifest_entries(manifest):
+                if entry['kind'] == 'eval' and entry['resultPath'] is not None:
+                    cases.append(
+                        {
+                            **entry,
+                            'suite': suite,
+                            'decoder': decoder,
+                            'key': f'{suite}:{entry["id"]}',
+                        }
+                    )
+    return cases
+
+
+def read_export(root: Path) -> dict:
+    """Round-trip every eval result through `convertUpload` and the four RDF 1.2 writers.
+
+    The input to each export is the expected `.nt`/`.nq` result read by `cortex-playground`'s
+    upload path (the production ingestion boundary), the writers are the four RDF syntaxes that
+    carry RDF 1.2 terms, and the produced text is read back by `cortex-io`'s decoder and compared
+    to the expected quads by the same isomorphism the decoding section uses.
+    """
+    cases = eval_cases(root)
+    outcome = run_node(
+        {'roundtrip': [{'id': case['key'], 'path': case['resultPath']} for case in cases]}
+    )
+    outputs = {row['id']: row['outputs'] for row in outcome['roundtrip']}
+    features = Counter()
+    expected: dict[str, list[tuple]] = {}
+    expected_errors: dict[str, str] = {}
+    decode_jobs = []
+    refused_cases: set[str] = set()
+    refused_reasons: dict[str, str] = {}
+    refusal_counts = Counter()
+    for case in cases:
+        key = case['key']
+        dataset = case['decoder'] in ('nquads', 'trig')
+        try:
+            quads = parse_result_file(Path(case['resultPath']), dataset)
+        except Exception as error:  # pragma: no cover - recorded, not raised
+            expected_errors[key] = f'oracle-error: {str(error)[:120]}'
+            continue
+        expected[key] = quads
+        triple, directional = _feature_flags(quads)
+        if triple:
+            features['tripleTerms'] += 1
+        if directional:
+            features['directions'] += 1
+        if not triple and not directional:
+            features['plain'] += 1
+        produced = outputs.get(key, {})
+        for fmt in EXPORT_FORMATS:
+            text = produced.get(fmt)
+            if not isinstance(text, str):
+                reason = (
+                    text.get('error', 'no-output')
+                    if isinstance(text, dict)
+                    else produced.get('error', 'no-output')
+                )
+                reason = f'refused: {reason}'
+                refusal_counts[fmt] += 1
+                refused_cases.add(f'{key}|{fmt}')
+                refused_reasons[f'{key}|{fmt}'] = reason
+                continue
+            decode_jobs.append(
+                {
+                    'id': f'{key}|{fmt}',
+                    'format': fmt,
+                    'text': text,
+                    'base': EXPORT_BASE,
+                    'labels': True,
+                }
+            )
+    decoded = {row['id']: row for row in run_node({'decode': decode_jobs})['decode']}
+
+    by_format: dict[str, dict] = {}
+    case_ids = [{'id': case['key']} for case in cases]
+    for fmt in EXPORT_FORMATS:
+        verdicts: dict[str, tuple[bool, str]] = {}
+        dataset_format = fmt in ('trig', 'nquads')
+        for case in cases:
+            key = case['key']
+            if key in expected_errors:
+                verdicts[key] = (False, expected_errors[key])
+                continue
+            if f'{key}|{fmt}' in refused_cases:
+                reason = refused_reasons[f'{key}|{fmt}']
+                # An empty expected graph is an empty document: the upload path refuses a
+                # zero-byte file by name and there is nothing to write, so that refusal is the
+                # right outcome for an empty result.
+                if not expected[key] and reason.startswith('refused: empty:'):
+                    verdicts[key] = (True, 'empty')
+                else:
+                    verdicts[key] = (False, reason)
+                continue
+            row = decoded.get(f'{key}|{fmt}')
+            if row is None:
+                verdicts[key] = (False, 'no-output')
+                continue
+            hard = [
+                cluster_of(refusal)
+                for refusal in row['refusals']
+                if refusal['reason'] not in ('empty',)
+            ]
+            if hard:
+                verdicts[key] = (False, ' | '.join(sorted(set(hard))))
+                continue
+            try:
+                actual = quads_of_labels(row['labels'])
+                # A triple syntax carries the default graph only; a dataset syntax carries the
+                # named graphs too (the same comparison the RDF 1.1 export reading makes).
+                wanted = (
+                    expected[key]
+                    if dataset_format
+                    else [quad for quad in expected[key] if quad[3] is None]
+                )
+                verdicts[key] = (quads_isomorphic(actual, wanted), 'graph-diff')
+            except Exception as error:  # pragma: no cover - recorded, not raised
+                verdicts[key] = (False, f'oracle-error: {str(error)[:120]}')
+        summary = _summary(case_ids, verdicts)
+        summary['refused'] = refusal_counts[fmt]
+        by_format[fmt] = summary
+    total = len(cases) * len(EXPORT_FORMATS)
+    passed = sum(row['passed'] for row in by_format.values())
+    return {
+        'cases': len(cases),
+        'formats': list(EXPORT_FORMATS),
+        'features': {
+            'tripleTerms': features.get('tripleTerms', 0),
+            'directions': features.get('directions', 0),
+            'plain': features.get('plain', 0),
+        },
+        'byFormat': by_format,
+    }
+
+
 def build_reading(root: Path) -> dict:
     decoding = read_decoding(root)
+    export = read_export(root)
     cases = sum(row['total'] for row in decoding.values())
     passed = sum(row['passed'] for row in decoding.values())
+    export_total = export['cases'] * len(export['formats'])
+    export_passed = sum(row['passed'] for row in export['byFormat'].values())
     return {
         'source': 'w3c/rdf-tests rdf/rdf12',
         'reference': 'https://github.com/w3c/rdf-tests/tree/main/rdf/rdf12',
         'decoding': decoding,
-        'totals': {'decode': {'cases': cases, 'passed': passed}},
+        'export': export,
+        'totals': {
+            'decode': {'cases': cases, 'passed': passed},
+            'export': {'cases': export_total, 'passed': export_passed},
+        },
     }
 
 
 def render(reading: dict) -> str:
-    lines = ['W3C RDF 1.2 suite reading (decoding: cortex-io)']
+    lines = ['W3C RDF 1.2 suite reading (decoding: cortex-io, export: cortex-io writers)']
     for suite, row in reading['decoding'].items():
         lines.append(
             f'  {suite:<15} {row["passed"]:>3}/{row["total"]:<3} '
@@ -706,6 +907,16 @@ def render(reading: dict) -> str:
         )
     totals = reading['totals']['decode']
     lines.append(f'  totals: decode {totals["passed"]}/{totals["cases"]}')
+    export = reading['export']
+    lines.append(
+        f'  export ({export["cases"]} eval results x {len(export["formats"])} syntaxes: '
+        f'triple terms {export["features"]["tripleTerms"]}, directional strings '
+        f'{export["features"]["directions"]}, plain {export["features"]["plain"]})'
+    )
+    for fmt, row in export['byFormat'].items():
+        lines.append(f'    {fmt:<10} {row["passed"]}/{row["total"]}  refused {row["refused"]}')
+    export_totals = reading['totals']['export']
+    lines.append(f'  totals: export {export_totals["passed"]}/{export_totals["cases"]}')
     return '\n'.join(lines)
 
 

@@ -603,7 +603,22 @@ synthetic base.
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
-File 1.4, OBO Graphs JSON and OBO Graphs YAML.
+File 1.4, OBO Graphs JSON and OBO Graphs YAML. From round 270 the Turtle, TriG, N-Triples and
+N-Quads writers also carry the RDF 1.2 surface: a graph whose terms need it announces the minimal
+version (`@version "1.2" .` / `VERSION "1.2"`, `1.2-basic` when only directional strings appear),
+triple terms print `<<( s p o )>>` (nested allowed), directional literals `"v"@lang--dir` with the
+`rdf:dirLangString` datatype, and a triple term in subject position is refused by name in all four
+syntaxes. A graph with no RDF 1.2 term is byte-for-byte the RDF 1.1 output; RDF/XML, JSON-LD, OWL,
+SKOS, SHACL and the SPARQL result writers remain RDF 1.1-only and refuse a triple term or
+directional string through `flatTerm` (`unsupported-term`). The RDF/XML reader reads the RDF 1.2
+XML surface as well: `rdf:version` (`1.1`, `1.2`, `1.2-basic`) inherited per element, the ITS
+`its:dir`/`its:version` attributes consumed under a 1.2 announcement to turn language literals
+into `rdf:dirLangString`, `rdf:annotation`/`rdf:annotationNodeID` reifiers (`reifier rdf:reifies
+<<( s p o )>>` beside the assertion, independent of `rdf:ID` reification), `rdf:parseType="Triple"`
+(two negative cases and 29 eval cases), and `rdf:parseType="Literal"` now emits the Exclusive XML
+Canonicalization lexical form of its content (empty elements expanded, visibly utilized namespaces
+declared once per subtree, attributes sorted by namespace IRI then local name, text and attribute
+escaping) instead of the raw source slice.
 
 ## 5. Self-built versus npm dependencies
 
@@ -651,9 +666,10 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 118 source files, 1,108 tests (1,001 ingestion + 107 export) in 76 test
-  files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.94/99.77/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
+- `packages/cortex-io` — 118 source files, 1,179 tests in 79 test files, 95/95/95/95 per-file
+  coverage or better on every gated file (package mean 99.84/99.56/100.00/99.90), 100/100/100/100
+  on the RDF/XML reader (`adapters/structured/rdfxml.ts`, including the RDF 1.2 surface and the
+  XML literal canonicaliser), the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
   OKF modules, the four rule modules, the two Common Logic modules, the two BioPAX modules, the two
@@ -671,13 +687,16 @@ injected port the host supplies, not a runtime dependency added to this package 
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,460/2,484 with zero
   failures (every remaining refusal is XML 1.0 input it cannot carry: 18 C0-control literals and
   the one empty graph the portal refuses as an upload).
-- W3C RDF 1.2 suite (`tools/w3c-rdf12-suite.py`): **238/238** across the four syntax suites the
+- W3C RDF 1.2 suite (`tools/w3c-rdf12-suite.py`): **269/269** across the five syntax suites the
   readers accept the 1.2 surface of (rdf-turtle 109/109, rdf-trig 64/64, rdf-n-triples 34/34,
-  rdf-n-quads 31/31; every positive, negative and eval case under `rdf/rdf12`), with the expected
-  `.nt`/`.nq` results read by a small N-Triples/N-Quads 1.2 reader and compared by blank-node
-  isomorphism that sees triple terms and blank graph names; the `c14n` manifests and the `rdf-xml`
-  suite are recorded as skipped, not scored; the committed reading is
-  `cortex-docs/evidence/w3c-rdf12-suite.json`.
+  rdf-n-quads 31/31, rdf-xml 31/31 = 29 eval + 2 negative), with the expected `.nt`/`.nq` results
+  read by a small N-Triples/N-Quads 1.2 reader and compared by blank-node isomorphism that sees
+  triple terms and blank graph names; the `c14n` manifests are recorded as skipped, not scored.
+  The same tool rounds every eval result (87 files: 80 triple-term, 4 directional, 3 plain) through
+  `convertUpload` and the four RDF 1.2 writers and reads the output back: **348/348** round trips,
+  one `refused: empty` per syntax for the zero-triple `rdf12-xml-tt-01` expected result (the upload
+  path refuses a zero-byte file and the empty graph has nothing to write), zero failures; the
+  committed reading is `cortex-docs/evidence/w3c-rdf12-suite.json`.
 - W3C RDF 1.2 syntax acceptance (`tools/competitor-acceptance.py`, `rdf12` section): **180/180**
   positive and negative syntax cases accepted/refused as the suite expects through the built
   decoders, beside Jena 6.4.0 **166/180**, RDF4J 5.3.3 **102/180** and rdflib 7.6.0 **80/180**;

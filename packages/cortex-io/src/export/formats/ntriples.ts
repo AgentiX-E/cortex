@@ -8,10 +8,14 @@
  *
  * Order is `canonicalQuads` for the default graph and graph name order for the named graphs, which
  * keeps the bytes deterministic across runs without relying on insertion order.
+ *
+ * A document whose terms fit RDF 1.1 is written byte for byte as RDF 1.1. A document carrying an
+ * RDF 1.2 term opens with a `VERSION "1.2"` (or `VERSION "1.2-basic"` for directional strings
+ * alone) line and spells triple terms `<<( s p o )>>` and directional literals `@lang--dir`.
  */
 
 import { canonicalQuads, codePointCompare, type Quad } from '@agentix-e/cortex-core/ontology';
-import { graphLabelTerm, ntTerm } from '../terms.js';
+import { checkSubjectTerm, graphLabelTerm, ntTerm, rdf12VersionOf } from '../terms.js';
 import type { Exporter } from '../model.js';
 import { asGraph } from '../guards.js';
 
@@ -19,13 +23,18 @@ function lines(quads: readonly Quad[], graphName?: string): string[] {
   const name = graphName === undefined ? '' : ` ${ntTerm(graphLabelTerm(graphName), 'nquads')}`;
   return canonicalQuads(quads).map(
     (quad) =>
-      `${ntTerm(quad.s, 'ntriples')} ${ntTerm(quad.p, 'ntriples')} ${ntTerm(quad.o, 'ntriples')}${name} .`,
+      `${ntTerm(quad.s, 'ntriples', true)} ${ntTerm(quad.p, 'ntriples', true)} ${ntTerm(quad.o, 'ntriples', true)}${name} .`,
   );
+}
+
+function versionLine(version: string | undefined): string[] {
+  return version === undefined ? [] : [`VERSION "${version}"`];
 }
 
 /** The N-Triples document for a quad list; an empty graph is the empty document. */
 export function ntriplesDocument(quads: readonly Quad[]): string {
-  const rows = lines(quads);
+  for (const quad of quads) checkSubjectTerm(quad.s, 'ntriples');
+  const rows = [...versionLine(rdf12VersionOf(quads)), ...lines(quads)];
   return rows.length === 0 ? '' : `${rows.join('\n')}\n`;
 }
 
@@ -34,7 +43,10 @@ export function nquadsDocument(
   quads: readonly Quad[],
   graphs: readonly { name: string; quads: readonly Quad[] }[],
 ): string {
-  const rows = lines(quads);
+  const all = [...quads, ...graphs.flatMap((graph) => graph.quads)];
+  for (const quad of all) checkSubjectTerm(quad.s, 'nquads');
+  const rows = versionLine(rdf12VersionOf(all));
+  rows.push(...lines(quads));
   for (const graph of [...graphs].sort((a, b) => codePointCompare(a.name, b.name))) {
     rows.push(...lines(graph.quads, graph.name));
   }

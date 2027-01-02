@@ -818,7 +818,7 @@ describe('mergedValidationReportOf', () => {
     );
   });
 
-  it('relabels a blank node inside a triple-term value before the exporter refuses it', () => {
+  it('relabels a blank node inside a triple-term value and writes it as RDF 1.2 Turtle', () => {
     const value = {
       kind: 'triple' as const,
       subject: { kind: 'iri' as const, value: 'http://example.org/s' },
@@ -859,10 +859,15 @@ describe('mergedValidationReportOf', () => {
       refused: 0,
       results: 1,
     };
-    // The relabel runs before the export; the Turtle exporter refuses triple terms by design (the
-    // single-report export does the same), so the refusal is the observable outcome here.
-    expect(() => mergedValidationReportOf(reading, 'turtle')).toThrow(
-      'triple terms are not written by the turtle exporter',
-    );
+    // The relabel runs before the export; the Turtle writer announces RDF 1.2 for the triple term
+    // and carries the per-file blank-node prefix inside it.
+    const merged = mergedValidationReportOf(reading, 'turtle');
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      expect(merged.text).toContain('@version "1.2" .');
+      expect(merged.text).toContain(
+        '<<( <http://example.org/s> <http://example.org/p> _:f0-inner )>>',
+      );
+    }
   });
 });

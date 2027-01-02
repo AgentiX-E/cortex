@@ -713,3 +713,359 @@ describe('rdfxml decode', () => {
     expect(absolute.chunks[0]?.labels?.subject).toBe('http://absolute.example/s');
   });
 });
+
+describe('rdfxml RDF 1.2 surface', () => {
+  const ITS = 'http://www.w3.org/2005/11/its';
+  const RDF_REIFIES = `${RDF}reifies`;
+  const XMLLiteral = `${RDF}XMLLiteral`;
+
+  function labelsOfDoc(text: string): Record<string, string>[] {
+    const outcome = decode(text);
+    expect(outcome.refusals).toEqual([]);
+    return outcome.chunks.map((chunk) => chunk.labels as Record<string, string>);
+  }
+
+  function doc(body: string, rootAttrs = ''): string {
+    return `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="${RDF}" xmlns:ex="${EX}" xmlns:its="${ITS}"${rootAttrs}>
+${body}
+</rdf:RDF>`;
+  }
+
+  it('inherits versions, ITS direction and language, and consumes ITS attributes', () => {
+    const labels = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:name>bar</ex:name>
+    <ex:rtl its:dir="rtl">مرحبا</ex:rtl>
+    <ex:reset its:dir="">z</ex:reset>
+    <ex:untagged xml:lang="">x</ex:untagged>
+  </rdf:Description>`,
+        ' rdf:version="1.2" its:version="2.0" xml:lang="en" its:dir="ltr"',
+      ),
+    );
+    expect(labels).toEqual([
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}name`,
+        object: 'bar',
+        objectKind: 'literal',
+        objectLanguage: 'en',
+        objectDirection: 'ltr',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}rtl`,
+        object: 'مرحبا',
+        objectKind: 'literal',
+        objectLanguage: 'en',
+        objectDirection: 'rtl',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}reset`,
+        object: 'z',
+        objectKind: 'literal',
+        objectLanguage: 'en',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}untagged`,
+        object: 'x',
+        objectKind: 'literal',
+      },
+    ]);
+  });
+
+  it('accepts 1.2-basic and 1.1, and reads other ITS attributes as properties', () => {
+    const basic = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:p xml:lang="ar">مرحبا</ex:p>
+  </rdf:Description>`,
+        ' rdf:version="1.2-basic" its:dir="rtl"',
+      ),
+    );
+    expect(basic[0]).toMatchObject({ objectDirection: 'rtl', objectLanguage: 'ar' });
+
+    const v11 = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s" its:dir="rtl">
+    <ex:p xml:lang="en">v</ex:p>
+  </rdf:Description>`,
+        ' rdf:version="1.1"',
+      ),
+    );
+    expect(v11).toEqual([
+      {
+        subject: 'http://example.org/s',
+        predicate: `${ITS}dir`,
+        object: 'rtl',
+        objectKind: 'literal',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}p`,
+        object: 'v',
+        objectKind: 'literal',
+        objectLanguage: 'en',
+      },
+    ]);
+
+    const otherIts = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s" its:note="n">
+    <ex:p>v</ex:p>
+  </rdf:Description>`,
+        ' rdf:version="1.2"',
+      ),
+    );
+    expect(otherIts[0]?.predicate).toBe(`${ITS}note`);
+    expect(otherIts[1]?.predicate).toBe(`${EX}p`);
+  });
+
+  it('reads a version announced on a property element and skips the version attribute', () => {
+    const labels = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:p rdf:version="1.2" xml:lang="en" its:dir="ltr">v</ex:p>
+  </rdf:Description>`,
+      ),
+    );
+    expect(labels).toEqual([
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}p`,
+        object: 'v',
+        objectKind: 'literal',
+        objectLanguage: 'en',
+        objectDirection: 'ltr',
+      },
+    ]);
+  });
+
+  it('refuses an unknown version or an invalid ITS direction', () => {
+    expect(
+      failureOf(`<?xml version="1.0"?><rdf:RDF xmlns:rdf="${RDF}" rdf:version="2.0"/>`),
+    ).toContain('unknown rdf:version "2.0"');
+    expect(
+      failureOf(
+        doc(
+          '<rdf:Description rdf:about="http://example.org/s"/>',
+          ' rdf:version="1.2" its:dir="auto"',
+        ),
+      ),
+    ).toContain('its:dir "auto" must be "ltr", "rtl" or empty');
+  });
+
+  it('attaches rdf:annotation and rdf:annotationNodeID reifiers', () => {
+    const labels = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:p rdf:annotation="http://example.org/r">v</ex:p>
+    <ex:q rdf:annotationNodeID="node1" rdf:resource="http://example.org/o"/>
+  </rdf:Description>`,
+        ' rdf:version="1.2"',
+      ),
+    );
+    expect(labels.map((entry) => entry.predicate)).toEqual([
+      `${EX}p`,
+      RDF_REIFIES,
+      `${EX}q`,
+      RDF_REIFIES,
+    ]);
+    expect(labels[1]).toMatchObject({
+      subject: 'http://example.org/r',
+      objectKind: 'triple',
+      object: `<<( <http://example.org/s> <${EX}p> "v" )>>`,
+    });
+    expect(JSON.parse(labels[1]?.objectTriple as string)).toMatchObject({
+      subject: { kind: 'iri', text: 'http://example.org/s' },
+      predicate: { kind: 'iri', text: `${EX}p` },
+      object: { kind: 'literal', text: 'v' },
+    });
+    expect(labels[3]).toMatchObject({
+      subject: '_:node1',
+      objectKind: 'triple',
+      object: `<<( <http://example.org/s> <${EX}q> <http://example.org/o> )>>`,
+    });
+  });
+
+  it('keeps rdf:ID reification and rdf:annotation side by side, and refuses both annotations', () => {
+    const labels = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:p rdf:ID="reif" rdf:annotation="http://example.org/r">v</ex:p>
+  </rdf:Description>`,
+        ' rdf:version="1.2"',
+      ),
+    );
+    expect(labels).toHaveLength(6);
+    const reifies = labels.find((entry) => entry.predicate === RDF_REIFIES);
+    expect(reifies?.subject).toBe('http://example.org/r');
+    expect(labels.filter((entry) => entry.subject === `${URI}#reif`)).toHaveLength(4);
+    expect(
+      failureOf(
+        doc(
+          '  <rdf:Description rdf:about="http://example.org/s"><ex:p rdf:annotation="http://example.org/r" rdf:annotationNodeID="n">v</ex:p></rdf:Description>',
+          ' rdf:version="1.2"',
+        ),
+      ),
+    ).toContain('a property element carries both rdf:annotation and rdf:annotationNodeID');
+  });
+
+  it('reads parseType="Triple" as a triple-term object under a 1.2 announcement', () => {
+    const labels = labelsOfDoc(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:claim rdf:parseType="Triple">
+      <rdf:Description rdf:about="http://example.org/a">
+        <ex:p rdf:resource="http://example.org/b"/>
+      </rdf:Description>
+    </ex:claim>
+  </rdf:Description>`,
+        ' rdf:version="1.2"',
+      ),
+    );
+    expect(labels).toEqual([
+      {
+        subject: 'http://example.org/s',
+        predicate: `${EX}claim`,
+        object: `<<( <http://example.org/a> <${EX}p> <http://example.org/b> )>>`,
+        objectKind: 'triple',
+        objectTriple: labels[0]?.objectTriple as string,
+      },
+    ]);
+    expect(JSON.parse(labels[0]?.objectTriple as string)).toMatchObject({
+      subject: { kind: 'iri', text: 'http://example.org/a' },
+      predicate: { kind: 'iri', text: `${EX}p` },
+      object: { kind: 'iri', text: 'http://example.org/b' },
+    });
+  });
+
+  it('ignores parseType="Triple" without a version announcement', () => {
+    const outcome = decode(
+      doc(
+        `  <rdf:Description rdf:about="http://example.org/s">
+    <ex:claim rdf:parseType="Triple">
+      <rdf:Description rdf:about="http://example.org/a"><ex:p>v</ex:p></rdf:Description>
+    </ex:claim>
+  </rdf:Description>`,
+      ),
+    );
+    expect(outcome.chunks).toEqual([]);
+    expect(outcome.refusals[0]).toMatchObject({ reason: 'empty' });
+  });
+
+  it('refuses malformed parseType="Triple" property elements', () => {
+    const cases: [string, string][] = [
+      [
+        '<ex:claim rdf:parseType="Triple" rdf:ID="x"><rdf:Description rdf:about="http://a"><ex:p>v</ex:p></rdf:Description></ex:claim>',
+        'cannot be combined with rdf:ID, rdf:annotation or rdf:annotationNodeID',
+      ],
+      [
+        '<ex:claim rdf:parseType="Triple" rdf:annotation="http://r/"><rdf:Description rdf:about="http://a"><ex:p>v</ex:p></rdf:Description></ex:claim>',
+        'cannot be combined with rdf:ID, rdf:annotation or rdf:annotationNodeID',
+      ],
+      ['<ex:claim rdf:parseType="Triple">text</ex:claim>', 'cannot hold text'],
+      ['<ex:claim rdf:parseType="Triple"/>', 'must hold one node element'],
+      [
+        '<ex:claim rdf:parseType="Triple"><rdf:Description/><rdf:Description/></ex:claim>',
+        'must hold one node element',
+      ],
+      [
+        '<ex:claim rdf:parseType="Triple"><ex:T rdf:about="http://a"><ex:p>v</ex:p></ex:T></ex:claim>',
+        'must describe exactly one triple',
+      ],
+      [
+        '<ex:claim rdf:parseType="Triple"><rdf:Description rdf:about="http://a"/></ex:claim>',
+        'must describe exactly one triple',
+      ],
+    ];
+    for (const [body, message] of cases) {
+      expect(
+        failureOf(
+          doc(
+            `  <rdf:Description rdf:about="http://example.org/s">${body}</rdf:Description>`,
+            ' rdf:version="1.2"',
+          ),
+        ),
+      ).toContain(message);
+    }
+  });
+
+  it('canonicalizes XML literals with expanded empty elements and exclusive namespaces', () => {
+    const simple = labelsOfDoc(
+      head(
+        '<rdf:Description rdf:about="http://example.org/s"><ex:x rdf:parseType="Literal"><br /></ex:x></rdf:Description>',
+      ),
+    );
+    expect(simple[0]).toMatchObject({ object: '<br></br>', objectDatatype: XMLLiteral });
+
+    const namespaced = decode(
+      `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="${RDF}" xmlns:ex="${EX}" xmlns="http://d/" xmlns:h="http://h/">
+  <rdf:Description rdf:about="http://example.org/s">
+    <ex:x rdf:parseType="Literal"><h:a><b>t</b><h:a/></h:a></ex:x>
+    <ex:y rdf:parseType="Literal"><a><b xmlns=""/></a></ex:y>
+    <ex:z rdf:parseType="Literal"><c xmlns:q="http://q/"><q:d/></c></ex:z>
+    <ex:reserved rdf:parseType="Literal"><xml:x/></ex:reserved>
+  </rdf:Description>
+</rdf:RDF>`,
+    );
+    expect(namespaced.refusals).toEqual([]);
+    expect(namespaced.chunks[0]?.labels?.object).toBe(
+      '<h:a xmlns:h="http://h/"><b xmlns="http://d/">t</b><h:a></h:a></h:a>',
+    );
+    expect(namespaced.chunks[1]?.labels?.object).toBe('<a xmlns="http://d/"><b xmlns=""></b></a>');
+    expect(namespaced.chunks[2]?.labels?.object).toBe(
+      '<c xmlns="http://d/"><q:d xmlns:q="http://q/"></q:d></c>',
+    );
+    expect(namespaced.chunks[3]?.labels?.object).toBe('<xml:x></xml:x>');
+  });
+
+  it('sorts literal attributes by namespace then local name and escapes values', () => {
+    const outcome = decode(
+      `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="${RDF}" xmlns:ex="${EX}" xmlns="http://d/" xmlns:zz="http://z/" xmlns:aa="http://a/">
+  <rdf:Description rdf:about="http://example.org/s">
+    <ex:x rdf:parseType="Literal"><e zz:b="1" aa:c="2" zz:a="3" zz:ab="4" plain="a&amp;b&lt;c&quot;d&#9;e&#10;f&#13;g" xml:lang="en"/></ex:x>
+  </rdf:Description>
+</rdf:RDF>`,
+    );
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks[0]?.labels?.object).toBe(
+      '<e xmlns="http://d/" xmlns:aa="http://a/" xmlns:zz="http://z/" plain="a&amp;b&lt;c&quot;d&#x9;e&#xA;f&#xD;g" aa:c="2" xml:lang="en" zz:a="3" zz:ab="4" zz:b="1"></e>',
+    );
+  });
+
+  it('escapes literal text and normalizes line endings', () => {
+    const outcome = decode(
+      `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="${RDF}" xmlns:ex="${EX}">
+  <rdf:Description rdf:about="http://example.org/s">
+    <ex:x rdf:parseType="Literal">a &amp; b &lt;c&gt;\r\nd</ex:x>
+  </rdf:Description>
+</rdf:RDF>`,
+    );
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks[0]?.labels?.object).toBe('a &amp; b &lt;c&gt;\nd');
+  });
+
+  it('refuses unbound prefixes inside an XML literal', () => {
+    expect(
+      failureOf(
+        head(
+          '<rdf:Description rdf:about="http://example.org/s"><ex:x rdf:parseType="Literal"><z:b/></ex:x></rdf:Description>',
+        ),
+      ),
+    ).toContain('unbound prefix "z" inside an XML literal');
+    expect(
+      failureOf(
+        head(
+          '<rdf:Description rdf:about="http://example.org/s"><ex:x rdf:parseType="Literal"><b z:a="1"/></ex:x></rdf:Description>',
+        ),
+      ),
+    ).toContain('unbound prefix "z" inside an XML literal');
+  });
+});

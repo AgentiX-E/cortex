@@ -3,7 +3,9 @@
  *
  * `exportKnowledge(input, format, options)` writes one discriminated input (RDF quads, a table, a
  * SPARQL result, a SKOS scheme, SHACL shapes, an OKF bundle or an OBO document) in one of twenty
- * formats: RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD; OWL 2 Functional, XML and
+ * formats: RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD (the four line and graph
+ * RDF writers also carry the RDF 1.2 surface — triple terms and directional language tags — under
+ * an `@version` or `VERSION` declaration when a graph needs it); OWL 2 Functional, XML and
  * Manchester syntax; SKOS and SHACL as Turtle; SPARQL results as JSON, XML, CSV and TSV; tabular
  * CSV and TSV; an Open Knowledge Format v0.3 bundle; and OBO Flat File 1.4 plus OBO Graphs JSON.
  * `negotiate(accept, { kind })` picks a format from an HTTP `Accept` header against the same

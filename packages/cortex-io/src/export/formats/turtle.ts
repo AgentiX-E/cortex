@@ -7,20 +7,27 @@
  * the compactor.
  *
  * What is written is a predicate-object list per subject with the canonical order preserved:
- * `subject predicate object, object ;` and a trailing `.`. Only terms that fit RDF 1.1 are written;
- * a triple term or directional language tag is refused by `flatTerm` before anything is emitted.
+ * `subject predicate object, object ;` and a trailing `.`. A graph of RDF 1.1 terms is written
+ * byte for byte as RDF 1.1; when a graph carries RDF 1.2 terms (a triple term or a directional
+ * language-tagged string) the document announces the version it needs (`@version "1.2" .` or
+ * `@version "1.2-basic" .`) and spells those terms out: `<<( s p o )>>` and `"text"@lang--dir`.
+ * Writers that keep the RDF 1.1 surface only (SKOS, SHACL, RDF/XML, JSON-LD, OWL) still refuse
+ * RDF 1.2 terms through `flatTerm` before anything is emitted.
  */
 
-import { codePointCompare, type Quad } from '@agentix-e/cortex-core/ontology';
+import { codePointCompare, type Quad, type Term } from '@agentix-e/cortex-core/ontology';
 import { mergePrefixes } from '../prefixes.js';
 import {
   RDF_TYPE,
+  checkSubjectTerm,
   graphLabelTerm,
   groupQuads,
   iriRef,
+  rdf12VersionOf,
   shorthand,
   turtlePrefixed,
   turtleTerm,
+  type Rdf12Version,
   type PredicateGroup,
   type SubjectGroup,
 } from '../terms.js';
@@ -37,21 +44,21 @@ export type TurtleRenderOptions = {
 
 type TripleOptions = TurtleRenderOptions & {
   readonly exporter: string;
+  readonly rdf12: boolean;
 };
 
-function termOptions(options: TurtleRenderOptions): {
-  iri: (value: string) => string;
-  compactLiterals: boolean;
-} {
+function termOptions(options: TurtleRenderOptions, rdf12: boolean) {
   return {
-    iri: options.compact ? (value) => turtlePrefixed(value, options.prefixes) : iriRef,
+    iri: options.compact ? (value: string) => turtlePrefixed(value, options.prefixes) : iriRef,
     compactLiterals: options.compact,
+    rdf12,
   };
 }
 
 /** The predicate-object block for one subject, as lines without a trailing newline. */
 function subjectLines(group: SubjectGroup, options: TripleOptions): string[] {
-  const terms = termOptions(options);
+  checkSubjectTerm(group.subject, options.exporter);
+  const terms = termOptions(options, options.rdf12);
   const subjectText = turtleTerm(group.subject, terms, options.exporter);
   const lines: string[] = [];
   for (let index = 0; index < group.predicates.length; index += 1) {
@@ -88,29 +95,50 @@ function usedPrefixes(
     if (text.startsWith('<')) return;
     used.add(text.slice(0, text.indexOf(':')));
   };
-  for (const quad of quads) {
-    if (quad.s.kind === 'iri') visit(quad.s.value);
-    if (quad.p.kind === 'iri' && quad.p.value !== RDF_TYPE) visit(quad.p.value);
-    if (quad.o.kind === 'iri') visit(quad.o.value);
-    if (
-      quad.o.kind === 'literal' &&
-      quad.o.language === undefined &&
-      quad.o.datatype !== XSD_STRING
-    ) {
-      if (!(options.compact && shorthand(quad.o) !== undefined)) visit(quad.o.datatype);
+  const visitTerm = (term: Term, skipType: boolean): void => {
+    switch (term.kind) {
+      case 'iri':
+        if (!skipType) visit(term.value);
+        return;
+      case 'triple':
+        visitTerm(term.subject, false);
+        visitTerm(term.predicate, false);
+        visitTerm(term.object, false);
+        return;
+      case 'literal':
+        if (term.language === undefined && term.datatype !== XSD_STRING) {
+          if (!(options.compact && shorthand(term) !== undefined)) visit(term.datatype);
+        }
+        return;
+      default:
+        return;
     }
+  };
+  for (const quad of quads) {
+    visitTerm(quad.s, false);
+    visitTerm(quad.p, quad.p.kind === 'iri' && quad.p.value === RDF_TYPE);
+    visitTerm(quad.o, false);
   }
   return Object.entries(options.prefixes)
     .filter(([name]) => used.has(name))
     .map(([name, namespace]) => ({ name, namespace }));
 }
 
-function prefixHeader(quads: readonly Quad[], options: TurtleRenderOptions): string {
-  if (!options.compact) return '';
-  const lines = usedPrefixes(quads, options).map(
-    ({ name, namespace }) => `@prefix ${name}: ${iriRef(namespace)} .\n`,
-  );
-  return lines.length === 0 ? '' : `${lines.join('')}\n`;
+/**
+ * The version directive and prefix header: the version first so the announcement precedes every
+ * RDF 1.2 term, then the `@prefix` lines the compact variant uses. Empty when neither is needed,
+ * which is what keeps an RDF 1.1 document's bytes unchanged.
+ */
+function documentHeader(quads: readonly Quad[], options: TurtleRenderOptions): string {
+  const lines: string[] = [];
+  const version: Rdf12Version | undefined = rdf12VersionOf(quads);
+  if (version !== undefined) lines.push(`@version "${version}" .`);
+  if (options.compact) {
+    for (const { name, namespace } of usedPrefixes(quads, options)) {
+      lines.push(`@prefix ${name}: ${iriRef(namespace)} .`);
+    }
+  }
+  return lines.length === 0 ? '' : `${lines.join('\n')}\n\n`;
 }
 
 /** A complete Turtle document. */
@@ -119,7 +147,8 @@ export function turtleDocument(
   options: TurtleRenderOptions,
   exporter: string,
 ): string {
-  return `${prefixHeader(quads, options)}${turtleTriples(quads, { ...options, exporter })}`;
+  const rdf12 = rdf12VersionOf(quads) !== undefined;
+  return `${documentHeader(quads, options)}${turtleTriples(quads, { ...options, exporter, rdf12 })}`;
 }
 
 function graphOptions(
@@ -155,18 +184,22 @@ export const trigExporter: Exporter = {
     const graph = graphOptions(input, options, 'trig');
     const all = [...graph.quads, ...graph.graphs.flatMap((named) => named.quads)];
     const sortedGraphs = [...graph.graphs].sort((a, b) => codePointCompare(a.name, b.name));
-    let text = prefixHeader(all, graph.render);
+    const rdf12 = rdf12VersionOf(all) !== undefined;
+    for (const quad of [...graph.quads, ...graph.graphs.flatMap((named) => named.quads)]) {
+      checkSubjectTerm(quad.s, 'trig');
+    }
+    let text = documentHeader(all, graph.render);
     const blocks: string[] = [];
-    const defaultTriples = turtleTriples(graph.quads, { ...graph.render, exporter: 'trig' });
+    const defaultTriples = turtleTriples(graph.quads, { ...graph.render, exporter: 'trig', rdf12 });
     if (defaultTriples.length > 0) blocks.push(defaultTriples);
     for (const named of sortedGraphs) {
-      const body = turtleTriples(named.quads, { ...graph.render, exporter: 'trig' });
+      const body = turtleTriples(named.quads, { ...graph.render, exporter: 'trig', rdf12 });
       const indented = body
         .split('\n')
         .filter((line) => line.length > 0)
         .map((line) => `  ${line}`)
         .join('\n');
-      const name = turtleTerm(graphLabelTerm(named.name), termOptions(graph.render), 'trig');
+      const name = turtleTerm(graphLabelTerm(named.name), termOptions(graph.render, rdf12), 'trig');
       blocks.push(`${name} {\n${indented}\n}\n`);
     }
     text += blocks.join('\n');
