@@ -216,12 +216,133 @@ def test_cards_sync_across_a_browser_replica_and_survive_a_restart(tmp_path: Pat
 
 
 def test_bad_arguments_exit_2_with_usage() -> None:
-    for argv in [["--port"], ["--port", "abc"], ["--port", "70000"], ["--queue"], ["--cards"], ["--nope"]]:
+    for argv in [
+        ["--port"],
+        ["--port", "abc"],
+        ["--port", "70000"],
+        ["--queue"],
+        ["--cards"],
+        ["--js-library"],
+        ["--js-library", "--nope"],
+        ["--nope"],
+    ]:
         result = subprocess.run(
             ["node", str(TOOL), *argv], cwd=REPO, capture_output=True, text=True, timeout=60
         )
         assert result.returncode == 2, (argv, result.stdout, result.stderr)
         assert "usage: node tools/playground-server.mjs" in result.stderr
+
+
+VALIDATE_SHAPES = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <https://example.test/> .
+ex:PersonShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:property ex:AgeShape .
+ex:AgeShape a sh:PropertyShape ;
+  sh:path ex:age ;
+  sh:js [
+    sh:jsFunctionName "checkAge" ;
+    sh:jsLibrary [ sh:jsLibraryURL "https://example.test/validate.js" ] ;
+  ] ;
+  sh:message "age must be at least 18" .
+"""
+VALIDATE_DATA = """@prefix ex: <https://example.test/> .
+ex:alice a ex:Person ;
+  ex:age 15 .
+"""
+VALIDATE_LIBRARY = "function checkAge($value) { return Number($value.lex) >= 18; }\n"
+VALIDATE_URL = "https://example.test/validate.js"
+
+
+def post_validation(url: str, shapes: str, data: str) -> dict:
+    boundary = "----cortex-playground-validate"
+    parts = []
+    for name, filename, body in (("shapes", "shapes.ttl", shapes), ("data", "data.ttl", data)):
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+            "Content-Type: text/turtle\r\n\r\n"
+            f"{body}\r\n"
+        )
+    payload = ("".join(parts) + f"--{boundary}--\r\n").encode("utf-8")
+    request = urllib.request.Request(
+        f"{url}/api/validate",
+        data=payload,
+        headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        assert response.status == 200
+        return json.loads(response.read().decode("utf-8"))["validation"]
+
+
+def test_the_server_binds_the_reference_js_runtime_and_runs_a_registered_library(
+    tmp_path: Path,
+) -> None:
+    library = tmp_path / "validate.js"
+    library.write_text(VALIDATE_LIBRARY, encoding="utf-8")
+
+    bound, bound_url, banner = start(
+        tmp_path / "queue.json", "--js-library", f"{VALIDATE_URL}={library}"
+    )
+    try:
+        assert "js port: reference runtime (1 library script)" in banner
+        validation = post_validation(bound_url, VALIDATE_SHAPES, VALIDATE_DATA)
+        assert validation["conforms"] is False
+        assert "failures" not in validation
+        assert validation["results"] == [
+            {
+                "focus": "https://example.test/alice",
+                "path": "https://example.test/age",
+                "value": '"15"^^http://www.w3.org/2001/XMLSchema#integer',
+                "component": "sh:JSConstraintComponent",
+                "severity": "Violation",
+                "sourceShape": "I<https://example.test/AgeShape>",
+                "message": "age must be at least 18",
+            }
+        ]
+    finally:
+        stop(bound)
+
+    unbound, unbound_url, banner_unbound = start(tmp_path / "queue.json")
+    try:
+        assert "js port: reference runtime (0 library scripts)" in banner_unbound
+        validation = post_validation(unbound_url, VALIDATE_SHAPES, VALIDATE_DATA)
+        assert validation["conforms"] is False
+        assert validation["failures"] == [
+            "sh:js on I<https://example.test/AgeShape> was refused (library): "
+            f"no script is registered for {VALIDATE_URL}"
+        ]
+        assert validation["results"] == []
+    finally:
+        stop(unbound)
+
+
+def test_bad_js_library_arguments_exit_2_with_a_named_reason(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.js"
+    present = tmp_path / "lib.js"
+    present.write_text(VALIDATE_LIBRARY, encoding="utf-8")
+    cases = [
+        (["--js-library"], "usage: node tools/playground-server.mjs"),
+        (["--js-library", VALIDATE_URL], "--js-library needs URL=PATH"),
+        (["--js-library", f"={present}"], "--js-library needs URL=PATH"),
+        (["--js-library", f"{VALIDATE_URL}="], "--js-library needs URL=PATH"),
+        (["--js-library", f"{VALIDATE_URL}={missing}"], f"--js-library {VALIDATE_URL}:"),
+        (
+            [
+                "--js-library",
+                f"{VALIDATE_URL}={present}",
+                "--js-library",
+                f"{VALIDATE_URL}={present}",
+            ],
+            f"--js-library {VALIDATE_URL} is registered twice",
+        ),
+    ]
+    for argv, reason in cases:
+        result = subprocess.run(
+            ["node", str(TOOL), *argv], cwd=REPO, capture_output=True, text=True, timeout=60
+        )
+        assert result.returncode == 2, (argv, result.stdout, result.stderr)
+        assert reason in result.stderr, (argv, result.stderr)
 
 
 def main() -> int:

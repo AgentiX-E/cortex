@@ -5623,3 +5623,35 @@ bound`).
   unchanged. SOTA position unchanged (`S1` 94.55% vs Maximem Synap 95.6%, `MR` 89.05% vs MemCog
   92.48%, `C1` 5,947 vs Zep 4,400 / Maximem 7,400, DISO `R+` 0.9656); round cost ¥0, cumulative
   confirmed spend ¥1,100.323819.
+
+## 69. Status after round 264
+
+**The portal CLI binds the reference SHACL-JS runtime.** `tools/playground-server.mjs` now creates
+`createNodeJsPort({ libraries })` at startup (default timeout, not exposed as a flag), so the portal
+a person starts from the CLI runs the uploaded SHACL-JS declarations instead of answering
+`no JavaScript port is bound` on every `sh:js`, `sh:JSTarget`, `sh:JSValidator` and `sh:JSRule`.
+
+- **Library registration.** `--js-library URL=PATH` (repeatable) is the only way a script enters
+  the runtime: `URL` is the exact `sh:jsLibraryURL` literal (split at the first `=`), `PATH` is a
+  UTF-8 file read once at startup, and the table is keyed by URL. The CLI never fetches a URL and
+  never opens a path named inside an upload — pySHACL 0.40.2's `loader.py` does both through
+  `urllib` and `open()`, which on a portal accepting user uploads is an SSRF and a local-file read
+  surface. An entry with no `=`, an empty URL or path, a URL registered twice (`--js-library <url>
+  is registered twice`) or an unreadable file (the `ENOENT` text is kept) exits 2 with the reason
+  and the usage line.
+- **Readings.** The banner names the runtime and the script count (`js port: reference runtime (N
+  library scripts)`, singular for one). With `https://example.test/validate.js` registered, a
+  multipart `POST /api/validate` of a `sh:js` age constraint over `ex:alice ex:age 15` answers
+  `conforms: false`, no `failures`, and one `sh:JSConstraintComponent` result carrying `message
+  "age must be at least 18"`, `path https://example.test/age` and the literal value; the same
+  upload against a server started without the flag answers `sh:js on
+  I<https://example.test/AgeShape> was refused (library): no script is registered for
+  https://example.test/validate.js`. `--live` starts the live page's server with the same port.
+- **Tests.** `tools/__tests__/test_playground_server.py` gains two cases (real CLI over a real
+  socket: the bound reading and the unregistered-URL refusal in one case; the six bad-argument
+  shapes in the other) and two new entries in the usage table (`--js-library`, `--js-library
+  --nope`). No package source changed: `cortex-core` and `cortex-playground` stay at 129 / 3,089
+  and 88 / 1,140; `cortex-io` unchanged (42 inputs, 21 exports). The release candidate was
+  re-emitted (the playground README grew by 1,196 bytes): `cortex-playground` 243 files /
+  3,387,614 → **3,388,810 B** (`43c3e50466d2…` → `54e3556369bb…`), the other seven packages
+  byte-identical.

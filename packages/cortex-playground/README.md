@@ -288,10 +288,14 @@ so a host discovers the extraction surface without scraping HTML. `POST /upload`
 `POST /convert` read multipart bodies through `parseMultipart` with named 400 refusals; a refused
 conversion answers a 422 HTML error page with an escaped detail and a link back to `/studio`.
 
-`node tools/playground-server.mjs [--port N] [--queue FILE]` starts the same server over the
+`node tools/playground-server.mjs [--port N] [--queue FILE] [--js-library URL=PATH]` starts the same server over the
 committed capability ledger: it prints the listening URL, reads `CORTEX_APPROVAL_KEY` (falling back
 to a demo key named in the banner), stores the queue at `.cortex-playground/queue.json` unless
-`--queue` is given, and closes on SIGINT/SIGTERM.
+`--queue` is given, and closes on SIGINT/SIGTERM. The CLI binds the reference SHACL-JS runtime by
+default (`js port: reference runtime (N library scripts)` in the banner); `--js-library URL=PATH`
+(repeatable) registers one script under the exact `sh:jsLibraryURL` literal of a shapes graph, and
+unregistered URLs are refused (`no script is registered for <url>`). A bad entry, a URL registered
+twice or an unreadable file exits 2 with a named reason.
 
 `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app: the capability
 map drawn from the ledger, an upload card that runs the decoders in the tab, and an approval card
@@ -1507,6 +1511,15 @@ optional `jsPort` after `queryPort` (`readValidationBatch(shapes, data, tenant?,
 jsPort?, onProgress?)` keeps its `onProgress` last), and `inferenceOf`/`readInference` do the same
 for rules. With no `jsPort` bound the portal behaves as before and every JavaScript check reports
 the named `no JavaScript port is bound` failure.
+
+`tools/playground-server.mjs` binds `createNodeJsPort` by default, so the portal a person starts
+from the CLI runs uploaded `sh:js`, `sh:JSTarget`, `sh:JSValidator` and `sh:JSRule` declarations.
+Its libraries come only from repeated `--js-library URL=PATH` flags — the operator's registration
+table, read once at startup; the CLI never fetches a URL or opens a path named inside an upload
+(pySHACL's loader does both through `urllib`/`open()`). A URL not registered that way answers
+`sh:js on <shape> was refused (library): no script is registered for <url>`; an entry missing `=`,
+with an empty URL or path, registered twice or pointing at an unreadable file exits 2 with a named
+reason and the usage line. `--live` passes the same port to the `/live` page's server.
 
 ```ts
 import { createNodeJsPort, openQueueFile, startPlaygroundServer } from '@agentix-e/cortex-playground/node';

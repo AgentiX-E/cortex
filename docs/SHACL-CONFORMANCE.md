@@ -1453,3 +1453,10 @@ the terms.
   `$shapes` is the shapes graph during validation, undefined for functions, and the §3.4 entry
   point works through a kernel callback whose shape lookup and nesting bound are the kernel's, not
   the sandbox's.
+- **Round 264 — the CLI binds the runtime.** `tools/playground-server.mjs` creates the reference
+  runtime at startup (`createNodeJsPort({ libraries })`) and registers script text only through
+  repeatable `--js-library URL=PATH` flags (keyed by the exact `sh:jsLibraryURL` literal, read
+  once from a UTF-8 file); an unregistered URL is refused with `no script is registered for <url>`
+  and a malformed entry exits 2 with a named reason. The portal hence runs uploaded `sh:js`,
+  `sh:JSTarget`, `sh:JSValidator` and `sh:JSRule` from the CLI instead of reporting `no JavaScript
+  port is bound`; it never fetches a URL or opens an upload-named path, unlike pySHACL's loader.

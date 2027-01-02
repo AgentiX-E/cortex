@@ -5,11 +5,21 @@
  * memory-card replica whose dual-store sync route merges a browser replica into the server's.
  *
  *     node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE] [--live FILE]
+ *                                      [--js-library URL=PATH]
  *
  * `--live FILE` serves the single-file page built by `tools/playground-live.mjs` at `GET /live` on
  * the same origin as the card routes, which is what its `connect-src 'self'` policy and its
  * IndexedDB vault need: open the printed URL followed by `/live` and the page syncs with this
  * server's `/api/cards/sync` route.
+ *
+ * The server binds the reference SHACL-JS runtime (`createNodeJsPort`) by default, so an uploaded
+ * `sh:js` constraint, `sh:JSTarget`, `sh:JSValidator` or `sh:JSRule` runs instead of answering
+ * `no JavaScript port is bound`. Script sources come only from `--js-library URL=PATH` (repeatable),
+ * where URL is the exact `sh:jsLibraryURL` literal of the shapes graph and PATH is a UTF-8 file read
+ * once at startup: the portal never fetches a URL and never opens a file named by an upload, unlike
+ * pySHACL's `urllib`/`open()` loader. A shapes graph whose library URL was not registered is refused
+ * with `no script is registered for <url>`. A bad entry (no `=`, empty URL or path, a URL registered
+ * twice, an unreadable file) exits 2 with a named reason and the usage line.
  *
  * Prints the listening URL on stdout (`playground listening on http://127.0.0.1:PORT (queue: ...)`)
  * and serves until SIGINT or SIGTERM, then closes the listener and exits. The queue file defaults
@@ -25,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { ledgerRows } from './playground-page.mjs';
 import { capabilityTiles } from '../packages/cortex-playground/dist/index.js';
 import {
+  createNodeJsPort,
   createPlaygroundHandler,
   openCardFile,
   openQueueFile,
@@ -37,9 +48,11 @@ const LEDGER = join(REPO, 'docs', 'PRODUCT-CAPABILITY-LEDGER.md');
 const DEMO_KEY = 'playground-demo-key';
 
 const USAGE =
-  'usage: node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE] [--live FILE]\n';
+  'usage: node tools/playground-server.mjs [--port N] [--queue FILE] [--cards FILE] ' +
+  '[--live FILE] [--js-library URL=PATH]\n';
 
-function usageError() {
+function usageError(reason) {
+  if (reason !== undefined) process.stderr.write(`${reason}\n`);
   process.stderr.write(USAGE);
   return 2;
 }
@@ -50,6 +63,7 @@ function parseArgs(argv) {
     queue: join(process.cwd(), '.cortex-playground', 'queue.json'),
     cards: join(process.cwd(), '.cortex-playground', 'cards.json'),
     live: undefined,
+    jsLibraries: [],
   };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -76,6 +90,11 @@ function parseArgs(argv) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith('--')) return undefined;
       options.live = value;
+      index += 1;
+    } else if (argument === '--js-library') {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith('--')) return undefined;
+      options.jsLibraries.push(value);
       index += 1;
     } else {
       return undefined;
@@ -112,9 +131,39 @@ async function startWithLivePage(options, livePage) {
   };
 }
 
+/**
+ * Read every `--js-library URL=PATH` entry into the runtime's registration table, keyed by the
+ * exact `sh:jsLibraryURL` literal. Each refusal is named and returns the message rather than
+ * dropping the entry, because a silently missing library would turn an uploaded constraint into
+ * an unrelated `no script is registered` at request time.
+ */
+function readJsLibraries(entries) {
+  const libraries = Object.create(null);
+  for (const entry of entries) {
+    const separator = entry.indexOf('=');
+    if (separator <= 0 || separator === entry.length - 1) {
+      return { ok: false, reason: `--js-library needs URL=PATH, got ${entry}` };
+    }
+    const url = entry.slice(0, separator);
+    const path = entry.slice(separator + 1);
+    if (Object.prototype.hasOwnProperty.call(libraries, url)) {
+      return { ok: false, reason: `--js-library ${url} is registered twice` };
+    }
+    try {
+      libraries[url] = readFileSync(resolve(path), 'utf8');
+    } catch (error) {
+      return { ok: false, reason: `--js-library ${url}: ${error.message}` };
+    }
+  }
+  return { ok: true, libraries };
+}
+
 async function main(argv) {
   const options = parseArgs(argv);
   if (options === undefined) return usageError();
+  const jsLibraries = readJsLibraries(options.jsLibraries);
+  if (!jsLibraries.ok) return usageError(jsLibraries.reason);
+  const jsPort = createNodeJsPort({ libraries: jsLibraries.libraries });
   const rows = ledgerRows(readFileSync(LEDGER, 'utf8'));
   const tiles = capabilityTiles(rows);
   const store = openQueueFile(resolve(options.queue));
@@ -124,19 +173,16 @@ async function main(argv) {
     configuredKey === undefined || configuredKey.trim() === '' ? DEMO_KEY : configuredKey;
   const livePage =
     options.live === undefined ? undefined : readFileSync(resolve(options.live), 'utf8');
+  const serverOptions = { tiles, approvalKey, store, cards, port: options.port, jsPort };
   const server =
     livePage === undefined
-      ? await startPlaygroundServer({
-          tiles,
-          approvalKey,
-          store,
-          cards,
-          port: options.port,
-        })
-      : await startWithLivePage({ tiles, approvalKey, store, cards, port: options.port }, livePage);
+      ? await startPlaygroundServer(serverOptions)
+      : await startWithLivePage(serverOptions, livePage);
+  const scriptCount = Object.keys(jsLibraries.libraries).length;
   process.stdout.write(
     `playground listening on ${server.url} (queue: ${store.file}; cards: ${cards.file}; ` +
-      `${String(tiles.length)} tiles; signing key: ${
+      `${String(tiles.length)} tiles; js port: reference runtime (${String(scriptCount)} ` +
+      `library script${scriptCount === 1 ? '' : 's'}); signing key: ${
         approvalKey === DEMO_KEY ? 'demo key, set CORTEX_APPROVAL_KEY' : 'from CORTEX_APPROVAL_KEY'
       })\n`,
   );
