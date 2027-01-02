@@ -28,6 +28,24 @@ function accepted(overrides: Partial<Rdf12Accepted> = {}): Rdf12Accepted {
         text: '<a> <b> "x\\u0001" .\n',
       },
     ],
+    diffs: [
+      {
+        format: 'ntriples',
+        standardLines: 2,
+        canonicalLines: 1,
+        sharedLines: 1,
+        onlyStandard: { count: 1, sample: ['VERSION "1.2"'] },
+        onlyCanonical: { count: 0, sample: [] },
+      },
+      {
+        format: 'nquads',
+        standardLines: 0,
+        canonicalLines: 0,
+        sharedLines: 0,
+        onlyStandard: { count: 0, sample: [] },
+        onlyCanonical: { count: 0, sample: [] },
+      },
+    ],
     ...overrides,
   };
 }
@@ -55,6 +73,32 @@ describe('renderRdf12Page', () => {
     expect(html).toContain('variant <code>canonical</code>');
     expect(html).toContain('<pre class="pg-converted">&lt;a&gt; &lt;b&gt; &lt;c&gt; .');
     expect(html).not.toContain('<script');
+  });
+
+  it('prints the standard-versus-canonical diff table and the sample lines it carries', () => {
+    const html = renderRdf12Page(accepted());
+    expect(html).toContain('<h2>Standard versus canonical</h2>');
+    expect(html).toContain('<table class="pg-table">');
+    expect(html).toContain('<tr><td>ntriples</td><td>2</td><td>1</td><td>1</td><td>1</td>');
+    expect(html).toContain('Only in standard ntriples (1 line(s))');
+    expect(html).toContain('<code>VERSION &quot;1.2&quot;</code>');
+    expect(html).not.toContain('Only in canonical ntriples');
+    expect(html).not.toContain('Only in standard nquads');
+  });
+
+  it('prints the diff table without sample sections when the spellings agree', () => {
+    const zero = {
+      format: 'ntriples' as const,
+      standardLines: 1,
+      canonicalLines: 1,
+      sharedLines: 1,
+      onlyStandard: { count: 0, sample: [] },
+      onlyCanonical: { count: 0, sample: [] },
+    };
+    const html = renderRdf12Page(accepted({ diffs: [zero] }));
+    expect(html).toContain('<h2>Standard versus canonical</h2>');
+    expect(html).not.toContain('Only in standard');
+    expect(html).not.toContain('Only in canonical');
   });
 
   it('prints no term section for an RDF 1.1 graph and the version badge for a 1.2-basic one', () => {
@@ -110,6 +154,8 @@ describe('rdf12Component', () => {
     expect(tree).toContain('"text":"directions present"');
     expect(tree).toContain('"label":"triple terms","value":"2"');
     expect(tree).toContain('"label":"exports","value":"2"');
+    expect(tree).toContain('"label":"differences ntriples","value":"1 / 0"');
+    expect(tree).toContain('"label":"differences nquads","value":"0 / 0"');
     const plain = JSON.stringify(
       rdf12Component(
         accepted({

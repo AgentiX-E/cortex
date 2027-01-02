@@ -2621,6 +2621,29 @@ documents) stays outside the component tree and is escaped by the page. Sixteen 
 (`rdf12.test.ts` 6, `rdf12-view.test.ts` 6, `rdf12-routes.test.ts` 4) cover the reading, the view
 and the routes.
 
+Round 272 closes the RDF 1.2 competitor loop and adds a standard-versus-canonical diff to the
+workbench. `tools/competitor-oracle/Rdf12Oracle.java` is the Jena half of the new
+`tools/rdf12-competitors.py`: one batch JVM reads `canonical` jobs (N-Triples/N-Quads re-written
+by Jena's own writers) and `graph` jobs (RDF/XML parsed and written as N-Triples), each answer a
+base64 payload on one tab-separated line so the Python side compares bytes. The tool reuses
+`tools/w3c-rdf12-suite.py`'s corpus lookup, `c14n_cases`, result reader and blank-node
+isomorphism: on the 82 `c14n` inputs Jena reads 82/82 and writes 64/82 byte-exact (rdf-n-triples
+31/41, rdf-n-quads 33/41), rdflib parses 66/82 and writes 44/82 byte-exact after a
+trailing-newline tolerance (rdf-n-triples 20/41, rdf-n-quads 24/41; 0/41 exact in N-Quads); on
+the 29 RDF/XML 1.2 eval inputs Jena parses 29/29 and is isomorphic to the expected graph on
+27/29 (differences: `rdf12-xml-dir-02` writes `"bar"@en--ltr` where the suite expects
+`"bar"@en`, and `rdf12-xml-tt-01` writes one triple where the suite expects an empty graph) and
+rejects both negative syntax inputs, while rdflib parses 23/29, is isomorphic on 2/29 and
+accepts both negative inputs. The reading is `cortex-docs/evidence/rdf12-competitors.json`; RDF4J
+5.3.3 is recorded as unavailable for RDF 1.2 and not scored; `tools/__tests__/test_rdf12_competitors.py` carries 7 cases (6 offline and 1 opt-in live run). The workbench
+reading (`rdf12.ts`) now carries `diffs`: for N-Triples and N-Quads a line-multiset comparison of
+the standard and canonical exports (`standardLines`, `canonicalLines`, `sharedLines`,
+`onlyStandard`/`onlyCanonical` each `{count, sample}` capped at five distinct lines in code-point
+order), computed from the same export texts the page prints; `rdf12-view.ts` reports the two
+counts as `differences <format>` metrics and `portal.ts` renders a `Standard versus canonical`
+table plus the escaped sample lines each spelling alone carries. Five new playground tests
+(`rdf12.test.ts` 3, `rdf12-view.test.ts` 2) plus route assertions cover the diff.
+
 ### 7.39 Batch validation merged report, as wired in round 214
 
 A validated batch leaves as one SHACL report through `mergedValidationReportOf(reading, format)`
@@ -6124,3 +6147,38 @@ lives, and the gate readings that moved.
   `nquads` formats, not a new media type; the standard variant keeps sorting and deduplication,
   the canonical variant deliberately preserves statement order because the canonical form does not
   order statements and the suite's multi-line expected files keep their input order.
+
+## 77. Status after round 272
+
+- **Competitor reading.** `tools/rdf12-competitors.py` + `tools/competitor-oracle/Rdf12Oracle.java`
+  (one batch JVM, base64 bytes per job) measure the same expected files through Jena 6.4.0 and
+  rdflib 7.6.0; `tools/__tests__/test_rdf12_competitors.py` has 7 cases (6 offline and 1 opt-in
+  live run). `c14n` (82 cases): `cortex-io` 82/82; Jena parses 82/82 and writes 64/82 byte-exact
+  (rdf-n-triples 31/41, rdf-n-quads 33/41); rdflib parses 66/82, writes 20/82 exact and 44/82
+  with one trailing newline tolerated (rdf-n-triples 20/41, rdf-n-quads 24/41). `rdfxml12` (29
+  eval inputs): `cortex-io` 29/29 isomorphic; Jena parses 29/29 and is isomorphic on 27/29
+  (`rdf12-xml-dir-02` writes `"bar"@en--ltr` where the suite expects `"bar"@en`, and
+  `rdf12-xml-tt-01` writes one triple where the suite expects an empty graph), rejecting both
+  negative inputs; rdflib parses 23/29 with 2/29 isomorphic, accepting both negative inputs.
+  RDF4J 5.3.3 is recorded unavailable for the RDF 1.2 surface. Evidence:
+  `cortex-docs/evidence/rdf12-competitors.json`.
+- **Workbench diff.** `rdf12.ts` carries `diffs`: for N-Triples and N-Quads a line-multiset
+  comparison of the standard and canonical exports (`standardLines`, `canonicalLines`,
+  `sharedLines`, `onlyStandard`/`onlyCanonical` each `{count, sample}`, samples capped at five
+  lines in code-point order); `rdf12-view.ts` adds two `differences <format>` metrics and
+  `portal.ts` renders the `Standard versus canonical` table plus escaped sample lines.
+  `rdf12.test.ts` 9, `rdf12-view.test.ts` 8, `rdf12-routes.test.ts` 4.
+- **Gates.** `cortex-playground` 96 files / 1,209 tests (+5); `cortex-io` 79 / 1,191; workspace
+  13,736 tests in 756 files; `tools` pytest 4,973 passed / 55 skipped / 331 subtests;
+  `coverage:gate` 577 files, 32 exempt, 0 ratcheted (io 99.85/99.56/100.00/99.90, playground
+  99.71/99.18/99.44/99.83; `rdf12.ts` and `rdf12-view.ts` 100/100/100/100); export census 4,176
+  exports / 2,479 with a caller / 1,697 orphans (1,445 + 252) across 37 groups with no new orphan
+  (`Rdf12LineDiff` has a caller; baseline note Round 272); release candidate matching (`cortex-io`
+  363 files / 4,226,352 B / `a5e5c02ca2c5…`, `cortex-playground` 258 files / 3,623,793 B /
+  `756ea5dd88f2…`, six packages byte-identical); `guard:entry` playground portable 1,011,849 B
+  within budget and io ingestion closure 1,220,859 B; `install-smoke` 8 packages / 1,851 files /
+  7,240 KiB; `manual:check` 12 pages / 115 examples; `docs:crosscheck` 84/85 (1 skipped, 417
+  documents); `format` clean; `pnpm check` exit 0 in 13 m 19 s (the first run failed only
+  `test_release_candidate.py` because two READMEs changed after the emit).
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0; `cortex-io` source is unchanged.

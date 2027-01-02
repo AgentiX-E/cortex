@@ -136,7 +136,7 @@ import type {
 } from './vocabulary.js';
 import { batchValidationComponent, validationComponent } from './validation-view.js';
 import { rdf12Component } from './rdf12-view.js';
-import type { Rdf12Export, Rdf12ExportId, Rdf12Reading } from './rdf12.js';
+import type { Rdf12Export, Rdf12ExportId, Rdf12LineDiff, Rdf12Reading } from './rdf12.js';
 import { validationReportSvg } from './validation-svg.js';
 import { inferenceDiagramOf } from './inference-svg.js';
 import type {
@@ -3483,6 +3483,48 @@ function termList(title: string, terms: readonly string[]): string {
   );
 }
 
+function rdf12DiffSamples(title: string, side: Rdf12LineDiff['onlyStandard']): string {
+  if (side.count === 0) return '';
+  return (
+    `<section class="pg-panel"><h3>${escapeHtml(title)} (${String(side.count)} line(s))</h3>` +
+    `<ul class="pg-terms">${side.sample
+      .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
+      .join('')}</ul></section>`
+  );
+}
+
+/**
+ * Render the standard-versus-canonical line diff of the N-Triples and N-Quads export pairs: one
+ * summary table and the sample lines each spelling alone carries (escaped source text).
+ */
+function rdf12DiffSection(diffs: readonly Rdf12LineDiff[]): string {
+  const head =
+    '<thead><tr><th>format</th><th>standard lines</th><th>canonical lines</th>' +
+    '<th>shared</th><th>only standard</th><th>only canonical</th></tr></thead>';
+  const body = diffs
+    .map(
+      (diff) =>
+        `<tr><td>${escapeHtml(diff.format)}</td><td>${String(diff.standardLines)}</td>` +
+        `<td>${String(diff.canonicalLines)}</td><td>${String(diff.sharedLines)}</td>` +
+        `<td>${String(diff.onlyStandard.count)}</td>` +
+        `<td>${String(diff.onlyCanonical.count)}</td></tr>`,
+    )
+    .join('');
+  const samples = diffs
+    .map(
+      (diff) =>
+        rdf12DiffSamples(`Only in standard ${diff.format}`, diff.onlyStandard) +
+        rdf12DiffSamples(`Only in canonical ${diff.format}`, diff.onlyCanonical),
+    )
+    .join('');
+  return (
+    '<h2>Standard versus canonical</h2>' +
+    `<section class="pg-panel"><table class="pg-table">${head}<tbody>${body}</tbody></table>` +
+    '</section>' +
+    samples
+  );
+}
+
 /**
  * Render one RDF 1.2 workbench reading: the closed summary panel, the distinct triple-term and
  * directional-literal spellings escaped outside the tree, and every export document in a
@@ -3505,6 +3547,7 @@ export function renderRdf12Page(reading: Rdf12Reading): string {
     content =
       termList('Triple terms', reading.tripleTerms) +
       termList('Directional language-tagged strings', reading.directionals) +
+      rdf12DiffSection(reading.diffs) +
       '<h2>Exports</h2>' +
       reading.exports.map(rdf12ExportSection).join('');
   }

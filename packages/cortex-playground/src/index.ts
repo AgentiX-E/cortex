@@ -481,6 +481,7 @@ export type {
   Rdf12Accepted,
   Rdf12Export,
   Rdf12ExportId,
+  Rdf12LineDiff,
   Rdf12Reading,
   Rdf12Refused,
 } from './rdf12.js';

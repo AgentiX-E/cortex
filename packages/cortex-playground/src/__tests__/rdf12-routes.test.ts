@@ -102,6 +102,8 @@ describe('RDF 1.2 workbench routes', () => {
     expect(html).toContain('&lt;&lt;( &lt;http://example.org/a&gt;');
     expect(html).toContain('Canonical N-Quads (canonical variant)');
     expect(html).toContain('<pre class="pg-converted">');
+    expect(html).toContain('<h2>Standard versus canonical</h2>');
+    expect(html).toContain('<code>VERSION &quot;1.2&quot;</code>');
     expect(html).not.toContain('<script');
   });
 

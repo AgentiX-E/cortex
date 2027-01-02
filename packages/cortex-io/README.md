@@ -782,6 +782,11 @@ for the empty `rdf12-xml-tt-01` result). The RDF/XML reader also reads the RDF 1
 Canonicalization. The two `c14n` manifests are scored through `convertUpload` and the `canonical`
 variant and compared byte for byte: **82/82** (rdf-n-triples 41/41, rdf-n-quads 41/41); the reader
 skips horizontal white space between a literal and its language tag or `^^` datatype marker.
+`tools/rdf12-competitors.py` measures the same expected files through the reference
+implementations: on `c14n` Jena 6.4.0 writes 64/82 byte-exact and rdflib 7.6.0 44/82 (66/82
+parsed); on the 29 RDF/XML 1.2 eval inputs Jena is isomorphic on 27/29 and rdflib on 2/29 (23/29
+parsed), with Jena rejecting both negative inputs and rdflib accepting both
+(`evidence/rdf12-competitors.json`); `tools/__tests__/test_rdf12_competitors.py` carries 7 cases.
 `tools/__tests__/test_w3c_rdf12.py` carries 11 cases. The four syntax suites are also judged on acceptance by
 `tools/competitor-acceptance.py` (`rdf12` in `evidence/competitor-acceptance.json`): **180/180**
 syntax cases match the suite's expectation, beside Jena 6.4.0 166/180, RDF4J 5.3.3 102/180 and

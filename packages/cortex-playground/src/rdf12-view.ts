@@ -36,6 +36,14 @@ function acceptedComponent(reading: Rdf12Accepted): TreeNode {
       ? badge('RDF 1.1 graph', 'product')
       : badge(`needs ${reading.version}`, 'product'),
   ];
+  for (const diff of reading.diffs) {
+    children.push(
+      metric(
+        `differences ${diff.format}`,
+        `${String(diff.onlyStandard.count)} / ${String(diff.onlyCanonical.count)}`,
+      ),
+    );
+  }
   if (reading.tripleOccurrences > 0) children.push(badge('triple terms present', 'product'));
   if (reading.directionalOccurrences > 0) children.push(badge('directions present', 'product'));
   return { kind: 'panel', props: { title: 'RDF 1.2 workbench' }, children };

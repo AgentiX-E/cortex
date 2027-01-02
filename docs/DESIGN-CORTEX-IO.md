@@ -712,6 +712,19 @@ injected port the host supplies, not a runtime dependency added to this package 
   path refuses a zero-byte file and the empty graph has nothing to write), zero failures; the
   committed reading is `cortex-docs/evidence/w3c-rdf12-suite.json`; `tools/__tests__/test_w3c_rdf12.py`
   carries 11 cases.
+- RDF 1.2 competitor graph reading (`tools/rdf12-competitors.py`): the same expected files
+  measured through Jena 6.4.0 and rdflib 7.6.0 instead of `cortex-io`. On the 82 `c14n` inputs
+  Jena reads 82/82 and writes **64/82** byte-exact (rdf-n-triples 31/41, rdf-n-quads 33/41),
+  rdflib parses 66/82 and writes **44/82** byte-exact after a trailing-newline tolerance
+  (rdf-n-triples 20/41, rdf-n-quads 24/41; 0/41 exact in N-Quads). On the 29 RDF/XML 1.2 eval
+  inputs Jena parses 29/29 with **27/29** graphs isomorphic to the expected result (two differ:
+  `rdf12-xml-dir-02` writes `"bar"@en--ltr` where the suite expects `"bar"@en`, and
+  `rdf12-xml-tt-01` writes one triple where the suite expects an empty graph) and rejects both
+  negative syntax inputs; rdflib parses 23/29 with **2/29** isomorphic and accepts both negative
+  inputs. `cortex-io` scores 82/82 and 29/29 on the same files. RDF4J 5.3.3 is recorded as unable
+  to read the RDF 1.2 surface and not scored; the committed reading is
+  `cortex-docs/evidence/rdf12-competitors.json`; `tools/__tests__/test_rdf12_competitors.py`
+  carries 7 cases (6 offline and 1 opt-in live run).
 - W3C RDF 1.2 syntax acceptance (`tools/competitor-acceptance.py`, `rdf12` section): **180/180**
   positive and negative syntax cases accepted/refused as the suite expects through the built
   decoders, beside Jena 6.4.0 **166/180**, RDF4J 5.3.3 **102/180** and rdflib 7.6.0 **80/180**;

@@ -1268,10 +1268,16 @@ version `rdf12VersionOf` derives (`1.2`, `1.2-basic` or `undefined`) and six exp
 `canonical-ntriples` and `canonical-nquads` through `{ variant: 'canonical' }`. `rdf12Component`
 in `src/rdf12-view.ts` is the closed tree: format, statement count, term counts, required version,
 export count and badges (`RDF 1.1 graph` / `needs …`, `triple terms present`, `directions present`),
-or the refusal badges. `renderRdf12FormPage` is the upload form and `renderRdf12Page` prints the
-summary, the escaped term lists and every export document with its variant and length; the routes
-are `GET`/`POST /rdf12` and the studio navigation links to it. `rdf12.test.ts` 6 cases,
-`rdf12-view.test.ts` 6 and `rdf12-routes.test.ts` 4.
+or the refusal badges, plus a `differences <format>` metric (`onlyStandard / onlyCanonical`
+counts) for N-Triples and N-Quads. An accepted reading also carries `diffs`: for each of the two
+formats a line-multiset comparison of the standard and the canonical export — `standardLines`,
+`canonicalLines`, `sharedLines` and `onlyStandard`/`onlyCanonical` (`{count, sample}`, at most
+five distinct sample lines in code-point order) — computed from the same export texts the page
+prints. `renderRdf12FormPage` is the upload form and `renderRdf12Page` prints the summary, the
+escaped term lists, a `Standard versus canonical` table with the escaped sample lines each
+spelling alone carries, and every export document with its variant and length; the routes are
+`GET`/`POST /rdf12` and the studio navigation links to it. `rdf12.test.ts` 9 cases,
+`rdf12-view.test.ts` 8 and `rdf12-routes.test.ts` 4.
 
 ## Proposals and the human decision
 

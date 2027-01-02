@@ -54,6 +54,68 @@ describe('rdf12ReadingOf', () => {
     expect(byId.get('canonical-nquads')?.text).not.toContain('VERSION');
   });
 
+  it('diffs the standard and canonical spellings line by line', async () => {
+    const reading = accepted(
+      await rdf12ReadingOf(
+        'diff.ttl',
+        utf8.encode(
+          [
+            '@version "1.2" .',
+            '@prefix ex: <http://example.org/> .',
+            'ex:s ex:claims <<( ex:a ex:p "chat"@en--ltr )>> .',
+            'ex:s ex:note "same" .',
+            'ex:s ex:note "same" .',
+            '',
+          ].join('\n'),
+        ),
+      ),
+    );
+    expect(reading.diffs.map((diff) => diff.format)).toEqual(['ntriples', 'nquads']);
+    const [ntriples, nquads] = reading.diffs;
+    // The standard spelling carries the VERSION line; the canonical spelling keeps the
+    // duplicate statement the standard form collapses.
+    expect(ntriples?.onlyStandard.sample).toContain('VERSION "1.2"');
+    expect(ntriples?.onlyCanonical.sample).toEqual([
+      '<http://example.org/s> <http://example.org/note> "same" .',
+    ]);
+    expect(ntriples?.onlyCanonical.count).toBe(1);
+    expect(ntriples?.sharedLines).toBe(2);
+    expect(ntriples?.standardLines).toBe(3);
+    expect(ntriples?.canonicalLines).toBe(3);
+    // A graph with only the default graph has the same line counts in both pairings.
+    expect(nquads?.standardLines).toBe(ntriples?.standardLines);
+    expect(nquads?.canonicalLines).toBe(ntriples?.canonicalLines);
+  });
+
+  it('caps each diff side at five sample lines while keeping the full count', async () => {
+    const lines = ['@prefix ex: <http://example.org/> .'];
+    const tags = ['AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG'];
+    tags.forEach((tag, index) => {
+      lines.push(`ex:s ex:p${String(index)} "v${String(index)}"@${tag} .`);
+    });
+    lines.push('');
+    const reading = accepted(await rdf12ReadingOf('wide.ttl', utf8.encode(lines.join('\n'))));
+    const ntriples = reading.diffs[0];
+    // Upper-case language tags are spelled as written by the standard form and lower-cased by
+    // the canonical form, so every one of the seven lines differs in both directions.
+    expect(ntriples?.onlyStandard.count).toBe(7);
+    expect(ntriples?.onlyStandard.sample).toHaveLength(5);
+    expect(ntriples?.onlyCanonical.count).toBe(7);
+    expect(ntriples?.onlyCanonical.sample).toHaveLength(5);
+    expect(ntriples?.sharedLines).toBe(0);
+  });
+
+  it('reports zero diffs for a plain RDF 1.1 graph the two spellings agree on', async () => {
+    const reading = accepted(
+      await rdf12ReadingOf('plain.ttl', utf8.encode('<http://x/s> <http://x/p> "c" .\n')),
+    );
+    for (const diff of reading.diffs) {
+      expect(diff.onlyStandard).toEqual({ count: 0, sample: [] });
+      expect(diff.onlyCanonical).toEqual({ count: 0, sample: [] });
+      expect(diff.sharedLines).toBe(1);
+    }
+  });
+
   it('reports an RDF 1.1 graph with no RDF 1.2 terms and exports it without a version', async () => {
     const reading = accepted(
       await rdf12ReadingOf(
