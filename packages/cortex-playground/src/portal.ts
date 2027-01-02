@@ -135,6 +135,8 @@ import type {
   VocabularyScheme,
 } from './vocabulary.js';
 import { batchValidationComponent, validationComponent } from './validation-view.js';
+import { rdf12Component } from './rdf12-view.js';
+import type { Rdf12Export, Rdf12ExportId, Rdf12Reading } from './rdf12.js';
 import { validationReportSvg } from './validation-svg.js';
 import { inferenceDiagramOf } from './inference-svg.js';
 import type {
@@ -3429,4 +3431,87 @@ export function renderSessionsPage(panel: SessionPanel): string {
     '<nav class="pg-export"><p><a href="/sessions">Read another transcript</a> · ' +
     '<a href="/studio">Back to the studio</a></p></nav></main>';
   return documentOf('Cortex playground — session panel', body);
+}
+
+const RDF12_EXPORT_LABELS: Readonly<Record<Rdf12ExportId, string>> = {
+  turtle: 'Turtle (standard variant)',
+  trig: 'TriG (standard variant)',
+  ntriples: 'N-Triples (standard variant)',
+  nquads: 'N-Quads (standard variant)',
+  'canonical-ntriples': 'Canonical N-Triples (canonical variant)',
+  'canonical-nquads': 'Canonical N-Quads (canonical variant)',
+};
+
+/**
+ * Render the RDF 1.2 workbench form: one multipart upload that posts to `/rdf12` and lands on
+ * the surface reading.
+ */
+export function renderRdf12FormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>RDF 1.2 workbench</h1>' +
+    '<p class="pg-notes">Upload an RDF document (Turtle, TriG, N-Triples, N-Quads or RDF/XML) ' +
+    'to read the RDF 1.2 surface it carries: triple terms, directional language-tagged strings, ' +
+    'the minimum version declaration and the six exports that spell them, including the ' +
+    'canonical N-Triples and N-Quads forms. No script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/rdf12" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read the RDF 1.2 surface</button></p>' +
+    '</form></section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — RDF 1.2 workbench', body);
+}
+
+function rdf12ExportSection(row: Rdf12Export): string {
+  return (
+    `<section class="pg-panel"><h3>${escapeHtml(RDF12_EXPORT_LABELS[row.id])}</h3>` +
+    `<p class="pg-notes">variant <code>${escapeHtml(row.variant)}</code> · ` +
+    `${String(row.text.length)} character(s)</p>` +
+    `<pre class="pg-converted">${escapeHtml(row.text)}</pre></section>`
+  );
+}
+
+function termList(title: string, terms: readonly string[]): string {
+  if (terms.length === 0) return '';
+  return (
+    `<h2>${escapeHtml(title)}</h2>` +
+    `<ul class="pg-terms">${terms
+      .map((term) => `<li><code>${escapeHtml(term)}</code></li>`)
+      .join('')}</ul>`
+  );
+}
+
+/**
+ * Render one RDF 1.2 workbench reading: the closed summary panel, the distinct triple-term and
+ * directional-literal spellings escaped outside the tree, and every export document in a
+ * `<pre>` block with its variant name and length.
+ */
+export function renderRdf12Page(reading: Rdf12Reading): string {
+  const view = renderComponent(rdf12Component(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the RDF 1.2 view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content =
+      '<p class="pg-empty">The upload did not decode into an RDF graph.</p>' +
+      refusalList(reading.refusals);
+  } else {
+    content =
+      termList('Triple terms', reading.tripleTerms) +
+      termList('Directional language-tagged strings', reading.directionals) +
+      '<h2>Exports</h2>' +
+      reading.exports.map(rdf12ExportSection).join('');
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>RDF 1.2 workbench</h1>${file}${view.html}${content}` +
+    '<nav class="pg-export"><p><a href="/rdf12">Read another file</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf(`Cortex playground — RDF 1.2 workbench: ${reading.fileName}`, body);
 }

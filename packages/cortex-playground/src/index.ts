@@ -86,6 +86,8 @@ export {
   renderInferencePage,
   renderConsolidatePage,
   renderConsolidateSchedulePage,
+  renderRdf12FormPage,
+  renderRdf12Page,
   renderBatchConvertPage,
   renderBatchValidationPage,
   renderGraphEditPage,
@@ -473,6 +475,16 @@ export type { InferenceDiagramView } from './inference-svg.js';
 
 export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
 export type { ValidationReportView } from './validation-svg.js';
+
+export { rdf12ReadingOf } from './rdf12.js';
+export type {
+  Rdf12Accepted,
+  Rdf12Export,
+  Rdf12ExportId,
+  Rdf12Reading,
+  Rdf12Refused,
+} from './rdf12.js';
+export { rdf12Component } from './rdf12-view.js';
 
 export {
   CHUNK_TEXT_PREVIEW,

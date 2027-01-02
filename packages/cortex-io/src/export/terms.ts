@@ -130,6 +130,78 @@ export function escapeString(value: string): string {
   return out;
 }
 
+/**
+ * Escape one literal lexical form in the canonical N-Triples/N-Quads spelling.
+ *
+ * W3C RDF 1.2 N-Triples §3 fixes the choice per code point: `BS HT LF FF CR " \` use the short
+ * `ECHAR` escapes, `U+0000`–`U+0007`, `VT`, `U+000E`–`U+001F`, `DEL` and code points outside the
+ * XML 1.1 `Char` production (including `U+FFFE`, `U+FFFF` and lone surrogates) use `\u` with four
+ * uppercase hex digits, and every other character is written as itself. The `HEX` rule is why the
+ * hex digits are uppercased here rather than left as `toString(16)` yields them.
+ */
+function escapeCanonicalLiteral(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    switch (ch) {
+      case '\b':
+        out += '\\b';
+        continue;
+      case '\t':
+        out += '\\t';
+        continue;
+      case '\n':
+        out += '\\n';
+        continue;
+      case '\f':
+        out += '\\f';
+        continue;
+      case '\r':
+        out += '\\r';
+        continue;
+      case '"':
+        out += '\\"';
+        continue;
+      case '\\':
+        out += '\\\\';
+        continue;
+      default:
+        break;
+    }
+    const code = ch.codePointAt(0) as number;
+    const escaped =
+      code <= 0x07 ||
+      code === 0x0b ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f ||
+      code === 0xfffe ||
+      code === 0xffff ||
+      (code >= 0xd800 && code <= 0xdfff);
+    out += escaped ? `\\u${code.toString(16).toUpperCase().padStart(4, '0')}` : ch;
+  }
+  return out;
+}
+
+/** `<iri>` in the canonical spelling: every character an IRIREF forbids becomes an uppercase-hex `\u`. */
+function canonicalIriRef(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) as number;
+    const forbidden =
+      code <= 0x20 ||
+      ch === '<' ||
+      ch === '>' ||
+      ch === '"' ||
+      ch === '{' ||
+      ch === '}' ||
+      ch === '|' ||
+      ch === '^' ||
+      ch === '`' ||
+      ch === '\\';
+    out += forbidden ? `\\u${code.toString(16).toUpperCase().padStart(4, '0')}` : ch;
+  }
+  return `<${out}>`;
+}
+
 /** `<iri>` with the characters an IRIREF forbids written as `\u` escapes. */
 export function iriRef(value: string): string {
   let out = '';
@@ -332,6 +404,55 @@ export function ntTerm(term: Term, exporter: string, rdf12 = false): string {
       return `${quoted}^^${iriRef(flat.datatype)}`;
     }
   }
+}
+
+/**
+ * Canonical N-Triples/N-Quads spelling of one term.
+ *
+ * The differences from `ntTerm` are the ones RDF 1.2 §3 requires and nothing else: the literal
+ * escapes are canonical, an `xsd:string` literal drops its datatype, a language tag and a
+ * direction are lower-cased, and a triple term keeps the `<<( s p o )>>` spacing. The caller has
+ * already checked the subject position; a triple term nested as an object is spelled recursively.
+ */
+export function canonicalTerm(term: Term, exporter: string): string {
+  if (term.kind === 'triple') {
+    if (term.subject.kind !== 'iri' && term.subject.kind !== 'blank') {
+      throw new ExportError(
+        'unsupported-term',
+        `a triple term subject must be an IRI or a blank node in the ${exporter} exporter`,
+      );
+    }
+    return `<<( ${canonicalTerm(term.subject, exporter)} ${canonicalTerm(term.predicate, exporter)} ${canonicalTerm(term.object, exporter)} )>>`;
+  }
+  if (term.kind === 'iri') return canonicalIriRef(term.value);
+  if (term.kind === 'blank') return blankTerm(term);
+  if (term.direction !== undefined) {
+    if (term.language === undefined) {
+      throw new ExportError(
+        'unsupported-term',
+        `a directional literal without a language tag is not written by the ${exporter} exporter`,
+      );
+    }
+    if (term.datatype !== RDF_DIR_LANG_STRING) {
+      throw new ExportError(
+        'unsupported-term',
+        `a directional literal must carry the rdf:dirLangString datatype in the ${exporter} exporter`,
+      );
+    }
+    const language = term.language.toLowerCase();
+    const direction = term.direction.toLowerCase();
+    return `"${escapeCanonicalLiteral(term.value)}"@${language}--${direction}`;
+  }
+  if (term.datatype === RDF_DIR_LANG_STRING) {
+    throw new ExportError(
+      'unsupported-term',
+      `an rdf:dirLangString literal needs a direction in the ${exporter} exporter`,
+    );
+  }
+  const quoted = `"${escapeCanonicalLiteral(term.value)}"`;
+  if (term.language !== undefined) return `${quoted}@${term.language.toLowerCase()}`;
+  if (term.datatype === XSD_STRING) return quoted;
+  return `${quoted}^^${canonicalIriRef(term.datatype)}`;
 }
 
 /** Render a term in SPARQL results TSV syntax: Turtle terms, no long strings, numeric shorthand. */

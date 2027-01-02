@@ -155,6 +155,22 @@ describe('ntriples decode', () => {
     });
   });
 
+  it('allows white space between a literal and its language tag or datatype', () => {
+    const text =
+      '<http://x/s> <http://x/p> "Alice" @en .\n' +
+      '<http://x/s> <http://x/p> "2"  ^^  <http://www.w3.org/2001/XMLSchema#integer> .\n';
+    const outcome = decodeWith(nt, text);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks[0]?.labels).toMatchObject({ object: 'Alice', objectLanguage: 'en' });
+    expect(outcome.chunks[1]?.labels).toMatchObject({
+      object: '2',
+      objectDatatype: 'http://www.w3.org/2001/XMLSchema#integer',
+    });
+    expect(failureOf('<http://x/s> <http://x/p> "2" ^^ "nope" .\n')).toContain(
+      'expected a datatype IRI after ^^',
+    );
+  });
+
   it('refuses an IRI escape that decodes to a forbidden character', () => {
     expect(failureOf('<http://x/\\u0020> <http://x/p> "o" .\n')).toContain(
       'escaped character is not allowed in an IRI at code point 10',
@@ -246,7 +262,7 @@ describe('ntriples decode', () => {
     expect(failureOf('<http://x/s> <http://x/p> "o"^^xsd:string .\n')).toContain(
       'expected a datatype IRI after ^^',
     );
-    expect(failureOf('<http://x/s> <http://x/p> "o" ^^ <http://x/d> .\n', nq)).toContain(
+    expect(failureOf('<http://x/s> <http://x/p> "o" ^ <http://x/d> .\n', nq)).toContain(
       'unexpected character "^"',
     );
     expect(failureOf('<http://x/s> _:p "o" .\n')).toContain('predicate must be an IRI');

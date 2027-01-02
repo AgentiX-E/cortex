@@ -55,5 +55,7 @@ export type {
 
 export { EXPORT_CATALOG } from './catalog.js';
 export { exportKnowledge, exportMetadata } from './export.js';
+export { canonicalTerm, rdf12VersionOf } from './terms.js';
+export type { Rdf12Version } from './terms.js';
 export { negotiate, parseAccept } from './negotiate.js';
 export type { AcceptRange, NegotiatedExport } from './negotiate.js';

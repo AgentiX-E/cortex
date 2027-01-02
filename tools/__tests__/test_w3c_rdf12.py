@@ -8,7 +8,9 @@ eval cases add triple terms, reified triples, annotations, directional language 
 cannot be `rdflib`; the tool carries a small reader for the result grammar and a blank-node
 isomorphism search that sees blank nodes inside triple terms and as graph names. It also round
 trips every eval result through `convertUpload` and the four RDF 1.2 writers, so the export side
-is scored with the same expected graphs.
+is scored with the same expected graphs. The `c14n` manifests of the N-Triples and N-Quads suites
+(41 cases each) are scored by uploading each input and comparing the `canonical` variant output
+byte for byte with the expected canonical file.
 
 The suite is downloaded on demand and the live tests skip by name when it cannot be reached; the
 committed reading in `cortex-docs/evidence/w3c-rdf12-suite.json` then remains the assertion that
@@ -224,6 +226,31 @@ def test_manifest_classification_reads_the_trs_manifest_shape(tmp_path: Path) ->
     assert skipped == ['c14n']
 
 
+def test_c14n_cases_read_the_positive_c14n_entries(tmp_path: Path) -> None:
+    module = _load()
+    c14n = tmp_path / 'rdf' / 'rdf12' / 'rdf-n-triples' / 'c14n'
+    c14n.mkdir(parents=True)
+    (c14n / 'one.nt').write_text('<http://x/s> <http://x/p> "o" .\n', encoding='utf-8')
+    (c14n / 'one-c14n.nt').write_text('<http://x/s> <http://x/p> "o" .\n', encoding='utf-8')
+    (c14n / 'manifest.ttl').write_text(
+        '@prefix mf: <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#> .\n'
+        '@prefix rdft: <http://www.w3.org/ns/rdftest#> .\n'
+        '@prefix : <https://w3c.example/rdf12/rdf-n-triples/c14n#> .\n'
+        ':manifest a mf:Manifest ;\n'
+        '  mf:assumedTestBase <https://w3c.example/rdf12/rdf-n-triples/c14n/> ;\n'
+        '  mf:entries ( :one ) .\n'
+        ':one a rdft:TestNTriplesPositiveC14N ; mf:name "one" ; mf:action <one.nt> ; mf:result <one-c14n.nt> .\n',
+        encoding='utf-8',
+    )
+    cases = module.c14n_cases(tmp_path)
+    assert len(cases) == 1
+    assert cases[0]['decoder'] == 'ntriples'
+    assert cases[0]['kind'] == 'c14n'
+    assert cases[0]['key'] == 'rdf-n-triples:one'
+    assert cases[0]['actionPath'].endswith('/c14n/one.nt')
+    assert cases[0]['resultPath'].endswith('/c14n/one-c14n.nt')
+
+
 def test_decoders_read_the_rdf12_suites(reading: dict) -> None:
     decoding = reading['decoding']
     assert set(decoding) == set(SUITE_TOTALS)
@@ -237,8 +264,9 @@ def test_decoders_read_the_rdf12_suites(reading: dict) -> None:
         assert row['positive']['failures'] == {}
         assert row['negative']['failures'] == {}
         assert row['eval']['failures'] == {}
-    assert 'c14n' in decoding['rdf-n-triples']['skipped']
-    assert 'c14n' in decoding['rdf-n-quads']['skipped']
+    # c14n is measured by its own section, so the decode rows no longer record it as skipped.
+    assert decoding['rdf-n-triples']['skipped'] == []
+    assert decoding['rdf-n-quads']['skipped'] == []
     assert reading['totals']['decode'] == {'cases': 269, 'passed': 269}
     export = reading['export']
     assert export['cases'] == EXPORT_TOTAL
@@ -250,6 +278,16 @@ def test_decoders_read_the_rdf12_suites(reading: dict) -> None:
         assert row['refused'] == 1, fmt
         assert row['failures'] == {}, fmt
     assert reading['totals']['export'] == {'cases': 348, 'passed': 348}
+    c14n = reading['c14n']
+    assert c14n['cases'] == 82
+    assert c14n['passed'] == 82
+    assert {suite: (row['total'], row['passed']) for suite, row in c14n['bySuite'].items()} == {
+        'rdf-n-triples': (41, 41),
+        'rdf-n-quads': (41, 41),
+    }
+    for suite, row in c14n['bySuite'].items():
+        assert row['failures'] == {}, suite
+    assert reading['totals']['c14n'] == {'cases': 82, 'passed': 82}
 
 
 def test_committed_evidence_records_the_reading() -> None:
@@ -269,6 +307,9 @@ def test_committed_evidence_records_the_reading() -> None:
     assert export['cases'] == EXPORT_TOTAL
     assert export['features'] == EXPORT_FEATURES
     assert evidence['totals']['export'] == {'cases': 348, 'passed': 348}
+    assert evidence['totals']['c14n'] == {'cases': 82, 'passed': 82}
+    assert evidence['c14n']['cases'] == 82
+    assert evidence['c14n']['passed'] == 82
     assert evidence['totals']['decode']['passed'] == sum(
         row['passed'] for row in evidence['decoding'].values()
     )

@@ -231,12 +231,16 @@ function readLiteral(
     value += ch;
     index += 1;
   }
-  if (index < end && chars[index] === '@') {
-    let tagEnd = index + 1;
+  // N-Triples/N-Quads allow horizontal white space between tokens, so the language tag or the
+  // `^^` datatype marker may be separated from the closing quote by spaces (the suite's
+  // extra_whitespace-03/04 cases write `"Alice" @en` and `"2"  ^^  <...>`).
+  const suffix = skipSpace(chars, index, end);
+  if (suffix < end && chars[suffix] === '@') {
+    let tagEnd = suffix + 1;
     while (tagEnd < end && /[A-Za-z0-9-]/.test(chars[tagEnd] as string)) tagEnd += 1;
-    const raw = chars.slice(index + 1, tagEnd).join('');
+    const raw = chars.slice(suffix + 1, tagEnd).join('');
     const tag = readLanguageTag(raw);
-    if (tag === undefined) fail(`invalid language tag "@${raw}" at code point ${index}`);
+    if (tag === undefined) fail(`invalid language tag "@${raw}" at code point ${suffix}`);
     return {
       term: {
         kind: 'literal',
@@ -247,14 +251,16 @@ function readLiteral(
       next: tagEnd,
     };
   }
-  if (index + 1 < end && chars[index] === '^' && chars[index + 1] === '^') {
-    const datatypeAt = index + 2;
+  if (suffix + 1 < end && chars[suffix] === '^' && chars[suffix + 1] === '^') {
+    const datatypeAt = skipSpace(chars, suffix + 2, end);
     if (chars[datatypeAt] !== '<') {
-      fail(`expected a datatype IRI after ^^ at code point ${index}`);
+      fail(`expected a datatype IRI after ^^ at code point ${suffix}`);
     }
     const datatype = readIri(chars, datatypeAt, end);
     if (datatype.term.text === RDF_LANG_STRING || datatype.term.text === RDF_DIR_LANG_STRING) {
-      fail(`the datatype "${datatype.term.text}" cannot be written with ^^ at code point ${index}`);
+      fail(
+        `the datatype "${datatype.term.text}" cannot be written with ^^ at code point ${suffix}`,
+      );
     }
     return {
       term: { kind: 'literal', text: value, datatype: datatype.term.text },

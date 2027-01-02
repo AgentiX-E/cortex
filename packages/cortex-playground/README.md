@@ -1255,6 +1255,24 @@ is reached is refused as `history-full`. `renderGraphEditPage` prints the timeli
 before X → after Y · removed R · added A` with the step's marked triples) above the current diff;
 `graphEditComponent` reports `history steps`.
 
+## RDF 1.2 workbench
+
+`src/rdf12.ts` reads one upload for the RDF 1.2 surface it carries. `rdf12ReadingOf(fileName,
+bytes, tenant?)` runs `convertUpload`, refuses with its refusals on a decode failure, refuses a
+non-graph upload as `not-graph` (`{ ok: false, fileName, refusals }`), and otherwise returns
+`{ ok: true, fileName, formatId, statements, version, tripleTerms, directionals, tripleOccurrences,
+directionalOccurrences, exports }`: the distinct triple-term and directional-literal spellings (the
+canonical `<<( s p o )>>` / `"v"@lang--dir` forms, sorted), how many times each occurs, the minimum
+version `rdf12VersionOf` derives (`1.2`, `1.2-basic` or `undefined`) and six exports built from
+`RDF12_EXPORT_IDS` — turtle, trig, ntriples and nquads in their default variants plus
+`canonical-ntriples` and `canonical-nquads` through `{ variant: 'canonical' }`. `rdf12Component`
+in `src/rdf12-view.ts` is the closed tree: format, statement count, term counts, required version,
+export count and badges (`RDF 1.1 graph` / `needs …`, `triple terms present`, `directions present`),
+or the refusal badges. `renderRdf12FormPage` is the upload form and `renderRdf12Page` prints the
+summary, the escaped term lists and every export document with its variant and length; the routes
+are `GET`/`POST /rdf12` and the studio navigation links to it. `rdf12.test.ts` 6 cases,
+`rdf12-view.test.ts` 6 and `rdf12-routes.test.ts` 4.
+
 ## Proposals and the human decision
 
 `src/proposal.ts` is the provider-agnostic proposer port and the pure book over what it returns.

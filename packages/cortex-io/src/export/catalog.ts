@@ -24,18 +24,18 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     mediaType: 'application/n-triples',
     extension: 'nt',
     inputKinds: ['graph'],
-    variants: ['standard'],
+    variants: ['standard', 'canonical'],
     description:
-      'N-Triples, one triple per line, with RDF 1.2 triple terms and directional strings under a VERSION line.',
+      'N-Triples, one triple per line, with RDF 1.2 triple terms and directional strings under a VERSION line; the canonical variant writes the W3C RDF 1.2 canonical form (no VERSION, xsd:string omitted, lower-case tags, canonical escapes).',
   },
   nquads: {
     format: 'nquads',
     mediaType: 'application/n-quads',
     extension: 'nq',
     inputKinds: ['graph'],
-    variants: ['standard'],
+    variants: ['standard', 'canonical'],
     description:
-      'N-Quads, one quad per line with the graph name last, with RDF 1.2 terms under a VERSION line.',
+      'N-Quads, one quad per line with the graph name last, with RDF 1.2 terms under a VERSION line; the canonical variant writes the W3C RDF 1.2 canonical form (no VERSION, xsd:string omitted, lower-case tags, canonical escapes).',
   },
   trig: {
     format: 'trig',

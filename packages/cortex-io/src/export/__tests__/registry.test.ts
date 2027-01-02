@@ -92,7 +92,7 @@ describe('exportKnowledge', () => {
     } catch (error) {
       expect((error as ExportError).code).toBe('unknown-variant');
       expect((error as Error).message).toBe(
-        'format "ntriples" has no variant "full" (known: standard)',
+        'format "ntriples" has no variant "full" (known: standard, canonical)',
       );
     }
     const kinds: InputKind[] = ['graph', 'table', 'select', 'ask', 'skos', 'shacl', 'okf', 'obo'];

@@ -92,6 +92,8 @@ import {
   renderR2rmlPage,
   renderShapesPage,
   renderUploadPage,
+  renderRdf12FormPage,
+  renderRdf12Page,
   renderValidationPage,
   renderInferencePage,
   renderChunksPage,
@@ -182,6 +184,7 @@ import type { MergedValidationArchive, MergedValidationReportExport } from '../v
 import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import type { ChunksReading } from '../chunks.js';
+import { rdf12ReadingOf } from '../rdf12.js';
 import { readOntologySource } from '../ontology-source.js';
 import {
   decideProposalBook,
@@ -1863,6 +1866,15 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/chunks') {
       const file = requireUploadFile(await readStudioForm(req));
       sendHtml(res, renderChunksPage(await readChunks(file.fileName, file.bytes, tenant)));
+      return;
+    }
+    if (method === 'GET' && path === '/rdf12') {
+      sendHtml(res, renderRdf12FormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/rdf12') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderRdf12Page(await rdf12ReadingOf(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/consolidate') {

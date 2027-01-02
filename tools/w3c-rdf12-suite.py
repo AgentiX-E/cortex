@@ -24,9 +24,12 @@ question for the syntaxes the readers and writers accept the 1.2 surface of: `rd
   comparison uses a small reader for the N-Triples/N-Quads 1.2 result grammar and an isomorphism
   search over blank-node colour refinement. Language tags compare case-insensitively and a
   directional literal carries `rdf:dirLangString`; a plain literal carries `xsd:string`.
-- **not in scope**: the `c14n` (canonicalisation) manifests of the N-Triples and N-Quads suites
-  and the `rdf-semantics` directory are recorded as skipped, not scored. The reading is a
-  measurement of the codecs' 1.2 surface, not a compliance claim.
+- **canonicalisation**: the `c14n` manifests of the N-Triples and N-Quads suites (41 cases each,
+  `TestNTriplesPositiveC14N`/`TestNQuadsPositiveC14N`) feed each input through the production
+  upload path (`convertUpload`) and the `canonical` variant of the same two writers, and the
+  produced text is compared byte for byte with the manifest's `-c14n` expected file.
+- **not in scope**: the `rdf-semantics` directory is recorded as skipped, not scored. The reading
+  is a measurement of the codecs' 1.2 surface, not a compliance claim.
 """
 
 from __future__ import annotations
@@ -65,6 +68,11 @@ SUITES = (
     ('rdf-n-triples', 'ntriples'),
     ('rdf-n-quads', 'nquads'),
     ('rdf-xml', 'rdfxml'),
+)
+#: The suites with a canonicalisation manifest, and the writer whose `canonical` variant scores it.
+C14N_SUITES = (
+    ('rdf-n-triples', 'ntriples'),
+    ('rdf-n-quads', 'nquads'),
 )
 EXPORT_FORMATS = ('turtle', 'trig', 'ntriples', 'nquads')
 EXPORT_BASE = 'http://example.invalid/base/'
@@ -113,7 +121,23 @@ const roundtrip = await Promise.all(
     return { id: job.id, outputs };
   }),
 );
-process.stdout.write(JSON.stringify({ decode, roundtrip }));
+const c14n = await Promise.all(
+  (jobs.c14n ?? []).map(async (job) => {
+    const bytes = new Uint8Array(readFileSync(job.path));
+    const reading = await convertUpload(job.path, bytes);
+    if (!reading.ok) {
+      return { id: job.id, error: reading.refusals.map((r) => `${r.reason}: ${r.detail}`).join('; ') };
+    }
+    if (reading.input.kind !== 'graph') return { id: job.id, error: `converted to ${reading.input.kind}` };
+    try {
+      const text = exportKnowledge(reading.input, job.format, { variant: 'canonical' }).text;
+      return { id: job.id, text };
+    } catch (error) {
+      return { id: job.id, error: String(error && error.message ? error.message : error) };
+    }
+  }),
+);
+process.stdout.write(JSON.stringify({ decode, roundtrip, c14n }));
 """
 
 
@@ -170,6 +194,8 @@ def read_manifest_entries(path: Path) -> list[dict]:
                 kind = 'positive'
             elif type_name.endswith('NegativeSyntax'):
                 kind = 'negative'
+            elif type_name.endswith('PositiveC14N'):
+                kind = 'c14n'
             else:
                 kind = None
             action = graph.value(entry, MF.action)
@@ -646,7 +672,12 @@ def read_decoding(root: Path) -> dict:
     skipped: dict[str, list[str]] = {}
     for suite, _decoder in SUITES:
         manifests, skipped_parts = suite_manifests(root, suite)
-        skipped[suite] = skipped_parts
+        # The c14n manifests are read by `read_c14n`, so they are not an unread part here.
+        skipped[suite] = [
+            part
+            for part in skipped_parts
+            if not (part == 'c14n' and suite in {name for name, _ in C14N_SUITES})
+        ]
         cases: list[dict] = []
         for manifest in manifests:
             cases.extend(entry for entry in read_manifest_entries(manifest) if entry['kind'] is not None)
@@ -877,9 +908,64 @@ def read_export(root: Path) -> dict:
     }
 
 
+def c14n_cases(root: Path) -> list[dict]:
+    """Every canonicalisation case of the two N-Triples/N-Quads c14n manifests."""
+    cases: list[dict] = []
+    for suite, decoder in C14N_SUITES:
+        manifest = root / 'rdf' / 'rdf12' / suite / 'c14n' / 'manifest.ttl'
+        if not manifest.is_file():
+            continue
+        for entry in read_manifest_entries(manifest):
+            if entry['kind'] != 'c14n' or entry['resultPath'] is None:
+                continue
+            cases.append(
+                {
+                    **entry,
+                    'suite': suite,
+                    'decoder': decoder,
+                    'key': f'{suite}:{entry["id"]}',
+                }
+            )
+    return cases
+
+
+def read_c14n(root: Path) -> dict:
+    """Score canonical N-Triples/N-Quads: upload path in, canonical variant out, byte-exact compare."""
+    cases = c14n_cases(root)
+    outcome = run_node(
+        {
+            'c14n': [
+                {'id': case['key'], 'format': case['decoder'], 'path': case['actionPath']}
+                for case in cases
+            ]
+        }
+    )
+    produced = {row['id']: row for row in outcome['c14n']}
+    verdicts: dict[str, tuple[bool, str]] = {}
+    by_suite: dict[str, list[dict]] = {}
+    for case in cases:
+        by_suite.setdefault(case['suite'], []).append({'id': case['key']})
+        row = produced.get(case['key'])
+        if row is None:
+            verdicts[case['key']] = (False, 'no-output')
+            continue
+        if 'error' in row:
+            verdicts[case['key']] = (False, str(row['error'])[:120])
+            continue
+        expected = Path(case['resultPath']).read_text(encoding='utf-8')
+        verdicts[case['key']] = (row.get('text') == expected, 'text-diff')
+    suites = {suite: _summary(rows, verdicts) for suite, rows in by_suite.items()}
+    return {
+        'cases': len(cases),
+        'passed': sum(row['passed'] for row in suites.values()),
+        'bySuite': suites,
+    }
+
+
 def build_reading(root: Path) -> dict:
     decoding = read_decoding(root)
     export = read_export(root)
+    c14n = read_c14n(root)
     cases = sum(row['total'] for row in decoding.values())
     passed = sum(row['passed'] for row in decoding.values())
     export_total = export['cases'] * len(export['formats'])
@@ -889,9 +975,11 @@ def build_reading(root: Path) -> dict:
         'reference': 'https://github.com/w3c/rdf-tests/tree/main/rdf/rdf12',
         'decoding': decoding,
         'export': export,
+        'c14n': c14n,
         'totals': {
             'decode': {'cases': cases, 'passed': passed},
             'export': {'cases': export_total, 'passed': export_passed},
+            'c14n': {'cases': c14n['cases'], 'passed': c14n['passed']},
         },
     }
 
@@ -917,6 +1005,10 @@ def render(reading: dict) -> str:
         lines.append(f'    {fmt:<10} {row["passed"]}/{row["total"]}  refused {row["refused"]}')
     export_totals = reading['totals']['export']
     lines.append(f'  totals: export {export_totals["passed"]}/{export_totals["cases"]}')
+    c14n = reading['c14n']
+    lines.append(f'  canonical N-Triples/N-Quads ({c14n["passed"]}/{c14n["cases"]}):')
+    for suite, row in c14n['bySuite'].items():
+        lines.append(f'    {suite:<15} {row["passed"]}/{row["total"]}')
     return '\n'.join(lines)
 
 

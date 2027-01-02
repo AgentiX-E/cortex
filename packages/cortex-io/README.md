@@ -639,8 +639,8 @@ CLI `--list`:
 | Format | Media type | Extension | Input kind | Variants |
 |---|---|---|---|---|
 | `turtle` | `text/turtle` | `.ttl` | `graph` | `compact`, `full` |
-| `ntriples` | `application/n-triples` | `.nt` | `graph` | `standard` |
-| `nquads` | `application/n-quads` | `.nq` | `graph` | `standard` |
+| `ntriples` | `application/n-triples` | `.nt` | `graph` | `standard`, `canonical` |
+| `nquads` | `application/n-quads` | `.nq` | `graph` | `standard`, `canonical` |
 | `trig` | `application/trig` | `.trig` | `graph` | `compact`, `full` |
 | `rdfxml` | `application/rdf+xml` | `.rdf` | `graph` | `standard` |
 | `jsonld` | `application/ld+json` | `.jsonld` | `graph` | `expanded` |
@@ -708,7 +708,12 @@ A renderer that cannot write the input throws `ExportError` with a closed `code`
   announces `1.2-basic`, and a graph with neither is byte-for-byte RDF 1.1. Triple terms print
   `<<( s p o )>>` (nested allowed; subject must be an IRI or blank node), directional literals
   `"v"@lang--dir` requiring `rdf:dirLangString`, and a triple term in subject position is refused
-  by name in all four syntaxes. RDF/XML, JSON-LD and the non-RDF writers remain RDF 1.1-only and
+  by name in all four syntaxes. N-Triples and N-Quads also offer a `canonical` variant: the W3C
+  RDF 1.2 canonical form with no `VERSION` line, `xsd:string` omitted, lower-case tags and
+  directions, ECHAR short escapes plus uppercase-hex `\uXXXX` for the canonical C0/DEL/noncharacter/
+  lone-surrogate ranges, IRIREF-forbidden characters escaped, one space between terms, and the
+  caller's statement order kept (no sorting or deduplication; the canonical form fixes spelling,
+  not order). RDF/XML, JSON-LD and the non-RDF writers remain RDF 1.1-only and
   refuse RDF 1.2 terms with `unsupported-term`.
 - **OWL 2** — Functional Syntax, OWL/XML and Manchester Syntax share one extracted model: ontology
   IRI and imports, entity declarations, subclass / equivalence / disjointness, property
@@ -774,7 +779,10 @@ ntriples, nquads; 80 triple-term, 4 directional, 3 plain inputs; one `refused: e
 for the empty `rdf12-xml-tt-01` result). The RDF/XML reader also reads the RDF 1.2 XML surface
 (`rdf:version`, `its:dir`/`its:version`, `rdf:annotation`/`rdf:annotationNodeID`,
 `rdf:parseType="Triple"`) and canonicalises `rdf:parseType="Literal"` content as Exclusive XML
-Canonicalization. `tools/__tests__/test_w3c_rdf12.py` carries 10 cases. The four syntax suites are also judged on acceptance by
+Canonicalization. The two `c14n` manifests are scored through `convertUpload` and the `canonical`
+variant and compared byte for byte: **82/82** (rdf-n-triples 41/41, rdf-n-quads 41/41); the reader
+skips horizontal white space between a literal and its language tag or `^^` datatype marker.
+`tools/__tests__/test_w3c_rdf12.py` carries 11 cases. The four syntax suites are also judged on acceptance by
 `tools/competitor-acceptance.py` (`rdf12` in `evidence/competitor-acceptance.json`): **180/180**
 syntax cases match the suite's expectation, beside Jena 6.4.0 166/180, RDF4J 5.3.3 102/180 and
 rdflib 7.6.0 80/180. `tools/w3c-jsonld-suite.py` reads

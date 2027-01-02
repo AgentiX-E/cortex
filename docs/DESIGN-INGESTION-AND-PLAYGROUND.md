@@ -1138,6 +1138,8 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /batch-validate` | multipart form (one `shapes` file and one or more `data` files) → `readValidationBatch` → HTML batch validation page (`renderBatchValidationPage`) |
 | `GET /graph-edit` | the no-script graph editor upload form page (`renderGraphEditFormPage`, `form-action 'self'`, one `file` input) |
 | `POST /graph-edit` | multipart form (one `file` upload or a `graph` carrier field, repeated `remove` row numbers, an `add` N-Triples textarea and an optional `format`) → `readGraphEdit` / `graphEditTextOf` → HTML editor/result page (`renderGraphEditPage`); `format=turtle` answers `graph-edit.ttl` (422 on a refused edit) |
+| `GET /rdf12` | the no-script RDF 1.2 workbench form page (`renderRdf12FormPage`, `form-action 'self'`, one `file` input) |
+| `POST /rdf12` | multipart form (one `file` part) → `rdf12ReadingOf` → HTML RDF 1.2 workbench page (`renderRdf12Page`): the closed summary (format, statement count, term counts, required version, six exports), the distinct triple-term and directional-literal spellings and every export document in a `<pre>` block; a refused or non-graph upload renders the refusal list instead |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
 | `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
@@ -2592,6 +2594,32 @@ result exposed two real gaps that the round fixed: XMLLiteral lexical form was t
 (`<br />`) rather than the canonical form the suite expects (`<br></br>`), and the canonical
 writer initially sorted an unprefixed attribute as if it lived in the default namespace; both are
 now covered by tests and 100/100/100/100 coverage on `rdfxml.ts`.
+
+Round 271 makes the canonical N-Triples/N-Quads form a first-class export variant and adds the
+RDF 1.2 workbench page. `cortex-io/src/export/terms.ts` adds `canonicalTerm` (the single term
+speller) with module-private `escapeCanonicalLiteral` and `canonicalIriRef` helpers:
+`xsd:string` is omitted, language tags and the `--ltr`/`--rtl` direction are lower-cased, literals
+use the seven ECHAR short escapes plus uppercase-hex `\u` for `U+0000`–`U+0007`, VT,
+`U+000E`–`U+001F`, DEL, `U+FFFE`, `U+FFFF` and lone surrogates, IRIs escape every IRIREF-forbidden
+character, and triple terms recurse as `<<( s p o )>>`. The `ntriples`/`nquads` exporters keep the
+standard variant and add `variant: 'canonical'` (catalog `variants: ['standard', 'canonical']`):
+no `VERSION` line, a single U+0020 between terms, the caller's statement order without sorting or
+deduplication (the canonical form fixes spelling, not statement order), default graph first in
+N-Quads then named graphs in the order given; `POST /convert`, `POST /api/export` and the batch
+convert form accept `variant=canonical` through the existing variant field. The N-Triples/N-Quads
+reader now skips horizontal white space between a literal and its `@lang` tag or `^^` datatype
+marker (the suite's `extra_whitespace-03/04` cases). `tools/w3c-rdf12-suite.py` scores the two
+`c14n` manifests: **82/82** (rdf-n-triples 41/41, rdf-n-quads 41/41), decoded through
+`convertUpload` and compared byte for byte with the expected canonical documents; decoding stays
+269/269 and the export round trip 348/348, and the RDF 1.1 reading stays 993/993 and 2,460/2,484.
+The playground adds `src/rdf12.ts` (`rdf12ReadingOf`: `convertUpload`, graph-only, term surface
+collection through `canonicalTerm`, `rdf12VersionOf`, six exports including the two canonical
+variants), `src/rdf12-view.ts` (`rdf12Component`: a closed panel with counts, required version and
+presence badges, or the refusal badges) and the `/rdf12` form and reading pages in `portal.ts`,
+wired in `node/server.ts` with the studio navigation link; source text (term spellings and export
+documents) stays outside the component tree and is escaped by the page. Sixteen new tests
+(`rdf12.test.ts` 6, `rdf12-view.test.ts` 6, `rdf12-routes.test.ts` 4) cover the reading, the view
+and the routes.
 
 ### 7.39 Batch validation merged report, as wired in round 214
 
@@ -6053,3 +6081,46 @@ lives, and the gate readings that moved.
   cases), so competitor acceptance keeps its four-suite 180-case syntax scope; the `c14n` manifest
   remains out of scope; `rdf:parseType="Triple"` accepts one node element child (the suite's form
   and the one Jena 6.4.0 accepts), not a bare property element child.
+
+## 76. Status after round 271
+
+- **Canonical N-Triples/N-Quads.** `ntriples` and `nquads` carry two variants: `standard` (the
+  round-270 RDF 1.2 writer: minimal `VERSION`, sorted and deduplicated statements, `xsd:string`
+  datatype spelled out) and `canonical` (W3C RDF 1.2 N-Triples/N-Quads §3 canonical form: no
+  `VERSION` line, `xsd:string` omitted, lower-case language tags and directions, seven ECHAR
+  escapes, uppercase-hex `\uXXXX` for `U+0000`–`U+0007`, VT, `U+000E`–`U+001F`, DEL, `U+FFFE`,
+  `U+FFFF` and lone surrogates, IRIREF-forbidden characters escaped, one U+0020 between terms,
+  caller order without sorting or deduplication, trailing LF). `canonicalTerm` in
+  `cortex-io/src/export/terms.ts` is the single speller; `escapeCanonicalLiteral` and
+  `canonicalIriRef` are module-private; `canonicalNTriplesDocument`/`canonicalNQuadsDocument` are
+  module-private exporters. The catalog lists the variant on both formats, so the convert form,
+  `POST /convert` and `POST /api/export` reach it through the existing `variant` field.
+- **Reader.** The N-Triples/N-Quads reader skips horizontal white space between a literal and its
+  `@lang` tag or `^^` datatype marker; this closed the only c14n decoding gap
+  (`extra_whitespace-03/04` in both suites) with no RDF 1.1 change.
+- **Suites.** `tools/w3c-rdf12-suite.py` scores `c14n`: **82/82** — rdf-n-triples 41/41,
+  rdf-n-quads 41/41, expected documents compared byte for byte after `convertUpload` and the
+  canonical variant. Decoding stays **269/269**, export round trips **348/348**, the RDF 1.1
+  suite 993/993 and 2,460/2,484, and `test_w3c_rdf12.py` carries **11** cases; evidence
+  `cortex-docs/evidence/w3c-rdf12-suite.json` rewritten with the `c14n` section.
+- **Playground.** The RDF 1.2 workbench (`/rdf12`) shows the decoded surface (format, statement
+  count, distinct triple terms and directional literals, minimum version), and six exports
+  (turtle, trig, ntriples, nquads, canonical ntriples, canonical nquads) each with its variant
+  and length; a refused or non-graph upload renders the refusal list; the studio navigation links
+  to it. `rdf12.test.ts` 6, `rdf12-view.test.ts` 6, `rdf12-routes.test.ts` 4 — 16 new cases.
+- **Gates.** `cortex-io` 79 files / 1,191 tests; `cortex-playground` 96 / 1,204; workspace 13,731
+  tests in 756 files; `tools` pytest 4,967 passed / 54 skipped / 331 subtests; `coverage:gate`
+  577 files over four dimensions (32 exempt, 0 ratcheted; io 99.85/99.56/100.00/99.90,
+  playground 99.70/99.18/99.44/99.83; `terms.ts`, `ntriples.ts`, `rdf12.ts` and `rdf12-view.ts`
+  at 100/100/100/100); export census 4,175 exports / 2,478 with a caller / 1,697 orphans (1,445
+  local + 252 unreferenced) across 37 groups with no new orphan beyond the baseline; release
+  candidate re-emitted and matching (`cortex-io` 363 files / 4,225,905 B / `b185460253ff…`,
+  `cortex-playground` 258 files / 3,607,254 B / `974038aebb29…`, six packages byte-identical);
+  `entry-guard` io ingestion closure 1,220,859 B within its 1,274 KiB budget; `install-smoke`
+  8 packages / 1,851 files / 7,236 KiB; `manual:check` 12 pages / 115 examples; `docs:crosscheck`
+  84 of 85 (1 skipped, 417 documents); `pnpm check` exit 0 in 13 m 36 s.
+- **Boundaries.** No model was called, no dependency was added, no npm package was published and
+  the round cost ¥0. The canonical variant is a spelling variant of the existing `ntriples` and
+  `nquads` formats, not a new media type; the standard variant keeps sorting and deduplication,
+  the canonical variant deliberately preserves statement order because the canonical form does not
+  order statements and the suite's multi-line expected files keep their input order.

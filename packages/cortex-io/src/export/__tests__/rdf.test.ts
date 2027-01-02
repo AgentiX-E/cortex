@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { iri, literal, type Quad, type Term } from '@agentix-e/cortex-core/ontology';
-import { exportKnowledge, ExportError, type GraphInput } from '../index.js';
+import { exportKnowledge, exportMetadata, ExportError, type GraphInput } from '../index.js';
 import { DEFAULT_PREFIXES } from '../prefixes.js';
 import { turtlePrefixed } from '../terms.js';
 import { jsonldDocument } from '../formats/jsonld.js';
@@ -586,5 +586,129 @@ describe('default prefixes', () => {
   it('covers the vocabularies the ontology layer uses', () => {
     expect(DEFAULT_PREFIXES['xsd']).toBe(XSD);
     expect(DEFAULT_PREFIXES['skos']).toBe('http://www.w3.org/2004/02/skos/core#');
+  });
+});
+
+describe('canonical N-Triples and N-Quads', () => {
+  const RDF_DIR = `${RDF}dirLangString`;
+  const directed: Term = {
+    kind: 'literal',
+    value: 'chat',
+    datatype: RDF_DIR,
+    language: 'EN-gb',
+    direction: 'ltr',
+  };
+  const triple: Term = {
+    kind: 'triple',
+    subject: iri(EX + 'a'),
+    predicate: iri(EX + 'p'),
+    object: directed,
+  };
+
+  it('writes the W3C canonical form in the given statement order without a VERSION line', () => {
+    const quads: Quad[] = [
+      { s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('o') },
+      { s: iri(EX + 's'), p: iri(EX + 'q'), o: literal('b', `${XSD}boolean`) },
+      { s: iri(EX + 's'), p: iri(EX + 'r'), o: directed },
+      { s: iri(EX + 's'), p: iri(EX + 't'), o: triple },
+    ];
+    const artifact = exportKnowledge({ kind: 'graph', quads }, 'ntriples', {
+      variant: 'canonical',
+    });
+    expect(artifact.variant).toBe('canonical');
+    expect(artifact.extension).toBe('nt');
+    expect(artifact.entry).toBe('output.nt');
+    expect(artifact.text).toBe(
+      [
+        `<${EX}s> <${EX}p> "o" .`,
+        `<${EX}s> <${EX}q> "b"^^<${XSD}boolean> .`,
+        `<${EX}s> <${EX}r> "chat"@en-gb--ltr .`,
+        `<${EX}s> <${EX}t> <<( <${EX}a> <${EX}p> "chat"@en-gb--ltr )>> .`,
+        '',
+      ].join('\n'),
+    );
+    expect(artifact.text).not.toContain('VERSION');
+  });
+
+  it('keeps duplicates and reverses of the input order instead of sorting', () => {
+    const one: Quad = { s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('2') };
+    const two: Quad = { s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('1') };
+    const forward = exportKnowledge({ kind: 'graph', quads: [one, two, one] }, 'ntriples', {
+      variant: 'canonical',
+    }).text;
+    expect(forward).toBe(
+      [`<${EX}s> <${EX}p> "2" .`, `<${EX}s> <${EX}p> "1" .`, `<${EX}s> <${EX}p> "2" .`, ''].join(
+        '\n',
+      ),
+    );
+    const reversed = exportKnowledge({ kind: 'graph', quads: [two, one] }, 'ntriples', {
+      variant: 'canonical',
+    }).text;
+    expect(reversed).toBe([`<${EX}s> <${EX}p> "1" .`, `<${EX}s> <${EX}p> "2" .`, ''].join('\n'));
+  });
+
+  it('writes escaped literals and IRIs with the canonical spellings', () => {
+    const quads: Quad[] = [
+      {
+        s: iri(`${EX}a b`),
+        p: iri(EX + 'p'),
+        o: literal('\u0000\u000b\u007f\u0080\uffff'),
+      },
+    ];
+    expect(
+      exportKnowledge({ kind: 'graph', quads }, 'ntriples', { variant: 'canonical' }).text,
+    ).toBe(`<${EX}a\\u0020b> <${EX}p> "\\u0000\\u000B\\u007F\u0080\\uFFFF" .\n`);
+  });
+
+  it('writes canonical N-Quads with the default graph first and the named graphs in order', () => {
+    const named = [
+      { name: `${EX}g`, quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: triple }] },
+      { name: '_:b', quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: directed }] },
+    ];
+    const artifact = exportKnowledge(
+      {
+        kind: 'graph',
+        quads: [{ s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('o') }],
+        graphs: named,
+      },
+      'nquads',
+      { variant: 'canonical' },
+    );
+    expect(artifact.extension).toBe('nq');
+    expect(artifact.text).toBe(
+      [
+        `<${EX}s> <${EX}p> "o" .`,
+        `<${EX}s> <${EX}p> <<( <${EX}a> <${EX}p> "chat"@en-gb--ltr )>> <${EX}g> .`,
+        `<${EX}s> <${EX}p> "chat"@en-gb--ltr _:b .`,
+        '',
+      ].join('\n'),
+    );
+    expect(artifact.text).not.toContain('VERSION');
+  });
+
+  it('writes an empty document for an empty graph and refuses a triple term subject', () => {
+    expect(
+      exportKnowledge({ kind: 'graph', quads: [] }, 'ntriples', { variant: 'canonical' }).text,
+    ).toBe('');
+    expect(
+      exportKnowledge({ kind: 'graph', quads: [], graphs: [] }, 'nquads', { variant: 'canonical' })
+        .text,
+    ).toBe('');
+    const bad: Quad[] = [{ s: triple, p: iri(EX + 'p'), o: literal('x') }];
+    expect(() =>
+      exportKnowledge({ kind: 'graph', quads: bad }, 'ntriples', { variant: 'canonical' }),
+    ).toThrow('a triple term is not written as a subject by the ntriples exporter');
+    expect(() =>
+      exportKnowledge({ kind: 'graph', quads: bad }, 'nquads', { variant: 'canonical' }),
+    ).toThrow('a triple term is not written as a subject by the nquads exporter');
+  });
+
+  it('lists the canonical variant in the export catalog', () => {
+    const rows = exportMetadata();
+    for (const format of ['ntriples', 'nquads'] as const) {
+      const row = rows.find((candidate) => candidate.format === format);
+      expect(row?.variants).toEqual(['standard', 'canonical']);
+      expect(row?.description).toContain('canonical variant');
+    }
   });
 });

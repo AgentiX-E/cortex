@@ -620,6 +620,17 @@ Canonicalization lexical form of its content (empty elements expanded, visibly u
 declared once per subtree, attributes sorted by namespace IRI then local name, text and attribute
 escaping) instead of the raw source slice.
 
+From round 271 the `ntriples` and `nquads` exporters add a `canonical` variant beside `standard`
+(W3C RDF 1.2 N-Triples/N-Quads §3 canonical form): no `VERSION` line, `xsd:string` omitted,
+lower-case language tags and directions, seven ECHAR escapes plus uppercase-hex `\uXXXX` for
+`U+0000`–`U+0007`, VT, `U+000E`–`U+001F`, DEL, `U+FFFE`, `U+FFFF` and lone surrogates, IRIREF
+forbidden characters escaped, one U+0020 between terms, and the caller's statement order without
+sorting or deduplication (the canonical form fixes spelling, not order). Both variants are
+declared on the catalog row, so `exportKnowledge(input, 'ntriples', { variant: 'canonical' })`,
+`POST /convert` and the batch convert form reach it through the existing `variant` field. The
+N-Triples/N-Quads reader also skips horizontal white space between a literal and its `@lang` tag
+or `^^` datatype marker.
+
 ## 5. Self-built versus npm dependencies
 
 Every decoder and every serialiser is self-built; the package has exactly one runtime dependency,
@@ -691,12 +702,16 @@ injected port the host supplies, not a runtime dependency added to this package 
   readers accept the 1.2 surface of (rdf-turtle 109/109, rdf-trig 64/64, rdf-n-triples 34/34,
   rdf-n-quads 31/31, rdf-xml 31/31 = 29 eval + 2 negative), with the expected `.nt`/`.nq` results
   read by a small N-Triples/N-Quads 1.2 reader and compared by blank-node isomorphism that sees
-  triple terms and blank graph names; the `c14n` manifests are recorded as skipped, not scored.
-  The same tool rounds every eval result (87 files: 80 triple-term, 4 directional, 3 plain) through
+  triple terms and blank graph names. The two `c14n` manifests score **82/82** (rdf-n-triples
+  41/41, rdf-n-quads 41/41): each expected canonical document is compared byte for byte with the
+  output of `convertUpload` followed by the `canonical` variant; the reader's horizontal white
+  space tolerance (`"Alice" @en`, `"2"  ^^  <…>`) closed the only decoding gap the manifests
+  exposed. The same tool rounds every eval result (87 files: 80 triple-term, 4 directional, 3 plain) through
   `convertUpload` and the four RDF 1.2 writers and reads the output back: **348/348** round trips,
   one `refused: empty` per syntax for the zero-triple `rdf12-xml-tt-01` expected result (the upload
   path refuses a zero-byte file and the empty graph has nothing to write), zero failures; the
-  committed reading is `cortex-docs/evidence/w3c-rdf12-suite.json`.
+  committed reading is `cortex-docs/evidence/w3c-rdf12-suite.json`; `tools/__tests__/test_w3c_rdf12.py`
+  carries 11 cases.
 - W3C RDF 1.2 syntax acceptance (`tools/competitor-acceptance.py`, `rdf12` section): **180/180**
   positive and negative syntax cases accepted/refused as the suite expects through the built
   decoders, beside Jena 6.4.0 **166/180**, RDF4J 5.3.3 **102/180** and rdflib 7.6.0 **80/180**;

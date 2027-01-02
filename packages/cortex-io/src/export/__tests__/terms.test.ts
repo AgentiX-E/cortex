@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { iri, literal, type Quad, type Term } from '@agentix-e/cortex-core/ontology';
 import {
   blankTerm,
+  canonicalTerm,
   escapeString,
   flatTerm,
   groupQuads,
@@ -310,5 +311,117 @@ describe('canonical grouping', () => {
     ]);
     expect(forward[0]?.predicates[0]?.objects).toEqual([literal('w'), literal('x')]);
     expect(groupQuads([])).toEqual([]);
+  });
+});
+
+describe('canonical N-Triples terms', () => {
+  it('uses ECHAR short escapes and uppercase-hex UCHAR for the canonical literal ranges', () => {
+    expect(canonicalTerm(literal('\b\t\n\f\r"\\'), 'ntriples')).toBe('"\\b\\t\\n\\f\\r\\"\\\\"');
+    expect(
+      canonicalTerm(literal(String.fromCharCode(0, 7, 0x0b, 0x0e, 0x1f, 0x7f)), 'ntriples'),
+    ).toBe('"\\u0000\\u0007\\u000B\\u000E\\u001F\\u007F"');
+    // U+0008, U+0009 and U+000A are already ECHAR cases and must not also get a UCHAR spelling.
+    expect(canonicalTerm(literal('\u0008\u0009\u000a'), 'ntriples')).toBe('"\\b\\t\\n"');
+    // Noncharacters and lone surrogates are outside XML 1.1 Char; C1, astral and ordinary text are not.
+    expect(canonicalTerm(literal('\ufffe\uffff'), 'ntriples')).toBe('"\\uFFFE\\uFFFF"');
+    expect(canonicalTerm(literal('\ud800'), 'ntriples')).toBe('"\\uD800"');
+    expect(canonicalTerm(literal('\u0080\u009f\u00e9\ud83d\ude00'), 'ntriples')).toBe(
+      '"\u0080\u009f\u00e9\ud83d\ude00"',
+    );
+  });
+
+  it('escapes every character an IRIREF forbids and leaves the rest native', () => {
+    const iriTerm = (value: string): Term => ({ kind: 'iri', value });
+    expect(canonicalTerm(iriTerm(`${EX}a b<c>d"e{f}g|h^i\`j\\k`), 'ntriples')).toBe(
+      `<${EX}a\\u0020b\\u003Cc\\u003Ed\\u0022e\\u007Bf\\u007Dg\\u007Ch\\u005Ei\\u0060j\\u005Ck>`,
+    );
+    expect(canonicalTerm(iriTerm(`${EX}a\u0001b`), 'ntriples')).toBe(`<${EX}a\\u0001b>`);
+    expect(canonicalTerm(iriTerm(`${EX}ok#?[]~`), 'ntriples')).toBe(`<${EX}ok#?[]~>`);
+  });
+
+  it('writes canonical literals by dropping xsd:string and lower-casing the tag and direction', () => {
+    expect(canonicalTerm(literal('x'), 'ntriples')).toBe('"x"');
+    expect(
+      canonicalTerm(
+        { kind: 'literal', value: 'x', datatype: RDF_LANG, language: 'EN-gb' },
+        'ntriples',
+      ),
+    ).toBe('"x"@en-gb');
+    expect(
+      canonicalTerm(
+        {
+          kind: 'literal',
+          value: 'x',
+          datatype: RDF_DIR_LANG,
+          language: 'AR',
+          direction: 'RTL' as 'rtl',
+        },
+        'ntriples',
+      ),
+    ).toBe('"x"@ar--rtl');
+    expect(canonicalTerm(literal('2', `${XSD}integer`), 'ntriples')).toBe(`"2"^^<${XSD}integer>`);
+    expect(canonicalTerm({ kind: 'blank', label: 'b0' }, 'ntriples')).toBe('_:b0');
+    expect(canonicalTerm(iri(`${EX}e f`), 'ntriples')).toBe(`<${EX}e\\u0020f>`);
+    expect(canonicalTerm(literal('é'), 'ntriples')).toBe('"é"');
+  });
+
+  it('writes nested triple terms with canonical spacing and recursive spelling', () => {
+    const directed: Term = {
+      kind: 'literal',
+      value: 'chat',
+      datatype: RDF_DIR_LANG,
+      language: 'EN',
+      direction: 'ltr',
+    };
+    const inner: Term = {
+      kind: 'triple',
+      subject: { kind: 'blank', label: 'b0' },
+      predicate: iri(EX + 'p'),
+      object: directed,
+    };
+    const outer: Term = {
+      kind: 'triple',
+      subject: iri(EX + 'a'),
+      predicate: iri(EX + 'q'),
+      object: inner,
+    };
+    expect(canonicalTerm(outer, 'ntriples')).toBe(
+      `<<( <${EX}a> <${EX}q> <<( _:b0 <${EX}p> "chat"@en--ltr )>> )>>`,
+    );
+  });
+
+  it('refuses malformed canonical terms instead of writing something else', () => {
+    expect(() =>
+      canonicalTerm(
+        { kind: 'literal', value: 'x', datatype: RDF_DIR_LANG, direction: 'ltr' },
+        'ntriples',
+      ),
+    ).toThrow('a directional literal without a language tag');
+    expect(() =>
+      canonicalTerm(
+        { kind: 'literal', value: 'x', datatype: RDF_LANG, language: 'en', direction: 'ltr' },
+        'ntriples',
+      ),
+    ).toThrow('must carry the rdf:dirLangString datatype');
+    expect(() =>
+      canonicalTerm(
+        { kind: 'literal', value: 'x', datatype: RDF_DIR_LANG, language: 'en' },
+        'ntriples',
+      ),
+    ).toThrow('an rdf:dirLangString literal needs a direction');
+    expect(() =>
+      canonicalTerm(
+        {
+          kind: 'triple',
+          subject: literal('s'),
+          predicate: iri(EX + 'p'),
+          object: iri(EX + 'o'),
+        },
+        'ntriples',
+      ),
+    ).toThrow('a triple term subject must be an IRI or a blank node');
+    expect(() => canonicalTerm({ kind: 'blank', label: 'bad label' }, 'ntriples')).toThrow(
+      'is not a legal label',
+    );
   });
 });

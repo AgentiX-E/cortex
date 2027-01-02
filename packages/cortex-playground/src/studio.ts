@@ -131,7 +131,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/validate">SHACL validation</a> · <a href="/infer">SHACL 1.2 inference rules</a> · ' +
     '<a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
     '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +
-    '<a href="/graph-edit">Graph editor</a> · <a href="/cards">Memory cards</a> · ' +
+    '<a href="/graph-edit">Graph editor</a> · <a href="/rdf12">RDF 1.2</a> · ' +
+    '<a href="/cards">Memory cards</a> · ' +
     '<a href="/consolidate">Memory consolidation</a> · ' +
     '<a href="/sparql">SPARQL workbench</a> · <a href="/proactive">Proactive replay</a> · ' +
     '<a href="/sessions">Sessions</a> · ' +
