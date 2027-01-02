@@ -38,8 +38,11 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'literal facts', value: '0' } },
+        { kind: 'metric', props: { label: 'literal violations', value: '0' } },
         { kind: 'metric', props: { label: 'cardinality clashes', value: '0' } },
         { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
+        { kind: 'metric', props: { label: 'negative literal assertions', value: '0' } },
         { kind: 'badge', props: { text: 'closed', tone: 'product' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -72,8 +75,11 @@ describe('reasoningComponent', () => {
         { kind: 'metric', props: { label: 'equalities', value: '0' } },
         { kind: 'metric', props: { label: 'property clashes', value: '0' } },
         { kind: 'metric', props: { label: 'property violations', value: '0' } },
+        { kind: 'metric', props: { label: 'literal facts', value: '0' } },
+        { kind: 'metric', props: { label: 'literal violations', value: '0' } },
         { kind: 'metric', props: { label: 'cardinality clashes', value: '0' } },
         { kind: 'metric', props: { label: 'negative assertions', value: '0' } },
+        { kind: 'metric', props: { label: 'negative literal assertions', value: '0' } },
         { kind: 'badge', props: { text: 'cyclic', tone: 'gap' } },
         { kind: 'badge', props: { text: 'consistent', tone: 'product' } },
       ],
@@ -663,6 +669,78 @@ describe('equivalent properties and negative assertions rendering', () => {
     );
     expect(html).toContain(
       '<li class="pg-negative-assertion"><code>a&lt;</code> <code>p&lt;</code> <code>c</code> is denied</li>',
+    );
+  });
+});
+
+describe('datatype literal rendering', () => {
+  it('prints literal facts, inferred literal facts, literal denials and their contradictions', () => {
+    const reasoning = reasonOntology({
+      id: 'literal-render',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'age', kind: 'datatype', domain: 'A', range: 'xsd:integer' },
+        { id: 'label', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+        {
+          id: 'name',
+          kind: 'datatype',
+          domain: 'A',
+          range: 'xsd:string',
+          subPropertyOf: ['label'],
+        },
+      ],
+      individuals: [
+        {
+          id: 'a<',
+          literalFacts: [
+            { property: 'name', value: '<b>x</b>' },
+            { property: 'name', value: 'Bob', language: 'en' },
+            {
+              property: 'age',
+              value: '15',
+              datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+            },
+          ],
+        },
+        { id: 'z' },
+      ],
+      negativeLiteralAssertions: [
+        { source: 'a<', property: 'name', value: '<b>x</b>' },
+        { source: 'z', property: 'age', value: '15' },
+      ],
+    });
+    expect(reasoning.literalViolations).toEqual([
+      { source: 'a<', property: 'name', literal: '"<b>x</b>"' },
+    ]);
+    expect(reasoningComponent(reasoning).children).toEqual(
+      expect.arrayContaining([
+        { kind: 'metric', props: { label: 'literal facts', value: '5' } },
+        { kind: 'metric', props: { label: 'literal violations', value: '1' } },
+        { kind: 'metric', props: { label: 'negative literal assertions', value: '2' } },
+        { kind: 'badge', props: { text: 'contradicted', tone: 'gap' } },
+      ]),
+    );
+    const html = renderReasoningPage(reasoning);
+    expect(html).toContain(
+      '<span class="pg-literal-facts">age → &quot;15&quot;^^http://www.w3.org/2001/XMLSchema#integer, ' +
+        'name → &quot;&lt;b&gt;x&lt;/b&gt;&quot;, name → &quot;Bob&quot;@en</span>',
+    );
+    expect(html).toContain(
+      '<span class="pg-inferred-literal-facts">⊨ label → &quot;&lt;b&gt;x&lt;/b&gt;&quot;, ' +
+        'label → &quot;Bob&quot;@en</span>',
+    );
+    expect(html).toContain(
+      '<li class="pg-literal-violation"><code>a&lt;</code> is related to ' +
+        '<code>&quot;&lt;b&gt;x&lt;/b&gt;&quot;</code> by <code>name</code>, ' +
+        'which a negative literal assertion denies</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-literal-assertion"><code>a&lt;</code> <code>name</code> ' +
+        '<code>&quot;&lt;b&gt;x&lt;/b&gt;&quot;</code> is denied</li>',
+    );
+    expect(html).toContain(
+      '<li class="pg-negative-literal-assertion"><code>z</code> <code>age</code> ' +
+        '<code>&quot;15&quot;</code> is denied</li>',
     );
   });
 });

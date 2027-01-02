@@ -1,10 +1,10 @@
 {
   "chrome": "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
-  "origin": "http://127.0.0.1:38757",
+  "origin": "http://127.0.0.1:41829",
   "built": {
-    "scriptBytes": 146407,
-    "hash": "dxnH3wgJuh/hzLo+g4l5JwICyHndeDuMqNoz+NR2mKI=",
-    "pageBytes": 154123
+    "scriptBytes": 432398,
+    "hash": "XAG719Rw7b+evE12nUVGWQWK95cA64TeCkYU3CWTafA=",
+    "pageBytes": 442078
   },
   "facts": {
     "tier": "idb",
@@ -21,6 +21,26 @@
     ],
     "serverBeforeSync": [],
     "finalLocal": [
+      {
+        "id": "chunk-5dd6cd6f-1",
+        "text": "ex:alice a ex:Person",
+        "forgotten": false,
+        "tags": [
+          "extracted",
+          "turtle",
+          "symbol"
+        ]
+      },
+      {
+        "id": "chunk-5dd6cd6f-2",
+        "text": "ex:name \"Alice\"",
+        "forgotten": false,
+        "tags": [
+          "extracted",
+          "turtle",
+          "symbol"
+        ]
+      },
       {
         "id": "live-a",
         "text": "",
@@ -61,6 +81,51 @@
         }
       ]
     },
+    "imported": {
+      "status": "imported 2 of 2 chunks",
+      "cards": [
+        {
+          "id": "chunk-5dd6cd6f-1",
+          "text": "ex:alice a ex:Person",
+          "forgotten": false,
+          "tags": [
+            "extracted",
+            "turtle",
+            "symbol"
+          ]
+        },
+        {
+          "id": "chunk-5dd6cd6f-2",
+          "text": "ex:name \"Alice\"",
+          "forgotten": false,
+          "tags": [
+            "extracted",
+            "turtle",
+            "symbol"
+          ]
+        }
+      ]
+    },
+    "importedAnswer": {
+      "question": "which name",
+      "terms": [
+        "name"
+      ],
+      "outcome": "answered",
+      "answer": "ex:name \"Alice\"",
+      "citations": [
+        "chunk-5dd6cd6f-2"
+      ],
+      "hits": [
+        {
+          "id": "chunk-5dd6cd6f-2",
+          "score": 1,
+          "matched": [
+            "name"
+          ]
+        }
+      ]
+    },
     "serverAnswer": {
       "question": "which server note?",
       "terms": [
@@ -92,6 +157,26 @@
       ]
     },
     "finalServer": [
+      {
+        "id": "chunk-5dd6cd6f-1",
+        "text": "ex:alice a ex:Person",
+        "forgotten": false,
+        "tags": [
+          "extracted",
+          "turtle",
+          "symbol"
+        ]
+      },
+      {
+        "id": "chunk-5dd6cd6f-2",
+        "text": "ex:name \"Alice\"",
+        "forgotten": false,
+        "tags": [
+          "extracted",
+          "turtle",
+          "symbol"
+        ]
+      },
       {
         "id": "live-a",
         "text": "",
@@ -146,9 +231,29 @@
       "detail": "{\"question\":\"which browser note?\",\"terms\":[\"browser\",\"note\"],\"outcome\":\"answered\",\"answer\":\"browser note alpha\",\"citations\":[\"live-a\"],\"hits\":[{\"id\":\"live-a\",\"score\":2,\"matched\":[\"browser\",\"note\"]}]}"
     },
     {
+      "name": "importing a file in the browser writes its chunks as deterministic cards",
+      "ok": true,
+      "detail": "{\"importStatus\":\"imported 2 of 2 chunks\",\"expectedCards\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]}],\"importedLocal\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]}]}"
+    },
+    {
+      "name": "importing a file leaves the server replica unchanged until Sync is pressed",
+      "ok": true,
+      "detail": "{\"serverBefore\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}],\"serverAfter\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}]}"
+    },
+    {
+      "name": "asking about an imported card answers from it and cites its id",
+      "ok": true,
+      "detail": "{\"question\":\"which name\",\"terms\":[\"name\"],\"outcome\":\"answered\",\"answer\":\"ex:name \\\"Alice\\\"\",\"citations\":[\"chunk-5dd6cd6f-2\"],\"hits\":[{\"id\":\"chunk-5dd6cd6f-2\",\"score\":1,\"matched\":[\"name\"]}]}"
+    },
+    {
+      "name": "syncing after the import leaves the browser and the server holding the same imported cards",
+      "ok": true,
+      "detail": "{\"local\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}],\"server\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]}]}"
+    },
+    {
       "name": "a card written on the server reaches the browser on the next sync",
       "ok": true,
-      "detail": "{\"beforeSync\":false,\"local\":[{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+      "detail": "{\"beforeSync\":false,\"local\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"browser note alpha\",\"forgotten\":false,\"tags\":[\"live\",\"probe\"]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
     },
     {
       "name": "a question about the synced server card is answered and cites it first",
@@ -158,7 +263,7 @@
     {
       "name": "forgetting in the page scrubs the local text and the server text after sync",
       "ok": true,
-      "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+      "detail": "{\"local\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
     },
     {
       "name": "a forgotten card is no longer cited by a question",
@@ -168,13 +273,13 @@
     {
       "name": "the browser and the server end with the same cards",
       "ok": true,
-      "detail": "{\"local\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
+      "detail": "{\"local\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}],\"server\":[{\"id\":\"chunk-5dd6cd6f-1\",\"text\":\"ex:alice a ex:Person\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"chunk-5dd6cd6f-2\",\"text\":\"ex:name \\\"Alice\\\"\",\"forgotten\":false,\"tags\":[\"extracted\",\"turtle\",\"symbol\"]},{\"id\":\"live-a\",\"text\":\"\",\"forgotten\":true,\"tags\":[]},{\"id\":\"server-b\",\"text\":\"server note beta\",\"forgotten\":false,\"tags\":[\"server\"]}]}"
     }
   ],
   "failures": [],
   "summary": {
-    "checks": 10,
-    "passed": 10,
+    "checks": 14,
+    "passed": 14,
     "failed": 0,
     "persistsAcrossRestart": true,
     "converged": true

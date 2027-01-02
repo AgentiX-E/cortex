@@ -6,12 +6,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CHUNK_TEXT_PREVIEW,
+  MAX_CHUNK_CARDS,
   MAX_CHUNK_ROWS,
+  chunkCards,
   chunksComponent,
   previewChunkText,
   readChunks,
 } from '../chunks.js';
-import type { ChunksReading } from '../chunks.js';
+import type { ChunksAccepted, ChunksReading } from '../chunks.js';
 
 const encoder = new TextEncoder();
 
@@ -80,6 +82,120 @@ describe('readChunks', () => {
     expect(reading.fileName).toBe('empty.ttl');
     expect(reading.refusals.length).toBeGreaterThan(0);
     expect(typeof reading.refusals[0]?.reason).toBe('string');
+  });
+});
+
+describe('chunkCards', () => {
+  const readingOf = (
+    overrides: Partial<ChunksAccepted> & { readonly chunks?: ChunksAccepted['chunks'] },
+  ): ChunksAccepted => ({
+    ok: true,
+    fileName: 'sample.ttl',
+    tenant: 'portal',
+    formatId: 'turtle',
+    formatVersion: '1',
+    sourceHash: '0123456789abcdef'.repeat(4),
+    anchors: 0,
+    chunks: [],
+    refusals: [],
+    ...overrides,
+  });
+
+  it('maps non-blank chunks to deterministic cards with trimmed text and ordered tags', () => {
+    expect(MAX_CHUNK_CARDS).toBe(200);
+    const reading = readingOf({
+      formatId: 'turtle',
+      chunks: [
+        {
+          id: 'c-1',
+          kind: 'symbol',
+          start: 0,
+          end: 4,
+          text: '  ex:a ex:b 1  ',
+          labels: [],
+          cells: [],
+        },
+        { id: 'c-2', kind: 'block', start: 4, end: 8, text: '   \n\t ', labels: [], cells: [] },
+        {
+          id: 'c-3',
+          kind: 'block',
+          start: 8,
+          end: 12,
+          text: '\nsecond block\n',
+          labels: [],
+          cells: [],
+        },
+      ],
+    });
+    const mapped = chunkCards(reading);
+    expect(mapped.total).toBe(3);
+    expect(mapped.blank).toBe(1);
+    expect(mapped.limited).toBe(false);
+    expect(mapped.cards).toEqual([
+      {
+        id: 'chunk-01234567-1',
+        text: 'ex:a ex:b 1',
+        tags: ['extracted', 'turtle', 'symbol'],
+      },
+      {
+        id: 'chunk-01234567-3',
+        text: 'second block',
+        tags: ['extracted', 'turtle', 'block'],
+      },
+    ]);
+  });
+
+  it('drops blank and repeated tags and strips non-alphanumerics from the hash fragment', () => {
+    const mapped = chunkCards(
+      readingOf({
+        formatId: 'extracted',
+        sourceHash: 'AB:CD_EF/GH-IJ.kL',
+        chunks: [
+          { id: 'c-1', kind: '   ', start: 0, end: 1, text: 'one', labels: [], cells: [] },
+          { id: 'c-2', kind: 'block', start: 1, end: 2, text: 'two', labels: [], cells: [] },
+        ],
+      }),
+    );
+    expect(mapped.cards.map((card) => card.id)).toEqual(['chunk-ABCDEFGH-1', 'chunk-ABCDEFGH-2']);
+    expect(mapped.cards[0]?.tags).toEqual(['extracted']);
+    expect(mapped.cards[1]?.tags).toEqual(['extracted', 'block']);
+  });
+
+  it('caps the drafts and reports the chunks left over', () => {
+    const chunks = [1, 2, 3, 4].map((n) => ({
+      id: `c-${String(n)}`,
+      kind: 'block',
+      start: n,
+      end: n + 1,
+      text: `chunk ${String(n)}`,
+      labels: [],
+      cells: [],
+    }));
+    const capped = chunkCards(readingOf({ chunks }), 2);
+    expect(capped.total).toBe(4);
+    expect(capped.cards.map((card) => card.text)).toEqual(['chunk 1', 'chunk 2']);
+    expect(capped.blank).toBe(0);
+    expect(capped.limited).toBe(true);
+    for (const limit of [0, -3, 2.5, Number.NaN]) {
+      const none = chunkCards(readingOf({ chunks }), limit);
+      expect(none.cards).toEqual([]);
+      expect(none.limited).toBe(true);
+    }
+  });
+
+  it('returns no cards for a refused reading and nothing limited for an empty one', () => {
+    const refused: ChunksReading = {
+      ok: false,
+      fileName: 'empty.ttl',
+      refusals: [{ reason: 'no-detector', detail: 'nothing claimed the file' }],
+    };
+    expect(chunkCards(refused)).toEqual({ cards: [], total: 0, blank: 0, limited: false });
+    expect(chunkCards(readingOf({ chunks: [] }))).toEqual({
+      cards: [],
+      total: 0,
+      blank: 0,
+      limited: false,
+    });
   });
 });
 

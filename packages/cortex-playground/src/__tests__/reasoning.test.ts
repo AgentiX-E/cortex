@@ -186,8 +186,10 @@ describe('reasonOntology', () => {
       equalityClashes: [],
       propertyClashes: [],
       propertyViolations: [],
+      literalViolations: [],
       cardinalityClashes: [],
       negativeAssertions: [],
+      negativeLiteralAssertions: [],
       inferredEqualities: [],
       restrictionCount: 0,
     });
@@ -2429,6 +2431,224 @@ describe('equivalent properties and negative assertions', () => {
     );
     expect(withNegatives([{ source: 'a', property: 'p', target: 'z' }])).toThrow(
       'reasonOntology needs the negative assertion to name declared individuals, not "z"',
+    );
+  });
+
+  it('closes literal facts under subPropertyOf, sameAs and the domain of the datatype property', () => {
+    const reasoning = reasonOntology({
+      id: 'literals',
+      classes: [{ id: 'Agent' }, { id: 'Person' }],
+      properties: [
+        { id: 'label', kind: 'datatype', domain: 'Agent', range: 'xsd:string' },
+        {
+          id: 'name',
+          kind: 'datatype',
+          domain: 'Person',
+          range: 'xsd:string',
+          subPropertyOf: ['label'],
+        },
+        {
+          id: 'note',
+          kind: 'datatype',
+          domain: 'Person',
+          range: 'xsd:string',
+          subPropertyOf: ['ghost'],
+        },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          literalFacts: [
+            { property: 'name', value: 'Alice' },
+            { property: 'name', value: 'Alice' },
+            { property: 'name', value: 'Alicia', language: 'EN' },
+            { property: 'note', value: '15', datatype: 'http://www.w3.org/2001/XMLSchema#integer' },
+            { property: 'note', value: '15', datatype: 'http://www.w3.org/2001/XMLSchema#string' },
+          ],
+        },
+        { id: 'b', sameAs: ['a'] },
+      ],
+    });
+    const a = reasoning.individuals.find((entry) => entry.id === 'a');
+    const b = reasoning.individuals.find((entry) => entry.id === 'b');
+    expect(a?.types).toEqual(['Agent', 'Person']);
+    expect(a?.literalFacts).toEqual([
+      { property: 'label', value: 'Alice' },
+      { property: 'label', value: 'Alicia', language: 'en' },
+      { property: 'name', value: 'Alice' },
+      { property: 'name', value: 'Alicia', language: 'en' },
+      { property: 'note', value: '15' },
+      { property: 'note', value: '15', datatype: 'http://www.w3.org/2001/XMLSchema#integer' },
+    ]);
+    expect(a?.inferredLiteralFacts).toEqual([
+      { property: 'label', value: 'Alice' },
+      { property: 'label', value: 'Alicia', language: 'en' },
+    ]);
+    expect(b?.literalFacts).toEqual(a?.literalFacts);
+    expect(b?.inferredLiteralFacts).toHaveLength(6);
+    expect(reasoning.literalViolations).toEqual([]);
+    expect(reasoning.negativeLiteralAssertions).toEqual([]);
+  });
+
+  it('reports literal denials contradicted through stated, merged and inherited literal facts', () => {
+    const reasoning = reasonOntology({
+      id: 'denied-literals',
+      classes: [{ id: 'A' }],
+      properties: [
+        { id: 'age', kind: 'datatype', domain: 'A', range: 'xsd:integer' },
+        {
+          id: 'years',
+          kind: 'datatype',
+          domain: 'A',
+          range: 'xsd:integer',
+          subPropertyOf: ['age'],
+        },
+        { id: 'name', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+        { id: 'tricky', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+      ],
+      individuals: [
+        {
+          id: 'a',
+          literalFacts: [
+            { property: 'age', value: '15', datatype: 'http://www.w3.org/2001/XMLSchema#integer' },
+            { property: 'years', value: '7', datatype: 'http://www.w3.org/2001/XMLSchema#integer' },
+            { property: 'name', value: 'Bob', language: 'EN' },
+            { property: 'tricky', value: 'a"b\\c\nd\re\tf' },
+          ],
+        },
+        { id: 'b', sameAs: ['a'] },
+        { id: 'z' },
+      ],
+      negativeLiteralAssertions: [
+        {
+          source: 'a',
+          property: 'age',
+          value: '15',
+          datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+        },
+        {
+          source: 'b',
+          property: 'age',
+          value: '7',
+          datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+        },
+        { source: 'a', property: 'name', value: 'Bob', language: 'en' },
+        { source: 'a', property: 'name', value: 'Bob', language: 'en' },
+        { source: 'a', property: 'tricky', value: 'a"b\\c\nd\re\tf' },
+        { source: 'a', property: 'age', value: '15' },
+        { source: 'a', property: 'name', value: 'bob' },
+        { source: 'z', property: 'age', value: '15' },
+      ],
+    });
+    expect(reasoning.literalViolations).toEqual([
+      {
+        source: 'a',
+        property: 'age',
+        literal: '"15"^^<http://www.w3.org/2001/XMLSchema#integer>',
+      },
+      {
+        source: 'a',
+        property: 'age',
+        literal: '"7"^^<http://www.w3.org/2001/XMLSchema#integer>',
+      },
+      { source: 'a', property: 'name', literal: '"Bob"@en' },
+      { source: 'a', property: 'tricky', literal: '"a\\"b\\\\c\\nd\\re\\tf"' },
+    ]);
+    expect(reasoning.negativeLiteralAssertions).toEqual([
+      {
+        source: 'a',
+        property: 'age',
+        literal: '"15"',
+      },
+      {
+        source: 'a',
+        property: 'age',
+        literal: '"15"^^<http://www.w3.org/2001/XMLSchema#integer>',
+      },
+      { source: 'a', property: 'name', literal: '"Bob"@en' },
+      { source: 'a', property: 'name', literal: '"bob"' },
+      { source: 'a', property: 'tricky', literal: '"a\\"b\\\\c\\nd\\re\\tf"' },
+      {
+        source: 'b',
+        property: 'age',
+        literal: '"7"^^<http://www.w3.org/2001/XMLSchema#integer>',
+      },
+      { source: 'z', property: 'age', literal: '"15"' },
+    ]);
+  });
+
+  it('refuses malformed literal facts and negative literal assertions by name', () => {
+    const withLiteralFacts = (literalFacts: unknown) => () =>
+      reasonOntology({
+        id: 'x',
+        classes: [{ id: 'A' }],
+        properties: [
+          { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+          { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+        ],
+        individuals: [{ id: 'a', literalFacts }],
+      });
+    expect(withLiteralFacts('no')).toThrow(
+      'reasonOntology needs the literalFacts of individual "a" to be an array',
+    );
+    expect(withLiteralFacts([null])).toThrow(
+      'reasonOntology needs every literal fact of individual "a" to carry a non-blank property and a string value',
+    );
+    expect(withLiteralFacts([{ property: ' ', value: 'x' }])).toThrow(
+      'reasonOntology needs every literal fact of individual "a" to carry a non-blank property and a string value',
+    );
+    expect(withLiteralFacts([{ property: 'd', value: 7 }])).toThrow(
+      'reasonOntology needs the literal fact of individual "a" to carry a string value',
+    );
+    expect(withLiteralFacts([{ property: 'd', value: 'x', datatype: ' ' }])).toThrow(
+      'reasonOntology needs the literal fact of individual "a" to carry a non-blank datatype when it has one',
+    );
+    expect(withLiteralFacts([{ property: 'd', value: 'x', language: ' ' }])).toThrow(
+      'reasonOntology needs the literal fact of individual "a" to carry a non-blank language tag when it has one',
+    );
+    expect(
+      withLiteralFacts([{ property: 'd', value: 'x', datatype: 'dt', language: 'en' }]),
+    ).toThrow(
+      'reasonOntology needs the literal fact of individual "a" to carry a datatype or a language, not both',
+    );
+    expect(withLiteralFacts([{ property: 'p', value: 'x' }])).toThrow(
+      'reasonOntology needs the literalFacts of individual "a" to name declared datatype properties, not "p"',
+    );
+    expect(withLiteralFacts([{ property: 'missing', value: 'x' }])).toThrow(
+      'reasonOntology needs the literalFacts of individual "a" to name declared datatype properties, not "missing"',
+    );
+
+    const withNegatives = (negativeLiteralAssertions: unknown) => () =>
+      reasonOntology({
+        id: 'x',
+        classes: [{ id: 'A' }],
+        properties: [
+          { id: 'd', kind: 'datatype', domain: 'A', range: 'xsd:string' },
+          { id: 'p', kind: 'object', domain: 'A', range: 'A' },
+        ],
+        individuals: [{ id: 'a' }],
+        negativeLiteralAssertions,
+      });
+    expect(withNegatives('no')).toThrow(
+      'reasonOntology needs negativeLiteralAssertions as an array',
+    );
+    expect(withNegatives([null])).toThrow(
+      'reasonOntology needs every negative literal assertion to carry a non-blank source, property and literal value',
+    );
+    expect(withNegatives([{ source: 'a', property: ' ', value: 'x' }])).toThrow(
+      'reasonOntology needs every negative literal assertion to carry a non-blank source, property and literal value',
+    );
+    expect(withNegatives([{ source: 'a', property: 'd' }])).toThrow(
+      'reasonOntology needs the literal of a negative literal assertion to carry a string value',
+    );
+    expect(withNegatives([{ source: 'a', property: 'p', value: 'x' }])).toThrow(
+      'reasonOntology needs the negative literal assertion on "p" to name a declared datatype property',
+    );
+    expect(withNegatives([{ source: 'a', property: 'missing', value: 'x' }])).toThrow(
+      'reasonOntology needs the negative literal assertion on "missing" to name a declared datatype property',
+    );
+    expect(withNegatives([{ source: 'z', property: 'd', value: 'x' }])).toThrow(
+      'reasonOntology needs the negative literal assertion to name a declared individual source, not "z"',
     );
   });
 });

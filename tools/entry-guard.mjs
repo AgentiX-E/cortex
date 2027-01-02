@@ -245,11 +245,14 @@ const PLAN = {
     // inverse and disjoint properties (`inverseOf`/`disjointWith` on properties, the reverse-fact
     // closure, `propertyClashes` and their portal rendering) to the root entry: 67 files, 871,553
     // B (851.1 KiB); 851.1 x 1.08 = 919.2 KiB, recorded as 919 so the budget stays under its own
-    // arithmetic.
+    // arithmetic. Round 265 added literal facts, `prp-npa2` negative literal assertions and their
+    // import, view and page rendering (`reasoning.ts`, `ontology-source.ts`, `reasoning-view.ts`,
+    // `portal.ts`) plus the browser card mapping (`chunkCards` in `chunks.ts`) to the root entry:
+    // 67 files, 964,095 B (941.5 KiB); 941.5 x 1.08 = 1016.8 KiB, recorded as 1016.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 919 * 1024,
+      budget: 1016 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

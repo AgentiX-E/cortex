@@ -40,6 +40,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { findChrome, launch, sleep, waitReady } from '../../../cortex-storage/test/browser/cdp.mjs';
+import { chunkCards, readChunks } from '../../dist/index.js';
 import { createPlaygroundHandler, openCardFile, openQueueFile } from '../../dist/node/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -241,6 +242,7 @@ async function main() {
     }
     return {
       evaluate: (expression) => launched.connection.evaluate(expression),
+      send: (method, params) => launched.connection.send(method, params),
       waitFor: (expression, label) => waitFor(launched.connection, expression, label),
       close: () => launched.close(),
     };
@@ -346,6 +348,103 @@ async function main() {
           localAnswer?.answer === 'browser note alpha' &&
           JSON.stringify(localAnswer?.citations) === JSON.stringify(['live-a']),
         detail: JSON.stringify(localAnswer),
+      });
+
+      // ---- import a file in the browser: chunks become deterministic local cards --------------
+      const importedFile = join(workdir, 'imported.ttl');
+      const importedText = `@prefix ex: <http://example.org/> .
+ex:alice a ex:Person ; ex:name "Alice" .
+`;
+      writeFileSync(importedFile, importedText, 'utf8');
+      const reading = await readChunks('imported.ttl', new TextEncoder().encode(importedText));
+      const drafts = chunkCards(reading);
+      const expectedCards = drafts.cards
+        .map((card) => ({
+          id: card.id,
+          text: card.text,
+          forgotten: false,
+          tags: [...card.tags],
+        }))
+        .sort((left, right) => left.id.localeCompare(right.id));
+      const nameCard = drafts.cards.find((card) => card.text.includes('ex:name'));
+      const localBeforeImport = cardsOf(await second.evaluate('window.__liveReplica'));
+      const serverBeforeImport = await serverCards();
+      const noChunkCardBefore =
+        !localBeforeImport.some((card) => card.id.startsWith('chunk-')) &&
+        !serverBeforeImport.some((card) => card.id.startsWith('chunk-'));
+      const documentNode = await second.send('DOM.getDocument', { depth: 1 });
+      const fileInput = await second.send('DOM.querySelector', {
+        nodeId: documentNode.root.nodeId,
+        selector: '#import-file',
+      });
+      await second.send('DOM.setFileInputFiles', {
+        files: [importedFile],
+        nodeId: fileInput.nodeId,
+      });
+      await second.evaluate("document.getElementById('import').click()");
+      await second.waitFor(
+        "document.getElementById('import-status').textContent.startsWith('imported ')",
+        'the import status',
+      );
+      const importStatus = await second.evaluate(
+        "document.getElementById('import-status').textContent",
+      );
+      const localAfterImport = cardsOf(await second.evaluate('window.__liveReplica'));
+      const importedLocal = localAfterImport.filter((card) => card.id.startsWith('chunk-'));
+      const serverAfterImport = await serverCards();
+      facts.imported = { status: importStatus, cards: importedLocal };
+      checks.push({
+        name: 'importing a file in the browser writes its chunks as deterministic cards',
+        ok:
+          noChunkCardBefore &&
+          importStatus === `imported ${String(expectedCards.length)} of ${String(drafts.total)} chunks` &&
+          JSON.stringify(importedLocal) === JSON.stringify(expectedCards),
+        detail: JSON.stringify({ importStatus, expectedCards, importedLocal }),
+      });
+      checks.push({
+        name: 'importing a file leaves the server replica unchanged until Sync is pressed',
+        ok: JSON.stringify(serverAfterImport) === JSON.stringify(serverBeforeImport),
+        detail: JSON.stringify({ serverBefore: serverBeforeImport, serverAfter: serverAfterImport }),
+      });
+
+      // The imported cards are local memory the page can answer from before any sync happens.
+      const importedAnswer = await ask(
+        second,
+        'which name',
+        'the answer about the imported card',
+      );
+      facts.importedAnswer = importedAnswer;
+      checks.push({
+        name: 'asking about an imported card answers from it and cites its id',
+        ok:
+          importedAnswer?.outcome === 'answered' &&
+          importedAnswer?.answer === 'ex:name "Alice"' &&
+          Array.isArray(importedAnswer?.citations) &&
+          nameCard !== undefined &&
+          importedAnswer.citations[0] === nameCard.id,
+        detail: JSON.stringify(importedAnswer),
+      });
+
+      // Sync sends the imported cards to the server; both replicas end holding them.
+      const syncedBeforeImport = await second.evaluate('window.__synced ?? 0');
+      await second.evaluate("document.getElementById('sync').click()");
+      await second.waitFor(
+        `(window.__synced ?? 0) > ${String(syncedBeforeImport)}`,
+        'the sync after the import to finish',
+      );
+      const localAfterImportSync = cardsOf(await second.evaluate('window.__liveReplica'));
+      const serverAfterImportSync = await serverCards();
+      checks.push({
+        name: 'syncing after the import leaves the browser and the server holding the same imported cards',
+        ok:
+          JSON.stringify(localAfterImportSync) === JSON.stringify(serverAfterImportSync) &&
+          JSON.stringify(
+            localAfterImportSync.filter((card) => card.id.startsWith('chunk-')),
+          ) === JSON.stringify(expectedCards),
+        detail: JSON.stringify({
+          local: localAfterImportSync,
+          server: serverAfterImportSync,
+        }),
       });
 
       // A card written by the server arrives in the browser on the next sync.

@@ -58,8 +58,10 @@
  *
  * ## Individuals and property chains
  *
- * A sixth group of rules runs over the named individuals the document declares (optionally), and
- * only over object property assertions between them — a literal-valued assertion is not read.
+ * A sixth group of rules runs over the named individuals the document declares (optionally), over
+ * object property assertions between them and — for the datatype property rules only — over
+ * literal-valued assertions of declared datatype properties (`literalFacts`, collected separately
+ * from the object fact store; see "Datatype property literals and literal negative assertions").
  * The profiles stay the sound subset a reader can replay by hand:
  *
  * - `prp-dom` and `prp-rng`: an assertion `(x, p, y)` types `x` with every class implied by `p`'s
@@ -172,8 +174,31 @@
  * by a sub-property or by an equivalent property is reported in `propertyViolations` under rule
  * `prp-npa1`, with the property and the pair as `sameAs` group roots in the denial's direction.
  * A negative assertion is never an inference: when the pair is absent it reports nothing.
- * `prp-npa2` (the literal-valued denial `owl:targetValue`) is not read, because literal values are
- * not part of the document; the importer leaves such a node in `ignored`.
+ *
+ * ## Datatype property literals and literal negative assertions
+ *
+ * An individual may also carry `literalFacts: [{ property, value, datatype?, language? }]`, the
+ * literal-valued assertions of declared datatype properties (`value` is the lexical form, possibly
+ * empty; `datatype` is an optional IRI and `language` an optional tag, never both). A literal's
+ * RDF term identity is its lexical form, datatype (the absent default is `xsd:string`, and a
+ * language tag implies `rdf:langString`) and lower-cased language tag; the canonical term
+ * printed by the reading is `"value"`, `"value"@language` or `"value"^^<datatype>`, with `"`, `\`,
+ * newline, carriage return and tab escaped. Literal facts are collected on the `sameAs` group root
+ * and close under `subPropertyOf` between datatype properties (`prp-spo1`), and a literal fact
+ * types its subject with the domain of its datatype property (`prp-dom`); a literal is not an
+ * individual, so `prp-rng` adds no type for one. Literal facts never enter the object property
+ * rules (chains, inverses, symmetry, transitivity, functionality, keys).
+ *
+ * `negativeLiteralAssertions: [{ source, property, value, datatype?, language? }]` reads
+ * `prp-npa2`: the document denies that `(source, property, literal)` holds. When the final closed
+ * store relates the source's `sameAs` group root to that exact literal term by the property (stated,
+ * merged, or inherited through a `subPropertyOf` chain), the denial is reported in
+ * `literalViolations` as `{ source, property, literal }` with the source as its group root; when
+ * the literal is absent it reports nothing. The reading echoes the denials in
+ * `negativeLiteralAssertions` as `{ source, property, literal }` with the canonical literal term.
+ * A literal fact on a property that is not a declared datatype property, a malformed literal
+ * (non-string value, blank datatype or language, both at once) and a negative literal assertion on
+ * a non-datatype property or with an undeclared source are named errors.
  *
  * ## Property restrictions
  *
@@ -237,7 +262,10 @@
  * a type that names an expression, a fact whose property is not a declared object property, a fact
  * whose object is not a declared individual, a `sameAs` or `differentFrom` entry that names no
  * declared individual, a negative assertion whose property is not a declared object property or
- * whose ends name no declared individuals, a restriction whose `onProperty` names no declared
+ * whose ends name no declared individuals, a literal fact whose property is not a declared
+ * datatype property, a negative literal assertion on a non-datatype property or with an
+ * undeclared source, a literal whose value is not a string or that carries a datatype and a
+ * language tag at once, a restriction whose `onProperty` names no declared
  * object property, a `hasValue` restriction whose `value` names no declared individual, a
  * cardinality restriction whose `cardinality` is not 0 or 1, a `maxQualifiedCardinality`
  * restriction without a non-blank `onClass`, a `oneOf` member that names no declared individual
@@ -287,6 +315,9 @@ import { codePointCompare } from '@agentix-e/cortex-core/ontology';
 
 /** The top class: every declared individual belongs to it without it being reported as a type. */
 const OWL_THING = 'http://www.w3.org/2002/07/owl#Thing';
+
+/** The plain literal datatype: an absent `datatype` field and this IRI name the same term. */
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 
 /** One class with its inferred ancestors, inherited properties and equivalent classes. */
 export type ReasoningClass = {
@@ -356,6 +387,17 @@ export type ReasoningFact = {
   readonly object: string;
 };
 
+/** One literal assertion of a datatype property; `datatype` and `language` are exclusive. */
+export type ReasoningLiteralFact = {
+  readonly property: string;
+  /** The lexical form, possibly empty. */
+  readonly value: string;
+  /** The datatype IRI; absent for the `xsd:string` default and for language-tagged literals. */
+  readonly datatype?: string;
+  /** The lower-cased language tag; absent when the literal has no tag. */
+  readonly language?: string;
+};
+
 /** One individual: the closure of its types and object property facts, asserted and inferred. */
 export type ReasoningIndividual = {
   readonly id: string;
@@ -367,6 +409,16 @@ export type ReasoningIndividual = {
   readonly facts: readonly ReasoningFact[];
   /** The members of `facts` the rules derived rather than the document stating them. */
   readonly inferredFacts: readonly ReasoningFact[];
+  /**
+   * Every datatype property literal fact of the individual, sorted by property then canonical
+   * literal; absent when the individual has none.
+   */
+  readonly literalFacts?: readonly ReasoningLiteralFact[];
+  /**
+   * The members of `literalFacts` the closure derived rather than the document stating them;
+   * absent when empty.
+   */
+  readonly inferredLiteralFacts?: readonly ReasoningLiteralFact[];
   /** The other members of this individual's `sameAs` group, sorted by code point. */
   readonly sameAs?: readonly string[];
   /** Individuals in another group this individual's group is stated `differentFrom`, sorted. */
@@ -412,6 +464,23 @@ export type ReasoningNegativeAssertion = {
   readonly source: string;
   readonly property: string;
   readonly target: string;
+};
+
+/** One stated negative datatype property assertion (prp-npa2), with the canonical literal term. */
+export type ReasoningNegativeLiteralAssertion = {
+  readonly source: string;
+  readonly property: string;
+  /** The canonical literal term: `"value"`, `"value"@tag` or `"value"^^<datatype>`. */
+  readonly literal: string;
+};
+
+/** One literal assertion a negative datatype property assertion denies (prp-npa2). */
+export type ReasoningLiteralViolation = {
+  /** The denial's source individual, as its `sameAs` group root. */
+  readonly source: string;
+  readonly property: string;
+  /** The canonical literal term the source holds. */
+  readonly literal: string;
 };
 
 /**
@@ -488,6 +557,10 @@ export type OntologyReasoning = {
   readonly cardinalityClashes: readonly ReasoningCardinalityClash[];
   /** The stated negative assertions, sorted by source, property then target. */
   readonly negativeAssertions: readonly ReasoningNegativeAssertion[];
+  /** The stated negative literal assertions, sorted by source, property then canonical literal. */
+  readonly negativeLiteralAssertions: readonly ReasoningNegativeLiteralAssertion[];
+  /** Literal assertions violating a negative literal assertion (prp-npa2), sorted. */
+  readonly literalViolations: readonly ReasoningLiteralViolation[];
   /** Equalities derived by the functional, key and cardinality rules, by rule, via then pair. */
   readonly inferredEqualities: readonly ReasoningInferredEquality[];
 };
@@ -659,6 +732,7 @@ type CheckedIndividual = {
   readonly id: string;
   readonly types: readonly string[];
   readonly facts: readonly CheckedFact[];
+  readonly literalFacts: readonly CheckedLiteralFact[];
   readonly sameAs: readonly string[];
   readonly differentFrom: readonly string[];
 };
@@ -714,6 +788,106 @@ function checkIndividualFacts(value: unknown, individualId: string): readonly Ch
       );
     }
     return { property: raw['property'], object: raw['object'] };
+  });
+}
+
+/** A validated literal: its lexical form, datatype or language and canonical term. */
+type CheckedLiteral = {
+  readonly value: string;
+  readonly datatype?: string;
+  readonly language?: string;
+  /** The canonical RDF 1.1 term: `"value"`, `"value"@tag` or `"value"^^<datatype>`. */
+  readonly term: string;
+};
+
+/** One stated literal fact of a datatype property. */
+type CheckedLiteralFact = {
+  readonly property: string;
+  readonly literal: CheckedLiteral;
+};
+
+/** One stated negative literal assertion. */
+type CheckedNegativeLiteral = {
+  readonly source: string;
+  readonly property: string;
+  readonly literal: CheckedLiteral;
+};
+
+/** Escape a lexical form for the canonical N-Triples-like literal term. */
+function escapeLiteral(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t');
+}
+
+/**
+ * Read the literal term of one record (`value`, optional `datatype` and `language`) and its
+ * canonical form. `subject` names the record in every refusal. `xsd:string` is the default
+ * datatype and is not repeated; a language tag is lower-cased, because RDF language tags compare
+ * case-insensitively; a datatype and a language tag at once are refused.
+ */
+function readLiteral(raw: Record<string, unknown>, subject: string): CheckedLiteral {
+  const value = raw['value'];
+  if (typeof value !== 'string') {
+    throw new Error(`reasonOntology needs ${subject} to carry a string value`);
+  }
+  const rawDatatype = raw['datatype'];
+  const rawLanguage = raw['language'];
+  if (rawDatatype !== undefined && !isNonBlankString(rawDatatype)) {
+    throw new Error(
+      `reasonOntology needs ${subject} to carry a non-blank datatype when it has one`,
+    );
+  }
+  if (rawLanguage !== undefined && !isNonBlankString(rawLanguage)) {
+    throw new Error(
+      `reasonOntology needs ${subject} to carry a non-blank language tag when it has one`,
+    );
+  }
+  if (rawDatatype !== undefined && rawLanguage !== undefined) {
+    throw new Error(`reasonOntology needs ${subject} to carry a datatype or a language, not both`);
+  }
+  const datatype =
+    rawDatatype === undefined || rawDatatype === XSD_STRING ? undefined : (rawDatatype as string);
+  const language = rawLanguage === undefined ? undefined : (rawLanguage as string).toLowerCase();
+  const quoted = `"${escapeLiteral(value)}"`;
+  const term =
+    language !== undefined
+      ? `${quoted}@${language}`
+      : datatype === undefined
+        ? quoted
+        : `${quoted}^^<${datatype}>`;
+  return {
+    value,
+    ...(datatype === undefined ? {} : { datatype }),
+    ...(language === undefined ? {} : { language }),
+    term,
+  };
+}
+
+/** The stated literal facts of one individual: `{property, value, datatype?, language?}` pairs. */
+function checkIndividualLiteralFacts(
+  value: unknown,
+  individualId: string,
+): readonly CheckedLiteralFact[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `reasonOntology needs the literalFacts of individual "${individualId}" to be an array`,
+    );
+  }
+  return value.map((raw) => {
+    if (!isRecord(raw) || !isNonBlankString(raw['property'])) {
+      throw new Error(
+        `reasonOntology needs every literal fact of individual "${individualId}" to carry a non-blank property and a string value`,
+      );
+    }
+    return {
+      property: raw['property'],
+      literal: readLiteral(raw, `the literal fact of individual "${individualId}"`),
+    };
   });
 }
 
@@ -1072,6 +1246,7 @@ export function reasonOntology(document: unknown): OntologyReasoning {
         id: individualId,
         types: checkIndividualTypes(raw['types'], individualId, anonymousIds),
         facts: checkIndividualFacts(raw['facts'], individualId),
+        literalFacts: checkIndividualLiteralFacts(raw['literalFacts'], individualId),
         sameAs: checkIndividualLinks(raw['sameAs'], 'sameAs', individualId),
         differentFrom: checkIndividualLinks(raw['differentFrom'], 'differentFrom', individualId),
       });
@@ -1087,6 +1262,13 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       if (!individualIds.has(fact.object)) {
         throw new Error(
           `reasonOntology needs the facts of individual "${individual.id}" to name a declared individual, not "${fact.object}"`,
+        );
+      }
+    }
+    for (const fact of individual.literalFacts) {
+      if (checkedById.get(fact.property)?.kind !== 'datatype') {
+        throw new Error(
+          `reasonOntology needs the literalFacts of individual "${individual.id}" to name declared datatype properties, not "${fact.property}"`,
         );
       }
     }
@@ -1148,6 +1330,42 @@ export function reasonOntology(document: unknown): OntologyReasoning {
             `reasonOntology needs the negative assertion to name declared individuals, not "${end}"`,
           );
         }
+      }
+    }
+  }
+
+  const rawNegativeLiterals = document['negativeLiteralAssertions'];
+  const checkedNegativeLiterals: CheckedNegativeLiteral[] = [];
+  if (rawNegativeLiterals !== undefined) {
+    if (!Array.isArray(rawNegativeLiterals)) {
+      throw new Error('reasonOntology needs negativeLiteralAssertions as an array');
+    }
+    for (const raw of rawNegativeLiterals) {
+      if (
+        !isRecord(raw) ||
+        !isNonBlankString(raw['source']) ||
+        !isNonBlankString(raw['property'])
+      ) {
+        throw new Error(
+          'reasonOntology needs every negative literal assertion to carry a non-blank source, property and literal value',
+        );
+      }
+      checkedNegativeLiterals.push({
+        source: raw['source'],
+        property: raw['property'],
+        literal: readLiteral(raw, 'the literal of a negative literal assertion'),
+      });
+    }
+    for (const negative of checkedNegativeLiterals) {
+      if (checkedById.get(negative.property)?.kind !== 'datatype') {
+        throw new Error(
+          `reasonOntology needs the negative literal assertion on "${negative.property}" to name a declared datatype property`,
+        );
+      }
+      if (!individualIds.has(negative.source)) {
+        throw new Error(
+          `reasonOntology needs the negative literal assertion to name a declared individual source, not "${negative.source}"`,
+        );
       }
     }
   }
@@ -1647,6 +1865,20 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       assertedFacts.add(factKey(individual.id, fact.property, fact.object));
     }
   }
+  const assertedLiteralFacts = new Set<string>();
+  for (const individual of checkedIndividuals) {
+    for (const fact of individual.literalFacts) {
+      assertedLiteralFacts.add(factKey(individual.id, fact.property, fact.literal.term));
+    }
+  }
+  /** The datatype properties a literal fact reaches through `subPropertyOf` (`prp-spo1`). */
+  const literalPropertyClosure = (propertyId: string): readonly string[] => {
+    const reachable = [propertyId];
+    for (const above of [...superPropertiesOf(propertyId)].sort(codePointCompare)) {
+      if (checkedById.get(above)?.kind === 'datatype') reachable.push(above);
+    }
+    return reachable;
+  };
   const inferredEqualities: ReasoningInferredEquality[] = [];
   /** Merge two individuals one rule equates; record the pair only when a group actually changed. */
   const recordMerge = (
@@ -1670,6 +1902,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
   let groupMembers = new Map<string, string[]>();
   let groupRoots: string[] = [];
   let factStore = new Map<string, Map<string, Set<string>>>();
+  /** Literal facts by datatype property, then `sameAs` group root, then canonical literal term. */
+  let literalStore = new Map<string, Map<string, Map<string, CheckedLiteral>>>();
   let typeClosures = new Map<string, Set<string>>();
   /** Every class term each group root belongs to, rebuilt by `closeTypes` on each pass. */
   let typeTerms = new Map<string, Set<string>>();
@@ -1703,6 +1937,29 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     for (const individual of checkedIndividuals) {
       for (const fact of individual.facts) {
         addFact(fact.property, individualRoot(individual.id), individualRoot(fact.object));
+      }
+    }
+    literalStore = new Map<string, Map<string, Map<string, CheckedLiteral>>>();
+    const addLiteral = (property: string, subject: string, literal: CheckedLiteral): void => {
+      let bySubject = literalStore.get(property);
+      if (bySubject === undefined) {
+        bySubject = new Map();
+        literalStore.set(property, bySubject);
+      }
+      let terms = bySubject.get(subject);
+      if (terms === undefined) {
+        terms = new Map();
+        bySubject.set(subject, terms);
+      }
+      if (terms.has(literal.term)) return;
+      terms.set(literal.term, literal);
+    };
+    for (const individual of checkedIndividuals) {
+      const root = individualRoot(individual.id);
+      for (const fact of individual.literalFacts) {
+        for (const property of literalPropertyClosure(fact.property)) {
+          addLiteral(property, root, fact.literal);
+        }
       }
     }
     /** Every object root reachable from `from` by following `chain` left to right. */
@@ -1753,6 +2010,17 @@ export function reasonOntology(document: unknown): OntologyReasoning {
             for (const object of objects) {
               if (addTerm(object, property.range)) typeGrowth = true;
             }
+          }
+        }
+        // prp-dom on datatype property literals: the subject of a literal fact belongs to the
+        // property's domain class; the literal itself is not an individual, so prp-rng adds no
+        // type for it.
+        for (const property of properties) {
+          if (property.kind !== 'datatype') continue;
+          const edges = literalStore.get(property.id);
+          if (edges === undefined) continue;
+          for (const subject of edges.keys()) {
+            if (addTerm(subject, property.domain)) typeGrowth = true;
           }
         }
         // cls-oo: every member of an enumerated class belongs to the class.
@@ -2110,6 +2378,34 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     );
     return found;
   };
+  /** One literal fact entry as the reading prints it: property plus lexical form and tag fields. */
+  const literalFactOf = (entry: {
+    readonly property: string;
+    readonly literal: CheckedLiteral;
+  }): ReasoningLiteralFact =>
+    Object.freeze({
+      property: entry.property,
+      value: entry.literal.value,
+      ...(entry.literal.datatype === undefined ? {} : { datatype: entry.literal.datatype }),
+      ...(entry.literal.language === undefined ? {} : { language: entry.literal.language }),
+    });
+  /** Every literal fact of one group root, sorted by property then canonical literal term. */
+  const literalEntriesOf = (
+    root: string,
+  ): { readonly property: string; readonly literal: CheckedLiteral }[] => {
+    const entries: { readonly property: string; readonly literal: CheckedLiteral }[] = [];
+    for (const property of properties) {
+      const terms = literalStore.get(property.id)?.get(root);
+      if (terms === undefined) continue;
+      for (const literal of terms.values()) entries.push({ property: property.id, literal });
+    }
+    entries.sort(
+      (left, right) =>
+        codePointCompare(left.property, right.property) ||
+        codePointCompare(left.literal.term, right.literal.term),
+    );
+    return entries;
+  };
   /** Every declared individual of another group this group root is stated different from. */
   const differentFromOf = (root: string): string[] => {
     const found = new Set<string>();
@@ -2125,6 +2421,14 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     const types = [...(typeClosures.get(root) as Set<string>)].sort(codePointCompare);
     const assertedTypes = new Set(individual.types);
     const facts = factsOf(root);
+    const literalEntries = literalEntriesOf(root);
+    const literalFacts = literalEntries.map(literalFactOf);
+    const inferredLiteralFacts = literalEntries
+      .filter(
+        (entry) =>
+          !assertedLiteralFacts.has(factKey(individual.id, entry.property, entry.literal.term)),
+      )
+      .map(literalFactOf);
     const sameAs = (groupMembers.get(root) as string[]).filter(
       (member) => member !== individual.id,
     );
@@ -2139,6 +2443,10 @@ export function reasonOntology(document: unknown): OntologyReasoning {
           (fact) => !assertedFacts.has(factKey(individual.id, fact.property, fact.object)),
         ),
       ),
+      ...(literalFacts.length === 0 ? {} : { literalFacts: Object.freeze(literalFacts) }),
+      ...(inferredLiteralFacts.length === 0
+        ? {}
+        : { inferredLiteralFacts: Object.freeze(inferredLiteralFacts) }),
       ...(sameAs.length === 0 ? {} : { sameAs: Object.freeze(sameAs) }),
       ...(differentFrom.length === 0 ? {} : { differentFrom: Object.freeze(differentFrom) }),
     });
@@ -2253,6 +2561,47 @@ export function reasonOntology(document: unknown): OntologyReasoning {
       codePointCompare(left.individuals[0], right.individuals[0]) ||
       codePointCompare(left.individuals[1], right.individuals[1]),
   );
+  // prp-npa2: a stated negative literal assertion denies (source, property, literal); the closed
+  // literal store contradicts the denial when the source's group holds that exact literal term by
+  // the property (stated, merged through sameAs or inherited through subPropertyOf).
+  const literalViolations: ReasoningLiteralViolation[] = [];
+  const literalViolationKeys = new Set<string>();
+  for (const negative of checkedNegativeLiterals) {
+    const source = individualRoot(negative.source);
+    const held = literalStore.get(negative.property)?.get(source)?.has(negative.literal.term);
+    if (held !== true) continue;
+    const key = `${negative.property}\u0000${source}\u0000${negative.literal.term}`;
+    if (literalViolationKeys.has(key)) continue;
+    literalViolationKeys.add(key);
+    literalViolations.push(
+      Object.freeze({ source, property: negative.property, literal: negative.literal.term }),
+    );
+  }
+  literalViolations.sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) ||
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.literal, right.literal),
+  );
+  const negativeLiteralAssertions: ReasoningNegativeLiteralAssertion[] = [];
+  const negativeLiteralKeys = new Set<string>();
+  for (const entry of [...checkedNegativeLiterals].sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) ||
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.literal.term, right.literal.term),
+  )) {
+    const key = `${entry.source}\u0000${entry.property}\u0000${entry.literal.term}`;
+    if (negativeLiteralKeys.has(key)) continue;
+    negativeLiteralKeys.add(key);
+    negativeLiteralAssertions.push(
+      Object.freeze({
+        source: entry.source,
+        property: entry.property,
+        literal: entry.literal.term,
+      }),
+    );
+  }
   const negativeAssertions: ReasoningNegativeAssertion[] = [];
   const negativeAssertionKeys = new Set<string>();
   for (const entry of [...checkedNegatives].sort(
@@ -2285,6 +2634,8 @@ export function reasonOntology(document: unknown): OntologyReasoning {
     propertyViolations: Object.freeze(propertyViolations),
     cardinalityClashes: Object.freeze(cardinalityClashes),
     negativeAssertions: Object.freeze(negativeAssertions),
+    negativeLiteralAssertions: Object.freeze(negativeLiteralAssertions),
+    literalViolations: Object.freeze(literalViolations),
     inferredEqualities: Object.freeze(
       [...inferredEqualities].sort(
         (left, right) =>

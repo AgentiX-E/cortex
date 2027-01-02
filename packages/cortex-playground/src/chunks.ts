@@ -28,12 +28,16 @@
 
 import { ingest } from '@agentix-e/cortex-io';
 import type { NormalisedChunk, Refusal } from '@agentix-e/cortex-io';
+import type { CardDraft } from './cards.js';
 import { portalTenant } from './tenant.js';
 import type { TreeNode } from './components.js';
 import type { UploadRefusal } from './upload.js';
 
 /** The most chunk rows one page draws; the reading keeps every chunk. */
 export const MAX_CHUNK_ROWS = 200;
+
+/** The most cards one import writes for a decoded reading; the rest are reported, not hidden. */
+export const MAX_CHUNK_CARDS = 200;
 
 /** The most code points one row's text preview shows on the page. */
 export const CHUNK_TEXT_PREVIEW = 160;
@@ -77,6 +81,72 @@ export type ChunksRefused = {
 
 /** What one inspected upload produced. */
 export type ChunksReading = ChunksAccepted | ChunksRefused;
+
+/**
+ * What one reading contributes to a card vault: the drafts to write, how many chunks the reading
+ * held and how many were skipped or left over.
+ */
+export type ChunkCardDrafts = {
+  /** The cards to write, in reading order, at most the limit. */
+  readonly cards: readonly CardDraft[];
+  /** The reading's chunk count; zero for a refused reading. */
+  readonly total: number;
+  /** Chunks skipped because their text has no visible characters. */
+  readonly blank: number;
+  /** True when the card limit kept some non-blank chunks from becoming cards. */
+  readonly limited: boolean;
+};
+
+/**
+ * Turn one chunk reading into memory-card drafts: one card per non-blank chunk, with a
+ * deterministic id, the trimmed source text and the format and chunk kind as tags.
+ *
+ * The id is `chunk-<8 chars of sourceHash>-<1-based position in the reading>`, so re-importing the
+ * same file writes the same ids instead of piling up duplicates and two files with different
+ * content never share ids. The tags are `extracted`, the format id and the chunk kind, deduplicated
+ * in that order; a blank tag is dropped because the card contract refuses it. A refused reading
+ * yields no cards. At most `limit` drafts are returned and `limited` records that chunks were left
+ * over, so a page can say how many cards it did not make rather than presenting a truncated import
+ * as complete.
+ */
+export function chunkCards(
+  reading: ChunksReading,
+  limit: number = MAX_CHUNK_CARDS,
+): ChunkCardDrafts {
+  if (!reading.ok) {
+    return Object.freeze({ cards: Object.freeze([]), total: 0, blank: 0, limited: false });
+  }
+  const cap = Number.isInteger(limit) && limit > 0 ? limit : 0;
+  const hash = reading.sourceHash.replace(/[^A-Za-z0-9]/g, '').slice(0, 8);
+  const drafts: CardDraft[] = [];
+  let blank = 0;
+  for (const [position, chunk] of reading.chunks.entries()) {
+    const text = chunk.text.trim();
+    if (text === '') {
+      blank += 1;
+      continue;
+    }
+    const tags: string[] = [];
+    for (const tag of ['extracted', reading.formatId, chunk.kind]) {
+      if (tag.trim() === '' || tags.includes(tag)) continue;
+      tags.push(tag);
+    }
+    drafts.push(
+      Object.freeze({
+        id: `chunk-${hash}-${String(position + 1)}`,
+        text,
+        tags: Object.freeze(tags) as readonly string[],
+      }),
+    );
+  }
+  const cards = drafts.slice(0, cap);
+  return Object.freeze({
+    cards: Object.freeze(cards),
+    total: reading.chunks.length,
+    blank,
+    limited: cards.length < drafts.length,
+  });
+}
 
 function refusalOf(refusal: Refusal): UploadRefusal {
   return Object.freeze({ reason: refusal.reason, detail: refusal.detail });

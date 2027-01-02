@@ -32,12 +32,20 @@ function equivalencePairCount(classes: readonly ReasoningClass[]): number {
 /**
  * The reasoning summary tree: one panel with the class, expression, restriction, individual,
  * property, closure-link, undeclared, equivalent-pair, contradiction, equality-clash,
- * inferred-equality, property-clash, property-violation, cardinality-clash and negative-assertion
- * counts and two badges naming the cycle and contradiction state (an individual clash, an
- * equality clash, a disjoint-property clash, an asymmetric, irreflexive or negatively denied
- * property violation or a value refused by a zero-cardinality restriction counts as
- * contradicted).
+ * inferred-equality, property-clash, property-violation, literal-fact, literal-violation,
+ * cardinality-clash, negative-assertion and negative-literal-assertion counts and two badges
+ * naming the cycle and contradiction state (an individual clash, an equality clash, a
+ * disjoint-property clash, an asymmetric, irreflexive or negatively denied property violation, a
+ * literal denied by a negative literal assertion or a value refused by a zero-cardinality
+ * restriction counts as contradicted).
  */
+/** The literal fact lines the individual list carries, counted as printed (one per entry). */
+function literalFactCount(reasoning: OntologyReasoning): number {
+  let count = 0;
+  for (const entry of reasoning.individuals) count += entry.literalFacts?.length ?? 0;
+  return count;
+}
+
 export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
   const cyclic = reasoning.cyclic.length > 0;
   const contradicted =
@@ -46,6 +54,7 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
     reasoning.equalityClashes.length > 0 ||
     reasoning.propertyClashes.length > 0 ||
     reasoning.propertyViolations.length > 0 ||
+    reasoning.literalViolations.length > 0 ||
     reasoning.cardinalityClashes.length > 0;
   return {
     kind: 'panel',
@@ -100,11 +109,26 @@ export function reasoningComponent(reasoning: OntologyReasoning): TreeNode {
       },
       {
         kind: 'metric',
+        props: { label: 'literal facts', value: String(literalFactCount(reasoning)) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'literal violations', value: String(reasoning.literalViolations.length) },
+      },
+      {
+        kind: 'metric',
         props: { label: 'cardinality clashes', value: String(reasoning.cardinalityClashes.length) },
       },
       {
         kind: 'metric',
         props: { label: 'negative assertions', value: String(reasoning.negativeAssertions.length) },
+      },
+      {
+        kind: 'metric',
+        props: {
+          label: 'negative literal assertions',
+          value: String(reasoning.negativeLiteralAssertions.length),
+        },
       },
       {
         kind: 'badge',

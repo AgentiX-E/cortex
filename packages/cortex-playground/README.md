@@ -457,13 +457,21 @@ racing a locked put keeps the tombstone and the new card. The checked report is
 
 `node tools/playground-live.mjs --out portal-live.html` builds the human-facing page for the same
 protocol: a form to add a card (id, text, tags), the card list with one Forget button per live
-card, a "Sync with server" button that runs `syncCardVault(vault, cardSyncTransport(fetch,
+card, an "Import file" form that decodes any file the built decoders read inside the browser
+(`File.arrayBuffer()` → `readChunks(fileName, bytes)` → `chunkCards(reading)` → one `vault.put`
+per card), a "Sync with server" button that runs `syncCardVault(vault, cardSyncTransport(fetch,
 '/api/cards/sync'))` a status/report line, and an "Ask the memory" form that runs the built
 `askKnowledge` over the live cards the page holds and prints the answer with the card ids it cites
 (a forgotten card is filtered out before the question is answered, so it is neither read nor
-cited). The page is a single file whose inlined script is
+cited). An import writes at most 200 cards; every chunk becomes a card whose id is
+`chunk-<first 8 alphanumeric characters of the sourceHash>-<1-based chunk position>`, whose text
+is the trimmed chunk text and whose tags are `extracted`, the format id and the chunk kind (blank
+chunk text is skipped, and the status line reports `imported N of M chunks` plus any skipped or
+limited counts; a refused reading reports `refused: <reasons>` and writes no card). The file bytes
+never leave the browser: only the page's own origin is reachable (`connect-src 'self'`). The page
+is a single file whose inlined script is
 the package's own compiled modules bundled by esbuild and pinned by SHA-256 in the Content
-Security Policy; `connect-src 'self'` is the only network permission, so the page can only talk to
+Security Policy, so the page can only talk to
 the origin that served it. Cards live in the browser's IndexedDB tier (`openBrowserStorage({ tiers:
 ['idb'] })`) behind `openCardVault` with `webLockPort(navigator.locks)`, and the server merges
 through its `/api/cards/sync` route, so a second tab and a restart both keep the converged set.
@@ -473,10 +481,12 @@ portal-live.html` (the page answers at `GET /live`) and open the printed URL fol
 The second half of `test:browser` — `test/browser/live-probe.mjs` — builds the page with that tool,
 serves it beside `createPlaygroundHandler`, drives the real controls in Chromium across two
 browser launches, and checks that an added card stays local until Sync, that the vault survives the
-restart, that the local card answers a question and is cited, that a card written on the server
+restart, that the local card answers a question and is cited, that importing a file writes the
+expected chunk cards with no server round trip, that asking about an imported card cites it and
+that Sync brings both replicas to the same imported cards, that a card written on the server
 arrives on the next Sync and answers the next question first, that forgetting scrubs the text on
 both sides and stops the card from being cited, and that the browser and server end with the same
-cards. Its checked report is `test/browser/live-run.json` (10 checks, `persistsAcrossRestart: true`,
+cards. Its checked report is `test/browser/live-run.json` (14 checks, `persistsAcrossRestart: true`,
 `converged: true`).
 
 ## Knowledge questions
@@ -640,8 +650,28 @@ reported in `propertyViolations` as `{ property, rule: 'prp-npa1', individuals: 
 a denial whose pair is absent reports nothing. An `equivalentProperty` entry on a datatype property
 or naming no declared object property, a negative assertion whose property is not a declared object
 property or whose ends name no declared individuals, and a non-array `negativeAssertions` or an
-entry without non-blank ids are each a named error. The literal-valued denial (`prp-npa2`,
-`owl:targetValue`) is not read, because literal facts are not part of the document.
+entry without non-blank ids are each a named error.
+
+A document may also carry `individuals[].literalFacts`: `[{ property, value, datatype?,
+language? }]` where `value` is a string (empty allowed), `datatype` and `language` are optional
+non-blank strings that never appear together, and `property` names a declared datatype property.
+Literal terms compare by RDF 1.1 term equality — lexical form, datatype (default `xsd:string`, or
+`rdf:langString` when a language tag is present, compared lowercase) and the lowercase language tag
+— and print as `"lex"`, `"lex"@lang` or `"lex"^^<datatype>` with `"`, `\`, newline, carriage return
+and tab escaped. Literal facts aggregate on each `sameAs` group root, close under `subPropertyOf`
+between datatype properties (`prp-spo1`), and `prp-dom` types their subject with the datatype
+property's domain; the inferred member of `literalFacts` is reported as `inferredLiteralFacts` the
+same way object facts are. Literal-valued negative assertions (`negativeLiteralAssertions: [{
+source, property, value, datatype?, language? }]`) read `prp-npa2`: when the closed literal store
+relates the source's `sameAs` group root to the denied `(property, canonical literal)` pair —
+stated, merged or inherited through `subPropertyOf` — the denial is reported in `literalViolations`
+as `{ source, property, literal }` sorted by source, property and literal; a denial that matches
+nothing reports nothing, and the declared denials are echoed sorted in `negativeLiteralAssertions`.
+A malformed `literalFacts` list, a blank property or non-string value, a blank datatype or
+language, both fields together, a property that is not a declared datatype property, a non-array
+`negativeLiteralAssertions`, and a denial with a non-datatype property or an undeclared source are
+each a named error. Literal facts take no part in object-property chains, inverses or
+characteristics; `prp-rng` derives no type for them because a literal is not an individual.
 
 An optional `restrictions` array adds property restrictions (`owl:Restriction`): each entry is
 `{ id, kind: 'hasValue' | 'someValuesFrom' | 'allValuesFrom' | 'maxCardinality' |
@@ -681,15 +711,18 @@ also a class or expression id is a named error.
 `reasoningComponent` is the closed summary (ontology id, class, expression, restriction,
 individual, property,
 link, undeclared, equivalent-pair, contradiction, clash, inferred-equality, property-clash,
-property-violation, cardinality-clash and negative-assertion metrics, a `cyclic` or `closed` badge
+property-violation, literal-fact, literal-violation, cardinality-clash, negative-assertion and
+negative-literal-assertion metrics, a `cyclic` or `closed` badge
 and a `contradicted` or `consistent` badge — an individual disjointness, an equality clash, a
-disjoint-property clash, a cardinality clash or an asymmetric, irreflexive or negatively denied
-property violation also marks the model contradicted)
+disjoint-property clash, a cardinality clash, a literal violation or an asymmetric, irreflexive or
+negatively denied property violation also marks the model contradicted)
 and `renderReasoningPage` prints the escaped
 classes, ancestors, equivalents, inherited properties, definitions, super-properties, contradiction
 lines, the individuals with their same-as and different-from links, asserted and inferred types and
-facts, the individual contradiction lines, the equality-clash lines, the derived equality lines,
-the property-clash, property-violation, cardinality-clash and negative-assertion lines, the class key and property
+facts, asserted and inferred literal facts, the individual contradiction lines, the equality-clash
+lines, the derived equality lines,
+the property-clash, property-violation, literal-violation, cardinality-clash, negative-assertion and
+negative-literal-assertion lines, the class key and property
 characteristic, inverse, disjoint, equivalent, symmetric, transitive, asymmetric and irreflexive
 markers and warnings, and
 draws the class
@@ -719,8 +752,12 @@ two members, a chain on a datatype property, a member that is not a surviving ob
 chain on a dropped property stay in `ignored`); `rdf:type owl:NamedIndividual`, a named
 `rdf:type <declared class>` and a triple whose predicate is a surviving object property with both
 ends named (and neither a class, a property nor an expression) declare individuals and facts, an
-individual id that is also a class, property or expression is not read, and literal-valued
-assertions, assertions on dropped properties and class-to-class statements stay in `ignored`.
+individual id that is also a class, property or expression is not read, and a triple whose
+predicate is a surviving datatype property with a named non-entity subject becomes a
+`literalFacts` entry on that individual (its lexical form, datatype and lowercase language tag are
+kept when the object is a literal; a literal on an object property, a dropped property or an
+undeclared predicate, a literal on a blank node or an entity subject, and class-to-class statements
+stay in `ignored`).
 `owl:sameAs` and `owl:differentFrom` between two named individuals are written on both entries,
 and an `owl:AllDifferent` node whose `owl:members` or `owl:distinctMembers` list resolves to
 `rdf:nil` with at least two named individual members expands to pairwise `differentFrom` (the
@@ -728,7 +765,10 @@ triples of a resolved list count as read; a class or literal end, a one-member l
 list and a list on a node not typed `owl:AllDifferent` stay in `ignored`). `rdf:type
 owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:SymmetricProperty`,
 `owl:TransitiveProperty`, `owl:AsymmetricProperty` and `owl:IrreflexiveProperty` set the matching
-flag on a surviving object property and stay in `ignored` on a datatype property; an `owl:hasKey` list on a
+flag on a surviving object property and stay in `ignored` on a datatype property; `rdf:type
+owl:ReflexiveProperty` stays in `ignored` even on a declared object property, because OWL 2 RL
+disallows reflexive properties (Profiles §4.2.5) and Table 5 has no rule for them, so the document
+carries no `reflexive` flag; an `owl:hasKey` list on a
 named class with surviving object property members becomes that class's `hasKey` (a class with
 more than one key axiom, an empty list or a member that is not a surviving object property stays
 in `ignored`). `owl:inverseOf` and `owl:propertyDisjointWith` between two surviving object
@@ -740,10 +780,13 @@ member, a one-member list or a dangling list staying in `ignored`. `owl:equivale
 two surviving object properties is written on both ends (`prp-eqp1`, `prp-eqp2`) and an entry naming
 a datatype property, a dropped property or a non-property stays in `ignored`. An
 `owl:NegativePropertyAssertion` node whose `owl:sourceIndividual`, `owl:assertionProperty` and
-`owl:targetIndividual` name two non-entity resources and one surviving object property becomes a
-`negativeAssertions` entry, declares both individuals and counts its four structural triples as
-read; a node with `owl:targetValue` (the literal `prp-npa2`), a missing component, an entity end or a
-non-object property stays in `ignored`. A blank node carrying `owl:onProperty` beside one
+either `owl:targetIndividual` (a surviving object property) or `owl:targetValue` (a surviving
+datatype property, a literal) name a declared non-entity source and one surviving property becomes
+a `negativeAssertions` or `negativeLiteralAssertions` entry, declares its source individual (and
+the target individual for the object form) and counts its four structural triples as read; a node
+carrying both target kinds or neither, a missing component, an entity source, a literal where an
+individual is expected or an individual where a literal is expected, or a property whose kind does
+not match the target stays in `ignored`. A blank node carrying `owl:onProperty` beside one
 `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom`, `owl:maxCardinality` or
 `owl:maxQualifiedCardinality` is read as an `owl:Restriction` over a surviving object property:
 its structural id is `expr:hasValue(p, a)`, `expr:someValuesFrom(p, C)`,
@@ -781,8 +824,9 @@ its list links) count as read. A looping or dangling list, an operand that is a 
 not an expression, and a complement of a literal stay out of the document and
 their triples stay in `ignored`. The answer page prints an `Imported ontology` panel (format,
 triples, ignored, dropped properties, expressions, restrictions, individuals) before the reasoning summary:
-`ignored` counts every triple outside that subset (labels, literal-valued assertions, blank-node
-restrictions, unresolved expressions and chains, `owl:AllDisjointProperties` lists) and
+`ignored` counts every triple outside that subset (labels, literals on undeclared, object or dropped
+properties, blank-node restrictions, unresolved expressions and chains, `owl:AllDisjointProperties`
+lists) and
 `droppedProperties` counts properties that do not end with exactly one domain and one range. A JSON document and an ontology
 file in one post are a 400 (`not both`), a repeated `ontology` part is a 400, a source that does not
 decode or decodes with per-unit refusals keeps those refusals, a decoded upload with no triple
@@ -1165,7 +1209,13 @@ pairs, every value escaped and no chunk text inside the component tree. At most 
 (200) rows are drawn and the page states how many were left out. The portal routes are
 `GET`/`POST /chunks` (no-script form and multipart page) and `POST /api/chunks?name=` (raw bytes
 capped at 1 MiB, `{ reading }`, a missing or blank name is 400 `chunks needs a non-blank name query
-parameter`); the studio navigation links to `/chunks`. The question page reads the same chunks: a
+parameter`); the studio navigation links to `/chunks`. The same reading maps to cards for the live
+page: `chunkCards(reading, limit?)` returns `{ cards, total, blank, limited }` where each card id is
+`chunk-<first 8 alphanumeric sourceHash characters>-<1-based chunk position>`, its text is the
+trimmed chunk text (blank chunks are skipped and counted in `blank`), its tags are the ordered
+distinct non-blank entries of `extracted`, the format id and the chunk kind, at most
+`MAX_CHUNK_CARDS` (200) cards are returned and `limited` says some were left out; a refused reading
+yields no cards. The question page reads the same chunks: a
 `corpus` part on `POST /qa` is decoded here and its chunks become the passages `askKnowledge` ranks.
 
 ## Graph editor

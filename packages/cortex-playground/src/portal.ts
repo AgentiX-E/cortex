@@ -29,9 +29,12 @@ import type {
   ReasoningIndividual,
   ReasoningIndividualContradiction,
   ReasoningInferredEquality,
+  ReasoningLiteralFact,
+  ReasoningLiteralViolation,
   ReasoningPropertyClash,
   ReasoningPropertyViolation,
   ReasoningNegativeAssertion,
+  ReasoningNegativeLiteralAssertion,
 } from './reasoning.js';
 import type { OntologySourceSummary } from './ontology-source.js';
 import { okfComponent } from './okf-view.js';
@@ -201,9 +204,13 @@ export const PORTAL_STYLE =
   '.pg-equality-clash{color:#cf222e;margin:.35rem 0}' +
   '.pg-property-clashes,.pg-property-violations,.pg-cardinality-clashes{list-style:none;padding:0}' +
   '.pg-property-clash,.pg-property-violation,.pg-cardinality-clash{color:#cf222e;margin:.35rem 0}' +
+  '.pg-literal-violations{list-style:none;padding:0}' +
+  '.pg-literal-violation{color:#cf222e;margin:.35rem 0}' +
   '.pg-negative-assertions{list-style:none;padding:0}' +
   '.pg-negative-assertion{margin:.35rem 0}' +
-  '.pg-same-as,.pg-different-from,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with,.pg-equivalent-property,.pg-symmetric,.pg-transitive,.pg-asymmetric,.pg-irreflexive{color:#57606a}' +
+  '.pg-negative-literal-assertions{list-style:none;padding:0}' +
+  '.pg-negative-literal-assertion{margin:.35rem 0}' +
+  '.pg-same-as,.pg-different-from,.pg-literal-facts,.pg-inferred-literal-facts,.pg-has-key,.pg-functional,.pg-inverse-functional,.pg-inverse-of,.pg-disjoint-with,.pg-equivalent-property,.pg-symmetric,.pg-transitive,.pg-asymmetric,.pg-irreflexive{color:#57606a}' +
   '.pg-inferred-equalities{list-style:none;padding:0}' +
   '.pg-inferred-equality{margin:.35rem 0}' +
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
@@ -710,6 +717,26 @@ function factText(facts: readonly ReasoningFact[]): string {
     .join(', ');
 }
 
+/** One literal fact key, the same fields the reasoner compares. */
+function literalFactKey(fact: ReasoningLiteralFact): string {
+  return `${fact.property}\u0000${fact.value}\u0000${fact.datatype ?? ''}\u0000${fact.language ?? ''}`;
+}
+
+/** Print literal facts as `property → "value"`, `"value"@tag` or `"value"^^datatype`. */
+function literalFactText(facts: readonly ReasoningLiteralFact[]): string {
+  return facts
+    .map((fact) => {
+      const suffix =
+        fact.language !== undefined
+          ? `@${fact.language}`
+          : fact.datatype !== undefined
+            ? `^^${fact.datatype}`
+            : '';
+      return `${escapeHtml(fact.property)} → ${escapeHtml(`"${fact.value}"${suffix}`)}`;
+    })
+    .join(', ');
+}
+
 /**
  * One individual line: its same-as group, the groups it is stated different from, its asserted
  * types, its inferred types, its asserted facts and its inferred facts, each group printed only
@@ -748,7 +775,21 @@ function individualItem(entry: ReasoningIndividual): string {
     entry.inferredFacts.length === 0
       ? ''
       : ` <span class="pg-inferred-facts">⊨ ${factText(entry.inferredFacts)}</span>`;
-  return `<li class="pg-individual"><code>${escapeHtml(entry.id)}</code>${sameAs}${differentFrom}${types}${inferred}${facts}${derived}</li>`;
+  const inferredLiteralKeys = new Set(
+    (entry.inferredLiteralFacts ?? []).map((fact) => literalFactKey(fact)),
+  );
+  const assertedLiterals = (entry.literalFacts ?? []).filter(
+    (fact) => !inferredLiteralKeys.has(literalFactKey(fact)),
+  );
+  const literalFacts =
+    assertedLiterals.length === 0
+      ? ''
+      : ` <span class="pg-literal-facts">${literalFactText(assertedLiterals)}</span>`;
+  const inferredLiterals =
+    (entry.inferredLiteralFacts ?? []).length === 0
+      ? ''
+      : ` <span class="pg-inferred-literal-facts">⊨ ${literalFactText(entry.inferredLiteralFacts ?? [])}</span>`;
+  return `<li class="pg-individual"><code>${escapeHtml(entry.id)}</code>${sameAs}${differentFrom}${types}${inferred}${facts}${derived}${literalFacts}${inferredLiterals}</li>`;
 }
 
 /** One equality clash line: two individuals stated the same and different (or one, itself). */
@@ -810,6 +851,23 @@ function negativeAssertionItem(entry: ReasoningNegativeAssertion): string {
   return (
     `<li class="pg-negative-assertion"><code>${escapeHtml(entry.source)}</code> ` +
     `<code>${escapeHtml(entry.property)}</code> <code>${escapeHtml(entry.target)}</code> is denied</li>`
+  );
+}
+
+/** One literal violation line: a source holds a literal a negative literal assertion denies. */
+function literalViolationItem(entry: ReasoningLiteralViolation): string {
+  return (
+    `<li class="pg-literal-violation"><code>${escapeHtml(entry.source)}</code> is related to ` +
+    `<code>${escapeHtml(entry.literal)}</code> by <code>${escapeHtml(entry.property)}</code>, ` +
+    'which a negative literal assertion denies</li>'
+  );
+}
+
+/** One stated negative literal assertion line: the denied literal over its source and property. */
+function negativeLiteralAssertionItem(entry: ReasoningNegativeLiteralAssertion): string {
+  return (
+    `<li class="pg-negative-literal-assertion"><code>${escapeHtml(entry.source)}</code> ` +
+    `<code>${escapeHtml(entry.property)}</code> <code>${escapeHtml(entry.literal)}</code> is denied</li>`
   );
 }
 
@@ -889,6 +947,12 @@ export function renderReasoningPage(
       : `<ul class="pg-property-violations">${reasoning.propertyViolations
           .map(propertyViolationItem)
           .join('')}</ul>`;
+  const literalViolations =
+    reasoning.literalViolations.length === 0
+      ? ''
+      : `<ul class="pg-literal-violations">${reasoning.literalViolations
+          .map(literalViolationItem)
+          .join('')}</ul>`;
   const cardinalityClashes =
     reasoning.cardinalityClashes.length === 0
       ? ''
@@ -900,6 +964,12 @@ export function renderReasoningPage(
       ? ''
       : `<ul class="pg-negative-assertions">${reasoning.negativeAssertions
           .map(negativeAssertionItem)
+          .join('')}</ul>`;
+  const negativeLiteralAssertions =
+    reasoning.negativeLiteralAssertions.length === 0
+      ? ''
+      : `<ul class="pg-negative-literal-assertions">${reasoning.negativeLiteralAssertions
+          .map(negativeLiteralAssertionItem)
           .join('')}</ul>`;
   const cyclic =
     reasoning.cyclic.length === 0
@@ -997,7 +1067,7 @@ export function renderReasoningPage(
           .join('')}</ul>`;
   const diagram = reasoningDiagramOf(reasoning);
   const figure = diagram === undefined ? '' : figureOf(diagram);
-  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${propertyViolations}${cardinalityClashes}${negativeAssertions}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${sourceHtml}${view.html}${figure}${contradictions}${individualContradictions}${equalityClashes}${propertyClashes}${propertyViolations}${literalViolations}${cardinalityClashes}${negativeAssertions}${negativeLiteralAssertions}${cyclic}${undeclared}${classes}${individuals}${inferredEqualities}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
 }
 

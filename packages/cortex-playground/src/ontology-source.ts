@@ -80,10 +80,13 @@
  * `rdf:type owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:SymmetricProperty`,
  * `owl:TransitiveProperty`, `owl:AsymmetricProperty` and `owl:IrreflexiveProperty` set the
  * matching flag on a surviving object property; on a datatype property they are left in `ignored`,
- * because the document reads no literal values. `owl:hasKey` on a named class with a list of
- * surviving object properties is read as the class's key; a class with more than one key axiom, an
- * empty list or a list naming a non-object property is left in `ignored`, and a resolved key
- * list's triples count as read rather than ignored.
+ * because the reasoner reads these six characteristics only for object properties.
+ * `rdf:type owl:ReflexiveProperty` is not an OWL 2 RL axiom at all (OWL 2 Profiles §4.2.5
+ * disallows reflexive properties, and Table 5 has no rule for one), so it stays in `ignored` on
+ * every property and the document has no `reflexive` flag. `owl:hasKey` on a named class with a
+ * list of surviving object properties is read as the class's key; a class with more than one key
+ * axiom, an empty list or a list naming a non-object property is left in `ignored`, and a resolved
+ * key list's triples count as read rather than ignored.
  *
  * ## Inverse properties and disjoint properties
  *
@@ -100,12 +103,16 @@
  * `owl:equivalentProperty` between two surviving object properties is read on both ends, the same
  * symmetric reading `owl:inverseOf` gets (`prp-eqp1`, `prp-eqp2`); a triple naming a datatype
  * property, a dropped property or a non-property stays in `ignored`. An
- * `owl:NegativePropertyAssertion` node (`prp-npa1`) whose `owl:sourceIndividual`,
- * `owl:assertionProperty` and `owl:targetIndividual` name two non-entity resources and one
- * surviving object property is written into `negativeAssertions`, declares both individuals and
- * counts its four structural triples as read; a node carrying `owl:targetValue` (the literal-valued
- * `prp-npa2` the document does not read), a missing component, an entity end or a non-object
- * property stays out of the document and its triples stay counted in `ignored`.
+ * `owl:NegativePropertyAssertion` node whose `owl:sourceIndividual` and `owl:assertionProperty`
+ * name a non-entity resource and a surviving property is read as a denial: with
+ * `owl:targetIndividual` (`prp-npa1`) the target names a second non-entity resource, the property
+ * is a surviving object property, the denial is written into `negativeAssertions` and both
+ * individuals are declared; with `owl:targetValue` (`prp-npa2`) the target is a literal, the
+ * property is a surviving datatype property, the denial is written into
+ * `negativeLiteralAssertions` and only the source individual is declared. A resolved node counts
+ * its four structural triples as read; a node with both targets, neither target, a missing
+ * component, an entity end, a non-literal target value or a property of the wrong kind stays out
+ * of the document and its triples stay counted in `ignored`.
  *
  * ## Property restrictions and class enumerations
  *
@@ -182,6 +189,7 @@ const OWL_NEGATIVE_PROPERTY_ASSERTION = `${OWL_NAMESPACE}NegativePropertyAsserti
 const OWL_SOURCE_INDIVIDUAL = `${OWL_NAMESPACE}sourceIndividual`;
 const OWL_ASSERTION_PROPERTY = `${OWL_NAMESPACE}assertionProperty`;
 const OWL_TARGET_INDIVIDUAL = `${OWL_NAMESPACE}targetIndividual`;
+const OWL_TARGET_VALUE = `${OWL_NAMESPACE}targetValue`;
 const OWL_RESTRICTION = `${OWL_NAMESPACE}Restriction`;
 const OWL_ON_PROPERTY = `${OWL_NAMESPACE}onProperty`;
 const OWL_HAS_VALUE = `${OWL_NAMESPACE}hasValue`;
@@ -192,12 +200,14 @@ const OWL_MAX_QUALIFIED_CARDINALITY = `${OWL_NAMESPACE}maxQualifiedCardinality`;
 const OWL_ON_CLASS = `${OWL_NAMESPACE}onClass`;
 const OWL_ONE_OF = `${OWL_NAMESPACE}oneOf`;
 
-/** One triple as the decoded chunk labels carry it. */
+/** One triple as the decoded chunk labels carry it; a literal object carries its tag if any. */
 type Triple = {
   readonly subject: string;
   readonly predicate: string;
   readonly object: string;
   readonly objectKind: string;
+  readonly datatype?: string;
+  readonly language?: string;
 };
 
 /** One class in the imported document, with its stated parents sorted by code point. */
@@ -236,6 +246,30 @@ type ImportedNegativeAssertion = {
   readonly target: string;
 };
 
+/** One literal term in the imported document: lexical form plus its datatype or language tag. */
+type ImportedLiteralTerm = {
+  readonly value: string;
+  readonly datatype?: string;
+  readonly language?: string;
+};
+
+/** One literal fact of a datatype property in the imported document. */
+type ImportedLiteralFact = {
+  readonly property: string;
+  readonly value: string;
+  readonly datatype?: string;
+  readonly language?: string;
+};
+
+/** One negative datatype property assertion the imported document denies (prp-npa2). */
+type ImportedNegativeLiteralAssertion = {
+  readonly source: string;
+  readonly property: string;
+  readonly value: string;
+  readonly datatype?: string;
+  readonly language?: string;
+};
+
 /** One class expression in the imported document, with its structural id and operands. */
 type ImportedExpression = {
   readonly id: string;
@@ -258,11 +292,12 @@ type ImportedRestriction = {
   readonly equivalentClass?: readonly string[];
 };
 
-/** One individual in the imported document: its named types, object facts and equality links. */
+/** One individual in the imported document: its named types, object and literal facts, links. */
 type ImportedIndividual = {
   readonly id: string;
   readonly types?: readonly string[];
   readonly facts?: readonly { readonly property: string; readonly object: string }[];
+  readonly literalFacts?: readonly ImportedLiteralFact[];
   readonly sameAs?: readonly string[];
   readonly differentFrom?: readonly string[];
 };
@@ -276,6 +311,7 @@ type ImportedOntology = {
   readonly properties: readonly ImportedProperty[];
   readonly individuals?: readonly ImportedIndividual[];
   readonly negativeAssertions?: readonly ImportedNegativeAssertion[];
+  readonly negativeLiteralAssertions?: readonly ImportedNegativeLiteralAssertion[];
 };
 
 /** What the page prints about an import: the format it decoded as and what the mapping saw. */
@@ -315,7 +351,33 @@ function tripleOf(row: ChunkRow): Triple | null {
   const object = labelOf(row, 'object');
   const objectKind = labelOf(row, 'objectKind') ?? '';
   if (subject === undefined || predicate === undefined || object === undefined) return null;
-  return { subject, predicate, object, objectKind };
+  const datatype = labelOf(row, 'objectDatatype');
+  const language = labelOf(row, 'objectLanguage');
+  return {
+    subject,
+    predicate,
+    object,
+    objectKind,
+    ...(datatype === undefined ? {} : { datatype }),
+    ...(language === undefined ? {} : { language }),
+  };
+}
+
+/** The plain literal datatype: an absent datatype and this IRI name the same term. */
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+
+/**
+ * The literal term of one triple: lexical form, lower-cased language tag or datatype IRI, with
+ * `xsd:string` and a missing datatype treated as the same default.
+ */
+function literalTermOf(triple: Triple): ImportedLiteralTerm {
+  const datatype =
+    triple.datatype === undefined || triple.datatype === XSD_STRING ? undefined : triple.datatype;
+  return {
+    value: triple.object,
+    ...(datatype === undefined ? {} : { datatype }),
+    ...(triple.language === undefined ? {} : { language: triple.language.toLowerCase() }),
+  };
 }
 
 /** Whether a term names a resource: non-blank and not a blank-node label. */
@@ -1122,6 +1184,7 @@ export async function readOntologySource(
   type IndividualDraft = {
     readonly types: Set<string>;
     readonly facts: Map<string, Set<string>>;
+    readonly literalFacts: Map<string, ImportedLiteralFact>;
     readonly sameAs: Set<string>;
     readonly differentFrom: Set<string>;
   };
@@ -1129,7 +1192,13 @@ export async function readOntologySource(
   const individualOf = (id: string): IndividualDraft => {
     let entry = individualsById.get(id);
     if (entry === undefined) {
-      entry = { types: new Set(), facts: new Map(), sameAs: new Set(), differentFrom: new Set() };
+      entry = {
+        types: new Set(),
+        facts: new Map(),
+        literalFacts: new Map(),
+        sameAs: new Set(),
+        differentFrom: new Set(),
+      };
       individualsById.set(id, entry);
     }
     return entry;
@@ -1263,10 +1332,11 @@ export async function readOntologySource(
     });
   }
   // Individuals: named resources that are not classes, properties or class expressions. An
-  // `rdf:type owl:NamedIndividual` declares one, `rdf:type <declared class>` asserts a type, and a
+  // `rdf:type owl:NamedIndividual` declares one, `rdf:type <declared class>` asserts a type, a
   // triple whose predicate is a surviving object property with both ends named asserts a fact and
-  // declares both ends. Literal-valued assertions, assertions on dropped properties and every other
-  // triple stay out of the document and stay counted in `ignored`.
+  // declares both ends, and a triple whose predicate is a surviving datatype property and whose
+  // object is a literal asserts a literal fact (read below). Assertions on dropped properties and
+  // every other triple stay out of the document and stay counted in `ignored`.
   for (const [index, triple] of triples.entries()) {
     if (consumed.has(index)) continue;
     if (triple.predicate !== RDF_TYPE || triple.objectKind !== 'iri') continue;
@@ -1294,6 +1364,25 @@ export async function readOntologySource(
       subject.facts.set(triple.predicate, objects);
     }
     objects.add(triple.object);
+    consumed.add(index);
+  }
+  // Literal-valued assertions: a triple whose object is a literal, whose predicate is a surviving
+  // datatype property and whose subject is a named resource that is not an entity asserts a
+  // datatype property value (`literalFacts`, read for `prp-npa2` and `prp-dom`) and declares the
+  // subject individual. Literal values on other predicates, entity subjects and blank subjects
+  // stay out of the document and stay counted in `ignored`.
+  for (const [index, triple] of triples.entries()) {
+    if (consumed.has(index)) continue;
+    if (triple.objectKind !== 'literal') continue;
+    if (!isNamed(triple.subject) || isEntity(triple.subject)) continue;
+    if (propertyKinds.get(triple.predicate) !== 'datatype') continue;
+    if (!survivingProperties.has(triple.predicate)) continue;
+    const subject = individualOf(triple.subject);
+    const literal = literalTermOf(triple);
+    const key = `${triple.predicate}\u0000${literal.value}\u0000${literal.datatype ?? ''}\u0000${literal.language ?? ''}`;
+    if (!subject.literalFacts.has(key)) {
+      subject.literalFacts.set(key, { property: triple.predicate, ...literal });
+    }
     consumed.add(index);
   }
   // Equality between two named individuals: `owl:sameAs` and `owl:differentFrom` are symmetric,
@@ -1362,10 +1451,11 @@ export async function readOntologySource(
     }
   }
   // Negative property assertions: an `owl:NegativePropertyAssertion` node naming a source
-  // individual, a surviving object property and a target individual denies that assertion
-  // (`prp-npa1`) and declares both individuals. A node with `owl:targetValue` (the literal denial
-  // `prp-npa2`), a missing component, an entity end or a non-object property stays out of the
-  // document and its triples stay counted in `ignored`.
+  // individual, a surviving property and either a target individual (`prp-npa1`) or a target
+  // literal (`owl:targetValue`, `prp-npa2`) denies that assertion; an object target declares both
+  // individuals, a literal target declares the source. A node with both targets, a missing
+  // component, an entity end, a non-literal target value or a property of the wrong kind stays
+  // out of the document and its triples stay counted in `ignored`.
   const negativeNodes = new Set<string>();
   for (const triple of triples) {
     if (triple.predicate === RDF_TYPE && triple.object === OWL_NEGATIVE_PROPERTY_ASSERTION) {
@@ -1376,11 +1466,18 @@ export async function readOntologySource(
     source?: string;
     property?: string;
     target?: string;
+    literal?: ImportedLiteralTerm;
+    hasTargetIndividual: boolean;
+    hasTargetValue: boolean;
     readonly indices: number[];
   };
   const negativeDrafts = new Map<string, NegativeDraft>();
   for (const node of [...negativeNodes].sort(codePointCompare)) {
-    negativeDrafts.set(node, { indices: [] });
+    negativeDrafts.set(node, {
+      hasTargetIndividual: false,
+      hasTargetValue: false,
+      indices: [],
+    });
   }
   for (const [index, triple] of triples.entries()) {
     if (!negativeNodes.has(triple.subject)) continue;
@@ -1388,35 +1485,64 @@ export async function readOntologySource(
       triple.predicate === OWL_SOURCE_INDIVIDUAL ||
       triple.predicate === OWL_ASSERTION_PROPERTY ||
       triple.predicate === OWL_TARGET_INDIVIDUAL ||
+      triple.predicate === OWL_TARGET_VALUE ||
       (triple.predicate === RDF_TYPE && triple.object === OWL_NEGATIVE_PROPERTY_ASSERTION);
     if (!structural) continue;
     const draft = negativeDrafts.get(triple.subject) as NegativeDraft;
     draft.indices.push(index);
     if (triple.predicate === RDF_TYPE) continue;
+    if (triple.predicate === OWL_TARGET_VALUE) {
+      draft.hasTargetValue = true;
+      if (triple.objectKind === 'literal') draft.literal = literalTermOf(triple);
+      continue;
+    }
+    if (triple.predicate === OWL_TARGET_INDIVIDUAL) {
+      draft.hasTargetIndividual = true;
+      if (triple.objectKind === 'iri' && isNamed(triple.object)) draft.target = triple.object;
+      continue;
+    }
     if (triple.objectKind !== 'iri' || !isNamed(triple.object)) continue;
     if (triple.predicate === OWL_SOURCE_INDIVIDUAL) draft.source = triple.object;
-    else if (triple.predicate === OWL_ASSERTION_PROPERTY) draft.property = triple.object;
-    else draft.target = triple.object;
+    else draft.property = triple.object;
   }
   const negativeAssertions: ImportedNegativeAssertion[] = [];
   const negativeKeys = new Set<string>();
+  const negativeLiteralAssertions: ImportedNegativeLiteralAssertion[] = [];
+  const negativeLiteralKeys = new Set<string>();
   for (const draft of negativeDrafts.values()) {
-    if (draft.source === undefined || draft.property === undefined || draft.target === undefined) {
+    if (draft.source === undefined || draft.property === undefined) continue;
+    if (draft.hasTargetIndividual === draft.hasTargetValue) continue;
+    if (draft.hasTargetIndividual) {
+      if (draft.target === undefined) continue;
+      if (propertyKinds.get(draft.property) !== 'object') continue;
+      if (!survivingProperties.has(draft.property)) continue;
+      if (isEntity(draft.source) || isEntity(draft.target)) continue;
+      for (const index of draft.indices) consumed.add(index);
+      individualOf(draft.source);
+      individualOf(draft.target);
+      const key = `${draft.source}\u0000${draft.property}\u0000${draft.target}`;
+      if (negativeKeys.has(key)) continue;
+      negativeKeys.add(key);
+      negativeAssertions.push({
+        source: draft.source,
+        property: draft.property,
+        target: draft.target,
+      });
       continue;
     }
-    if (propertyKinds.get(draft.property) !== 'object') continue;
+    if (draft.literal === undefined) continue;
+    if (propertyKinds.get(draft.property) !== 'datatype') continue;
     if (!survivingProperties.has(draft.property)) continue;
-    if (isEntity(draft.source) || isEntity(draft.target)) continue;
+    if (isEntity(draft.source)) continue;
     for (const index of draft.indices) consumed.add(index);
     individualOf(draft.source);
-    individualOf(draft.target);
-    const key = `${draft.source}\u0000${draft.property}\u0000${draft.target}`;
-    if (negativeKeys.has(key)) continue;
-    negativeKeys.add(key);
-    negativeAssertions.push({
+    const key = `${draft.source}\u0000${draft.property}\u0000${draft.literal.value}\u0000${draft.literal.datatype ?? ''}\u0000${draft.literal.language ?? ''}`;
+    if (negativeLiteralKeys.has(key)) continue;
+    negativeLiteralKeys.add(key);
+    negativeLiteralAssertions.push({
       source: draft.source,
       property: draft.property,
-      target: draft.target,
+      ...draft.literal,
     });
   }
   negativeAssertions.sort(
@@ -1424,6 +1550,14 @@ export async function readOntologySource(
       codePointCompare(left.source, right.source) ||
       codePointCompare(left.property, right.property) ||
       codePointCompare(left.target, right.target),
+  );
+  negativeLiteralAssertions.sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) ||
+      codePointCompare(left.property, right.property) ||
+      codePointCompare(left.value, right.value) ||
+      codePointCompare(left.datatype ?? '', right.datatype ?? '') ||
+      codePointCompare(left.language ?? '', right.language ?? ''),
   );
   // A hasValue restriction declares the individual it names, exactly as a fact or a type does.
   for (const restriction of restrictions) {
@@ -1443,10 +1577,18 @@ export async function readOntologySource(
           facts.push({ property, object });
         }
       }
+      const literalFacts = [...entry.literalFacts.values()].sort(
+        (left, right) =>
+          codePointCompare(left.property, right.property) ||
+          codePointCompare(left.value, right.value) ||
+          codePointCompare(left.datatype ?? '', right.datatype ?? '') ||
+          codePointCompare(left.language ?? '', right.language ?? ''),
+      );
       return {
         id,
         ...(entry.types.size === 0 ? {} : { types: [...entry.types].sort(codePointCompare) }),
         ...(facts.length === 0 ? {} : { facts }),
+        ...(literalFacts.length === 0 ? {} : { literalFacts }),
         ...(entry.sameAs.size === 0 ? {} : { sameAs: [...entry.sameAs].sort(codePointCompare) }),
         ...(entry.differentFrom.size === 0
           ? {}
@@ -1498,6 +1640,7 @@ export async function readOntologySource(
       properties,
       ...(individuals.length === 0 ? {} : { individuals }),
       ...(negativeAssertions.length === 0 ? {} : { negativeAssertions }),
+      ...(negativeLiteralAssertions.length === 0 ? {} : { negativeLiteralAssertions }),
     },
   };
 }

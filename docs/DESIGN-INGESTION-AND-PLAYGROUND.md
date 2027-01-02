@@ -5655,3 +5655,66 @@ a person starts from the CLI runs the uploaded SHACL-JS declarations instead of 
   re-emitted (the playground README grew by 1,196 bytes): `cortex-playground` 243 files /
   3,387,614 → **3,388,810 B** (`43c3e50466d2…` → `54e3556369bb…`), the other seven packages
   byte-identical.
+
+## 70. Status after round 265
+
+**The live page closes the browser loop: file in, cards out, no server round trip.** The page built
+by `tools/playground-live.mjs` gains an "Import file" form (`#import-form`, `#import-file`,
+`#import`, `#import-status`): the script reads the picked file with `File.arrayBuffer()`, calls the
+package's `readChunks(fileName, bytes)` (the same 42-format decoder the chunk inspector uses), maps
+the reading with `chunkCards(reading)` and writes one `vault.put({ id, text, tags })` per draft.
+The mapping lives in `packages/cortex-playground/src/chunks.ts` so the page stays glue: id
+`chunk-<first 8 alphanumeric sourceHash characters>-<1-based chunk position>`, text
+`chunk.text.trim()` (blank chunks skipped and counted), tags the ordered distinct non-blank entries
+of `extracted`, the format id and the chunk kind, at most `MAX_CHUNK_CARDS` = 200 cards with
+`limited` stating the cut; a refused reading writes nothing and the status line says
+`refused: <reasons>`, a finished import says `imported N of M chunks` plus any skipped/limited
+counts. The policy is unchanged (`default-src 'none'; connect-src 'self'`, script pinned by its
+SHA-256): the bytes never leave the browser until the person presses Sync. The inlined script grows
+from 146,407 to 432,398 bytes because `readChunks` pulls in the built-in decoders; the page is
+442,078 bytes.
+
+- **Literal facts and `prp-npa2` (OWL 2 RL Table 5 at 19/20 executable rules).** The reasoning
+  document accepts `individuals[].literalFacts` (`{ property, value, datatype?, language? }`) and
+  `negativeLiteralAssertions` (`{ source, property, value, datatype?, language? }`), with RDF 1.1
+  term equality (lexical form, datatype defaulting to `xsd:string` or `rdf:langString` with a
+  lowercase language tag) and canonical terms `"lex"`, `"lex"@lang`, `"lex"^^<datatype>` escaped per
+  N-Triples. Literal facts close on each `sameAs` group root, inherit along datatype-property
+  `subPropertyOf` (`prp-spo1`) and type their subject with the datatype domain (`prp-dom`); they
+  take no part in object chains, inverses or characteristics, and `prp-rng` derives no type because
+  a literal is not an individual. A denial contradicted by the closed store is reported in
+  `literalViolations` (`{ source, property, literal }`, sorted and deduplicated) and every declared
+  denial is echoed in `negativeLiteralAssertions`; individuals gain optional `literalFacts` and
+  `inferredLiteralFacts`. The component summary adds `literal facts` (the literal lines the
+  individual list carries) and `literal violations` and `negative literal assertions` metrics, the
+  `contradicted` badge now includes a literal violation, and the reasoning page prints
+  `pg-literal-facts` / `pg-inferred-literal-facts` beside the individual and
+  `pg-literal-violations` / `pg-negative-literal-assertions` lists. Every malformed input is a named
+  `reasonOntology needs …` refusal.
+- **Ontology import.** A literal triple becomes a `literalFacts` entry exactly when its predicate is
+  a surviving datatype property and its subject a named non-entity resource (the triple counts as
+  read); literals on object or dropped properties, undeclared predicates, blank-node or entity
+  subjects stay in `ignored`. An `owl:NegativePropertyAssertion` node splits cleanly into the object
+  form (`owl:targetIndividual` + surviving object property → `negativeAssertions`) and the literal
+  form (`owl:targetValue` + surviving datatype property → `negativeLiteralAssertions`, four
+  structural triples read, the source individual declared); a node carrying both target kinds or
+  neither, an entity source, a kind mismatch or a missing component stays in `ignored`.
+- **Reflexive properties are out of OWL 2 RL.** W3C《OWL 2 Profiles》§4.2.5 disallows reflexive
+  properties and Table 5 has no rule for them, so the document keeps no `reflexive` flag and the
+  import leaves `rdf:type owl:ReflexiveProperty` in `ignored` even on a declared object property; a
+  test locks the reading, the attribute object and the serialised document, so this is recorded as
+  a boundary of the profile rather than a missing capability.
+- **Tests and gates.** `chunkCards` gains four cases in `chunks.test.ts`; the reasoning suite gains
+  literal closure, denial and refusal cases plus the import, render and reflexive cases; the
+  playground package is at 88 files / 1,153 tests with every dimension of every file at or above
+  95% (`reasoning.ts` at 100% on all four). `test/browser/live-probe.mjs` drives
+  `DOM.setFileInputFiles` over a temporary Turtle file in real Chromium and records 14 checks
+  (`built.scriptBytes` 432,398, `persistsAcrossRestart: true`, `converged: true`) in the committed
+  `test/browser/live-run.json`; `tools/__tests__/test_playground_live.py` asserts the new form DOM
+  and copy. The export census baseline moves to 3,948 exports, 2,364 with a caller and 1,584
+  orphans (1,359 referenced locally, 225 unreferenced), playground group at 220 declaration sites,
+  with a round-265 rationale sentence for `chunkCards`, `MAX_CHUNK_CARDS` and `ChunkCardDrafts`. No
+  `cortex-core` or `cortex-io` source changed (42 inputs / 21 exports unchanged), zero new
+  dependencies, zero spend. The release candidate was re-emitted: `cortex-playground` 243 files /
+  3,388,810 → 3,472,234 B (`54e3556369bb…` → `d15754a7c1b2…`), the other seven packages
+  byte-identical.

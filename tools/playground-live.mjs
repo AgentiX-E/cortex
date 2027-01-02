@@ -7,13 +7,16 @@
  *
  * The page is the browser half of the card protocol as a human can use it: add a card, forget a
  * card, press "Sync with server", and watch the browser replica and the server replica converge.
- * "Ask the memory" runs the package's extractive answerer (`askKnowledge`) over the live cards the
- * page holds, answering with a cited sentence; a forgotten card is filtered out before the answer
- * is computed, so it is neither read nor cited.
+ * "Import file" picks any file the built decoders read: the bytes are decoded in this browser into
+ * chunks (`readChunks`), each chunk is mapped to a deterministic card (`chunkCards`) and written to
+ * the vault, so the shortest product loop — a file in, memory cards out, no server round trip — is
+ * closed without a byte leaving the page. "Ask the memory" runs the package's extractive answerer
+ * (`askKnowledge`) over the live cards the page holds, answering with a cited sentence; a
+ * forgotten card is filtered out before the answer is computed, so it is neither read nor cited.
  * Nothing on the page decides anything — every card rule comes from the package's own compiled
- * modules (`openCardVault`, `syncCardVault`, `cardSyncTransport`, `webLockPort`), bundled for the
- * browser by esbuild, and every merge is performed by the server's `/api/cards/sync` route and
- * re-merged in the vault.
+ * modules (`openCardVault`, `syncCardVault`, `cardSyncTransport`, `webLockPort`, `readChunks`,
+ * `chunkCards`), bundled for the browser by esbuild, and every merge is performed by the server's
+ * `/api/cards/sync` route and re-merged in the vault.
  *
  * The Content Security Policy pins the inlined script by its SHA-256 digest and permits the network
  * only to the page's own origin (`connect-src 'self'`): the page cannot talk to another origin, and
@@ -35,7 +38,9 @@ import { PORTAL_STYLE, escapeHtml } from '../packages/cortex-playground/dist/ind
 const CLIENT_SOURCE = `
 import {
   askKnowledge,
+  chunkCards,
   openCardVault,
+  readChunks,
   syncCardVault,
   cardSyncTransport,
   webLockPort,
@@ -56,12 +61,19 @@ const askForm = document.getElementById('ask-form');
 const askInput = document.getElementById('ask-question');
 const answer = document.getElementById('answer');
 const citations = document.getElementById('citations');
+const importForm = document.getElementById('import-form');
+const importInput = document.getElementById('import-file');
+const importStatus = document.getElementById('import-status');
 
 let vault;
 let current = { cards: [] };
 
 function showStatus(text) {
   status.textContent = text;
+}
+
+function showImportStatus(text) {
+  importStatus.textContent = text;
 }
 
 function render(replica) {
@@ -104,6 +116,41 @@ async function add(id, text, tags) {
     return;
   }
   showStatus('Saved card "' + id + '".');
+  await refresh();
+}
+
+async function importFile(file) {
+  if (!file) {
+    showImportStatus('refused: no file selected');
+    return;
+  }
+  let reading;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    reading = await readChunks(file.name, bytes);
+  } catch (error) {
+    showImportStatus('refused: ' + (error && error.message ? error.message : String(error)));
+    return;
+  }
+  if (reading.ok !== true) {
+    showImportStatus('refused: ' + reading.refusals.map((refusal) => refusal.reason).join(', '));
+    return;
+  }
+  const drafts = chunkCards(reading);
+  let written = 0;
+  let refused = 0;
+  for (const card of drafts.cards) {
+    const outcome = await vault.put({ id: card.id, text: card.text, tags: card.tags });
+    if (outcome.ok === true) written += 1;
+    else refused += 1;
+  }
+  const notes = [];
+  if (drafts.blank > 0) notes.push(drafts.blank + ' blank skipped');
+  if (written < drafts.cards.length) notes.push(refused + ' refused');
+  if (drafts.limited) notes.push('limited to ' + drafts.cards.length + ' cards');
+  const suffix = notes.length === 0 ? '' : ', ' + notes.join(', ');
+  showImportStatus('imported ' + written + ' of ' + drafts.total + ' chunks' + suffix);
+  window.__imported = { written: written, total: drafts.total, blank: drafts.blank };
   await refresh();
 }
 
@@ -178,6 +225,11 @@ async function start() {
     event.preventDefault();
     ask(askInput.value);
   });
+  importForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const files = importInput.files;
+    void importFile(files && files.length > 0 ? files[0] : undefined);
+  });
   await refresh();
   window.__ready = true;
 }
@@ -233,8 +285,9 @@ export async function renderLive() {
     `script-src 'sha256-${hash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`;
   const note = escapeHtml(
     `Script: ${String(bundle.length)} bytes, SHA-256 ${hash}. ` +
-      'Cards live in the IndexedDB vault of this browser; Sync merges them with the portal server, ' +
-      'and Ask answers a question from the cards the page currently holds.',
+      'Cards live in the IndexedDB vault of this browser; Import decodes a file into cards inside ' +
+      'the page, Sync merges them with the portal server, and Ask answers a question from the ' +
+      'cards the page currently holds.',
   );
   const html =
     '<!doctype html>\n' +
@@ -263,6 +316,16 @@ export async function renderLive() {
     '<ul id="cards"></ul>\n' +
     '<p><button id="sync" type="button">Sync with server</button></p>\n' +
     '<p id="report" class="pg-message"></p>\n' +
+    '<h2>Import a file into cards</h2>\n' +
+    '<p class="pg-message">Pick any file the built decoders read. Its bytes are decoded in this ' +
+    'browser: every chunk becomes a card whose id is <code>chunk-&lt;hash&gt;-&lt;n&gt;</code> ' +
+    'with the tags <code>extracted</code>, the format and the chunk kind, at most 200 cards per ' +
+    'import. Nothing leaves the browser until you press Sync.</p>\n' +
+    '<form id="import-form">\n' +
+    '<label>file <input id="import-file" type="file" name="file" required></label>\n' +
+    '<button id="import" type="submit">Import file</button>\n' +
+    '</form>\n' +
+    '<p id="import-status" class="pg-message"></p>\n' +
     '<h2>Ask the memory</h2>\n' +
     '<p class="pg-message">Ask runs the built extractive answerer over the live cards in this ' +
     'browser, so the answer is a sentence of a cited card: a forgotten card is neither read nor ' +

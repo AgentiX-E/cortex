@@ -70,6 +70,10 @@ def test_the_live_page_pins_its_script_and_keeps_network_same_origin(tmp_path: P
         'id="sync"',
         'id="status"',
         'id="report"',
+        'id="import-form"',
+        'id="import-file"',
+        'id="import"',
+        'id="import-status"',
         'id="ask-form"',
         'id="ask-question"',
         'id="ask"',
@@ -78,8 +82,10 @@ def test_the_live_page_pins_its_script_and_keeps_network_same_origin(tmp_path: P
         'href="/cards"',
     ):
         assert element in html, element
-    # The page names the sync route it uses, its question-answering panel and where the replicas live.
+    # The page names the sync route it uses, its import form, its question-answering panel and
+    # where the replicas live.
     assert "/api/cards/sync" in html
+    assert "Import file" in html
     assert "Ask the memory" in html
     assert "IndexedDB" in html
 

@@ -472,12 +472,15 @@ export type { ValidationReportView } from './validation-svg.js';
 
 export {
   CHUNK_TEXT_PREVIEW,
+  MAX_CHUNK_CARDS,
   MAX_CHUNK_ROWS,
+  chunkCards,
   chunksComponent,
   previewChunkText,
   readChunks,
 } from './chunks.js';
 export type {
+  ChunkCardDrafts,
   ChunkField,
   ChunkRow,
   ChunksAccepted,
